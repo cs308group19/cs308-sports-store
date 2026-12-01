@@ -256,6 +256,37 @@ describe("an expired session", () => {
     ]);
   });
 
+  it("is refreshed once for requests that fail together", async () => {
+    signedIn();
+    refreshed();
+    fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+      Promise.resolve(
+        (init.headers as Record<string, string>).Authorization === "Bearer session-1"
+          ? json({}, 404)
+          : json(thread),
+      ),
+    );
+
+    await expect(
+      Promise.all([api.getConversation(7), api.getConversation(8), api.getConversation(9)]),
+    ).resolves.toHaveLength(3);
+
+    expect(refreshSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not refreshed again when it was renewed during the request", async () => {
+    signedIn();
+    fetchMock.mockImplementationOnce(() => {
+      signedIn("session-2");
+      return Promise.resolve(json({}, 404));
+    });
+    fetchMock.mockResolvedValueOnce(json(thread));
+
+    await expect(api.getConversation(7)).resolves.toEqual(thread);
+
+    expect(refreshSession).not.toHaveBeenCalled();
+  });
+
   it("shows the error when the retry answers 404 too", async () => {
     signedIn();
     refreshed();

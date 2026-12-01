@@ -247,14 +247,21 @@ async function accessToken(): Promise<string | null> {
   }
 }
 
+/** The refresh on its way, so requests that fail together refresh once between them. */
+let refreshing: Promise<boolean> | null = null;
+
 /** True when there is a new session to try again with. */
-async function refreshedSession(): Promise<boolean> {
-  try {
-    const { data, error } = await supabase.auth.refreshSession();
-    return !error && data.session !== null;
-  } catch {
-    return false;
-  }
+function refreshedSession(): Promise<boolean> {
+  refreshing ??= supabase.auth
+    .refreshSession()
+    .then(
+      ({ data, error }) => !error && data.session !== null,
+      () => false,
+    )
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
 }
 
 /**
@@ -273,11 +280,13 @@ async function authorised(
       ...(session ? { Authorization: `Bearer ${session}` } : {}),
       ...(tokens.length ? { "X-Support-Token": tokens.join(",") } : {}),
     });
-    return { answer, signedIn: session !== null };
+    return { answer, session };
   };
   const first = await attempt();
-  if (!first.signedIn || !options.looksExpired(first.answer.status)) return first.answer;
-  if (!(await refreshedSession())) return first.answer;
+  if (first.session === null || !options.looksExpired(first.answer.status)) return first.answer;
+  // Another request may have renewed the session while this one was on its way.
+  const renewed = (await accessToken()) !== first.session || (await refreshedSession());
+  if (!renewed) return first.answer;
   return (await attempt()).answer;
 }
 
