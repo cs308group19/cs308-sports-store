@@ -38,6 +38,7 @@ keeps. At login the backend moves it into the customer's cart (`/api/me/cart/mer
 | `20261126210000_reviews_per_order_item.sql` | Allows one verified-purchase review per delivered `order_item` and lets rating-only reviews omit a comment |
 | `20261127000000_real_brand_catalogue.sql` | Renames the 12 existing demo products to real brand products (name, model, description, price and discount only) |
 | `20261201120000_live_support.sql` | Live support: `resolved_at` and `last_message_at` on conversations, the `support_conversation_events` history, an index on `guest_email`, and the `context` sender type |
+| `20261201160000_support_history.sql` | Support history: `support_guest_tokens` (tokens given by the emailed link), `agent_reply_emailed_at`, and an index for the newest-first history |
 
 Apply pending files in this order with the team's Supabase migration workflow
 (`supabase db push`), or run them one by one in the dashboard's SQL editor. Do not
