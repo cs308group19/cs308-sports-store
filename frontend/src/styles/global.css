@@ -5668,9 +5668,20 @@ footer {
   justify-content: center;
   gap: 10px;
 }
-/* Room under the page for the Rally bubble, which would cover the Send button. */
+/* Room under the page to scroll its last line above the Rally bubble. */
 .app--shop .page.support-page {
   padding-bottom: 120px;
+}
+/* Where the page reaches the bubble's corner, the reply box ends before it. */
+@media (max-width: 1300px) {
+  :is(.rally, .support-page) .support-page-card .support-composer {
+    padding-right: 92px;
+  }
+}
+@media (max-width: 700px) {
+  :is(.rally, .support-page) .support-page-card .support-composer {
+    padding-right: 74px;
+  }
 }
 
 /* Print: the invoice alone on a clean page. */
