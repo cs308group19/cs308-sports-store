@@ -8,6 +8,7 @@ import { SupportClock } from './support.clock.js';
 import { SupportController } from './support.controller.js';
 import { OpeningHours } from './support.hours.js';
 import { GuestLinks } from './support.link.js';
+import { SupportHistoryService } from './support.history.service.js';
 import { SupportLinkingService } from './support.linking.service.js';
 import { SupportMailer } from './support.mailer.js';
 import { SupportRateLimits } from './support.rate-limit.js';
@@ -31,6 +32,7 @@ import { StreamTickets } from './support.ticket.js';
     SupportStreamController,
   ],
   providers: [
+    SupportHistoryService,
     SupportLinkingService,
     GuestLinks,
     SupportMailer,

@@ -7,6 +7,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   UseFilters,
 } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -14,8 +15,9 @@ import { CurrentUser, Roles } from '../auth/decorators.js';
 import { UserRole } from '../auth/roles.js';
 import { SupportAgentService } from './support.agent.service.js';
 import { conversationIdParam } from './support.controller.js';
-import { SupportMessageDto } from './support.dto.js';
+import { HistoryQueryDto, SupportMessageDto } from './support.dto.js';
 import { SupportErrorFilter } from './support.error.filter.js';
+import { SupportHistoryService } from './support.history.service.js';
 
 const NO_STORE = 'private, no-store';
 
@@ -26,12 +28,28 @@ const NO_STORE = 'private, no-store';
 export class SupportStaffController {
   constructor(
     @Inject(SupportAgentService) private readonly support: SupportAgentService,
+    @Inject(SupportHistoryService)
+    private readonly history: SupportHistoryService,
   ) {}
 
   @Get('queue')
   @Header('Cache-Control', NO_STORE)
   queue(@CurrentUser() agent: AuthUser) {
     return this.support.queue(agent);
+  }
+
+  /** SCRUM-116. Every request, filtered, 25 a page. */
+  @Get('conversations')
+  @Header('Cache-Control', NO_STORE)
+  list(@Query() query: HistoryQueryDto) {
+    return this.history.list(query);
+  }
+
+  /** The agents the history can be filtered by. */
+  @Get('agents')
+  @Header('Cache-Control', NO_STORE)
+  agents() {
+    return this.history.agents();
   }
 
   @Get('conversations/:id')

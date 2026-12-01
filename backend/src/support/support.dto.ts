@@ -4,15 +4,21 @@ import {
   IsArray,
   IsEmail,
   IsIn,
+  IsInt,
   IsObject,
   IsString,
+  IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
   NotContains,
+  ValidateBy,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { ConversationStatus } from '../generated/prisma/enums.js';
 
 export const MAX_SUPPORT_MESSAGE_LENGTH = 2000;
 export const MAX_RALLY_MESSAGES = 10;
@@ -88,6 +94,76 @@ export class CreateConversationDto extends SupportMessageDto {
   @ValidateNested({ each: true })
   @Type(() => RallyMessageDto)
   rallyTranscript?: RallyMessageDto[] | null;
+}
+
+/** A query parameter left empty, as a form does, counts as not sent. */
+const blankAsAbsent = ({ value }: { value: unknown }) => {
+  const text = typeof value === 'string' ? value.trim() : value;
+  return text === '' ? undefined : text;
+};
+
+/** A date that exists, written YYYY-MM-DD. */
+function IsCalendarDate(): PropertyDecorator {
+  return ValidateBy({
+    name: 'isCalendarDate',
+    validator: {
+      validate: (value: unknown) => {
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+          return false;
+        }
+        const date = new Date(`${value}T00:00:00Z`);
+        return (
+          !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value)
+        );
+      },
+      defaultMessage: () => '$property must be a date, like 2026-12-01',
+    },
+  });
+}
+
+export const MAX_HISTORY_SEARCH = 100;
+
+/** Query of GET /api/staff/support/conversations (SCRUM-116). */
+export class HistoryQueryDto {
+  @Transform(blankAsAbsent)
+  @ValidateIf(given)
+  @IsIn(Object.values(ConversationStatus))
+  status?: ConversationStatus;
+
+  @Transform(blankAsAbsent)
+  @ValidateIf(given)
+  @IsCalendarDate()
+  from?: string;
+
+  @Transform(blankAsAbsent)
+  @ValidateIf(given)
+  @IsCalendarDate()
+  to?: string;
+
+  @Transform(blankAsAbsent)
+  @ValidateIf(given)
+  @IsUUID()
+  agentId?: string;
+
+  /** Part of a customer's or guest's name or email address. */
+  @Transform(blankAsAbsent)
+  @ValidateIf(given)
+  @IsString()
+  @MaxLength(MAX_HISTORY_SEARCH)
+  @NotContains('\u0000', { message: '$property must not contain null bytes' })
+  q?: string;
+
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === '') return undefined;
+    return typeof value === 'string' && /^\d+$/.test(value)
+      ? Number(value)
+      : value;
+  })
+  @ValidateIf(given)
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  page?: number;
 }
 
 /** Body of POST /api/support/conversations/:id/link: the `t` of the emailed link. */
