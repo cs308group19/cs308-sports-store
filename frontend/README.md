@@ -36,7 +36,10 @@ frontend/
     │                        demo account list shown on the login page
     ├── lib/                 supabase.ts (login/session client), api.ts (calls the backend)
     ├── components/
-    │   ├── assistant/       Rally, the shopping assistant bubble and chat panel (SCRUM-113)
+    │   ├── assistant/       Rally, the shopping assistant bubble and chat panel (SCRUM-113),
+    │   │                    and its "talk to a person" mode (SCRUM-47)
+    │   ├── support/         status chip, conversation timeline and reply box, shared by the
+    │   │                    Rally panel and the support desk
 │   ├── layout/          Header, Footer, DashboardShell
     │   └── ui/              Button, Icon, Stars, ProductCard, Tracker, Stat, SectionHead
     ├── pages/
@@ -54,10 +57,26 @@ frontend/
 
 ## Current state
 
-- All screens work with **sample data**. Nothing is saved yet.
-- `src/services/mockStore.ts` is the only place the sample data lives. When the backend is ready, replace its contents with API calls and the pages keep working.
+- Pages move from sample data to the backend one card at a time. `src/services/mockStore.ts` is the only place the sample data lives.
+- Live support (the Rally panel and the support desk) uses only the backend. See [Live support](#live-support).
 - Log in and sign up are real: Supabase Auth keeps the session, and the backend decides the role. Everything else is still sample data.
 - Everyone who signs up is a **customer**. Staff roles are assigned by the backend (`npm run user:set-role`), never from the browser.
+
+## Live support
+
+SCRUM-47 and SCRUM-49. The API is described in [`../backend/README.md`](../backend/README.md#live-support).
+
+| File | What it does |
+|---|---|
+| `services/supportApi.ts` | Every support route: time limits, what each failure means, and one session refresh when it has expired |
+| `services/supportTokens.ts` | A guest's tokens, in `localStorage` under `rally.support.tokens` (newest 20) |
+| `services/liveChannel.ts` | The Server-Sent Events stream. When it drops: a load every 5 s, and a new ticket after 5, 10, then every 30 s |
+| `components/assistant/supportHandoff.ts` | Which part of the panel shows, and the request it follows (`rally.support.current`) |
+| `utils/supportThread.ts` | Joins loads and stream events, in any order, without duplicates |
+| `utils/supportView.ts`, `utils/supportDesk.ts` | Wording, checks, the queue's new-request and new-message rules |
+| `pages/support-agent/` | The support desk: queue, my chats, the live chat |
+
+What is typed to a person is never added to the Rally chat, so it is never sent to the assistant.
 
 ### Demo accounts
 
