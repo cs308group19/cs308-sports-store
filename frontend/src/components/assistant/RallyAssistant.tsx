@@ -43,12 +43,15 @@ export function RallyAssistant({
   userId,
   name,
   openProduct,
+  openSupportRequests,
 }: {
   /** The signed-in account, or null for a guest. */
   userId: string | null;
   /** The signed-in customer's first name, for the greeting. */
   name?: string;
   openProduct: (product: Product) => void;
+  /** SCRUM-116. Opens the page that lists the visitor's support requests. */
+  openSupportRequests: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [chat, setChat] = useState(() => chatFor(loadChat(storage), userId));
@@ -300,6 +303,12 @@ export function RallyAssistant({
     openProduct(product);
   };
 
+  const showRequests = () => {
+    // The panel would cover the page, on a phone completely.
+    setOpen(false);
+    openSupportRequests();
+  };
+
   const askedSomething = chat.entries.some((entry) => entry.role === "user");
 
   return (
@@ -325,6 +334,7 @@ export function RallyAssistant({
               focusFields={!phone}
               panel={panel}
               close={close}
+              showRequests={showRequests}
             />
           ) : (
             <>

@@ -469,6 +469,23 @@
   font-size: 14px;
   text-align: left;
 }
+/* SCRUM-116. The open support requests, next to their menu entry. */
+.menu-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: 10px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  background: var(--hot);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+}
 .account-menu button:hover,
 .mobile-menu button:hover,
 .mobile-menu button:is(.active, [aria-current="page"], [aria-current="true"]) {
@@ -5065,7 +5082,7 @@ footer {
 
 /* ---------- Live support in the Rally panel ---------- */
 .rally-person,
-.rally .support-primary {
+:is(.rally, .support-page) .support-primary {
   min-height: 40px;
   padding: 0 18px;
   border: 0;
@@ -5081,7 +5098,7 @@ footer {
   margin-top: 10px;
   white-space: normal;
 }
-.rally .support-primary:disabled {
+:is(.rally, .support-page) .support-primary:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -5125,8 +5142,8 @@ footer {
   min-height: 42px;
   padding: 8px 16px 0;
 }
-.rally .support-back,
-.rally .support-close-request {
+:is(.rally, .support-page) .support-back,
+:is(.rally, .support-page) .support-close-request {
   padding: 4px 0;
   border: 0;
   background: none;
@@ -5134,11 +5151,11 @@ footer {
   font-weight: 500;
   white-space: nowrap;
 }
-.rally .support-back {
+:is(.rally, .support-page) .support-back {
   margin-right: auto;
   color: var(--blue-light);
 }
-.rally .support-close-request {
+:is(.rally, .support-page) .support-close-request {
   color: var(--text-soft);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -5222,8 +5239,8 @@ footer {
   font-size: 12px;
   font-weight: 500;
 }
-.rally .support-details input,
-.rally .support-composer textarea {
+:is(.rally, .support-page) .support-details input,
+:is(.rally, .support-page) .support-composer textarea {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -5234,19 +5251,19 @@ footer {
   color-scheme: dark;
   font-size: 14px;
 }
-.rally .support-details input {
+:is(.rally, .support-page) .support-details input {
   padding: 0 14px;
 }
-.rally .support-details input[aria-invalid="true"] {
+:is(.rally, .support-page) .support-details input[aria-invalid="true"] {
   border-color: var(--hot);
 }
-.rally .support-details input:focus,
-.rally .support-composer textarea:focus {
+:is(.rally, .support-page) .support-details input:focus,
+:is(.rally, .support-page) .support-composer textarea:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(2, 151, 222, 0.25);
 }
-.rally .support-error {
+:is(.rally, .support-page) .support-error {
   color: #fda88f;
   font-size: 12px;
   font-weight: 500;
@@ -5262,10 +5279,10 @@ footer {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.rally .support-timeline {
+:is(.rally, .support-page) .support-timeline {
   padding: 12px 16px;
 }
-.rally .support-timeline:focus-visible {
+:is(.rally, .support-page) .support-timeline:focus-visible {
   outline: 3px solid var(--blue-light);
   outline-offset: -3px;
 }
@@ -5311,16 +5328,16 @@ footer {
   font-size: 11px;
   font-weight: 600;
 }
-.rally .support-bubble.from-visitor {
+:is(.rally, .support-page) .support-bubble.from-visitor {
   background: var(--accent);
 }
 /* A person looks different from Rally: a warm outline and a name. */
-.rally .support-bubble.from-agent {
+:is(.rally, .support-page) .support-bubble.from-agent {
   border: 1px solid rgba(252, 115, 77, 0.55);
   border-left-width: 3px;
   background: rgba(252, 115, 77, 0.13);
 }
-.rally .support-bubble.from-agent .support-sender {
+:is(.rally, .support-page) .support-bubble.from-agent .support-sender {
   color: #fda88f;
 }
 .support-context {
@@ -5388,7 +5405,7 @@ footer {
   flex-direction: column;
   gap: 8px;
 }
-.rally .support-composer {
+:is(.rally, .support-page) .support-composer {
   padding: 12px 14px 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -5421,10 +5438,159 @@ footer {
 }
 @media (max-width: 479.98px) {
   /* A smaller font would make iOS zoom the page when a field is focused. */
-  .rally .support-details input,
-  .rally .support-composer textarea {
+  :is(.rally, .support-page) .support-details input,
+  :is(.rally, .support-page) .support-composer textarea {
     font-size: 16px;
   }
+}
+
+/* ---------- Support request pages (SCRUM-116) ---------- */
+.rally .support-all {
+  margin-right: auto;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+/* The two links sit together; whatever follows is pushed to the right. */
+.rally .support-toolbar .support-back {
+  margin-right: 0;
+}
+@media (max-width: 360px) {
+  .rally .support-toolbar {
+    flex-wrap: wrap;
+  }
+}
+.support-inline-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue-light);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.request-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.request-rows button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  text-align: left;
+}
+.request-rows button:hover {
+  border-color: var(--blue-light);
+}
+.request-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+.request-preview {
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.request-updated {
+  color: var(--muted-dark);
+  font-size: 12px;
+}
+.support-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+}
+.support-profile-card h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.support-profile-card p {
+  margin: 0;
+  color: var(--text-soft);
+}
+.support-profile-card .btn {
+  align-self: flex-start;
+}
+.support-page-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.support-page .support-back {
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--blue-light);
+  font-size: 13px;
+  font-weight: 600;
+}
+.support-presence {
+  margin-right: auto;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.support-page .support-close-request {
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.support-page-card {
+  display: flex;
+  flex-direction: column;
+  height: clamp(420px, calc(100vh - 330px), 640px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 26px;
+  background: rgba(12, 20, 27, 0.72);
+  overflow: hidden;
+}
+.app .support-page-card:focus {
+  outline: none;
+}
+.support-page .support-timeline {
+  padding: 18px;
+}
+.support-page .support-confirm {
+  margin-top: 12px;
+}
+.support-page .support-notes {
+  padding: 0 18px;
+}
+.support-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+/* Room under the page for the Rally bubble, which would cover the Send button. */
+.app--shop .page.support-page {
+  padding-bottom: 120px;
 }
 
 /* Print: the invoice alone on a clean page. */

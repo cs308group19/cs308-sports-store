@@ -12,6 +12,8 @@ export type View =
   | "wishlist"
   | "profile"
   | "review"
+  | "support-requests"
+  | "support-request"
   | "pm-products"
   | "pm-deliveries"
   | "pm-invoices"
