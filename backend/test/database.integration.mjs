@@ -233,7 +233,10 @@ void test('registration and a signed JWT reach /me through the real UUID profile
   assert.match(customer.id, /^[0-9a-f-]{36}$/);
   assert.equal(confirmationEmails.length, 1);
   assert.equal(confirmationEmails[0].to.address, customer.email);
-  assert.match(confirmationEmails[0].text, /\/auth#confirm-email=signup-token/);
+  assert.match(
+    confirmationEmails[0].text,
+    /\/auth\/confirm#confirm-email=signup-token/,
+  );
 
   const me = await server()
     .get('/api/auth/me')

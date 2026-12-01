@@ -10,8 +10,8 @@ const root = ReactDOM.createRoot(document.getElementById("root")!);
 // they are missing, which used to leave a blank page. The app is imported only after the check.
 const missing = missingEnv(import.meta.env);
 const confirmationToken =
-  window.location.pathname === "/auth"
-    ? new URLSearchParams(window.location.hash.slice(1)).get("confirm-email")
+  window.location.pathname === "/auth/confirm"
+    ? new URLSearchParams(window.location.hash.slice(1)).get("confirm-email") ?? ""
     : null;
 
 if (missing.length > 0) {

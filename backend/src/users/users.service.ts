@@ -134,7 +134,7 @@ export class UsersService {
       }
 
       const url = new URL(
-        `${this.config.get('APP_URL', { infer: true })}/auth`,
+        `${this.config.get('APP_URL', { infer: true })}/auth/confirm`,
       );
       url.hash = new URLSearchParams({ 'confirm-email': tokenHash }).toString();
       await this.mail.sendMail({

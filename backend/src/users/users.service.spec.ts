@@ -89,7 +89,7 @@ describe('UsersService', () => {
         to: { address: 'alex@example.com', name: '' },
         subject: 'Confirm your RALLY email address',
         text: expect.stringContaining(
-          'https://shop.rally.test/auth#confirm-email=signup-token',
+          'https://shop.rally.test/auth/confirm#confirm-email=signup-token',
         ),
       });
       expect(sendMail.mock.calls[0][0].text).not.toMatch(/Rally1234|TR-308/);

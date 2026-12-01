@@ -264,7 +264,9 @@ describe('Authentication and role protection (e2e)', () => {
       expect(sendMail).toHaveBeenCalledWith(
         expect.objectContaining({
           to: { address: 'alex@example.com', name: '' },
-          text: expect.stringContaining('/auth#confirm-email=new-user-token'),
+          text: expect.stringContaining(
+            '/auth/confirm#confirm-email=new-user-token',
+          ),
         }),
       );
       const stored = prisma.profile.create.mock.calls[0][0].data as Record<
