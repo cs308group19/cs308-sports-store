@@ -8,6 +8,7 @@ NestJS API for the CS308 online store (Team 19). It verifies Supabase logins, en
 - **Invoices (SCRUM-25, SCRUM-26).** `GET /api/me/invoices/:id` returns the signed-in customer's invoice, built from the records saved at order time. `GET /api/me/invoices/:id/pdf` returns the same invoice as a PDF download. Another customer's invoice, or one that does not exist, answers `404`. After checkout commits, `InvoicesService.sendInvoiceEmail(invoiceId)` emails the PDF and records `email_status` (`sent` or `failed`) on the invoice; it never throws.
 - **Checkout (SCRUM-22, SCRUM-23, SCRUM-24).** `POST /api/me/checkout` accepts `deliveryRecipient`, `deliveryAddress`, `cardholderName`, `cardNumber`, `expiry` (`MM/YY`) and `cvv` as strings, plus `reviewedCart: { items: [{ productId, quantity, lineTotalCents }], totalCents }` from the checkout summary. The server uses its own prices and checks that the reviewed cart still matches. A signed-in customer receives `201 { orderId, orderNumber, invoiceId }` on approval, `402` on a decline or `409` for an empty or changed cart or insufficient stock. The simulated bank only approves `4242 4242 4242 4242`. Use fictional card details.
 - **Rally, the shopping assistant (SCRUM-113).** `POST /api/assistant/chat` answers one chat message with Google Gemini, using the shop's own data. See [Rally](#rally-the-shopping-assistant) below.
+- **Live support (SCRUM-47, SCRUM-49).** Customers and guests open a support request, support agents claim it from a queue, and both sides get live updates. See [Live support](#live-support) below.
 - Login happens in the browser against Supabase Auth. The browser then sends the access token to this API as `Authorization: Bearer <token>`.
 
 ## How authentication works
@@ -70,6 +71,160 @@ Only product managers can use them (customers, sales managers and support agents
 - The order row is locked (`SELECT ... FOR UPDATE`) at the start of the update, so two managers working on the same order take turns: one delivery cannot move twice, and an order whose two items are delivered at the same moment still ends up `delivered`. The delivery update is also conditional on the status that was read.
 - Checkout creates the rows: one delivery per order item, status `processing`.
 
+## Live support
+
+A request is `waiting`, `active` (In progress), `resolved` or `closed`. Every change is a conditional update (`... WHERE status = <expected>`) plus one row in `support_conversation_events`, in one transaction. The rules are in `src/support/support.rules.ts`.
+
+| From | To | Who | When |
+|---|---|---|---|
+| (new) | waiting | customer or guest | creates a request |
+| waiting | active | support agent | claims it |
+| active | waiting | the agent who has it | releases it |
+| active | resolved | the agent who has it | solves it |
+| resolved | waiting | customer or guest | replies within 7 days |
+| resolved | closed | customer, guest or system | closes it, or 7 days pass |
+| waiting, active | closed | customer or guest | cancels it |
+
+There is no scheduled job: a request whose 7 days are over is closed the next time it is read or listed, with `closedAt` set to the end of the 7 days. Closed requests are read-only.
+
+### Customers and guests
+
+A signed-in **customer** sends `Authorization: Bearer <token>`. A **guest** sends `X-Support-Token: <token>`, up to 20 tokens comma separated. A signed-in staff member counts as a guest here, and so does a request with a bad or expired session. A request that is someone else's and one that does not exist both answer `404`.
+
+| Endpoint | Body | Answers |
+|---|---|---|
+| `POST /api/support/conversations` | `{ message, name?, email?, rallyTranscript? }` | `201 { conversation, guestToken?, queuePosition, isOpenNow, nextOpenAt }`, or `200` with the caller's open request (the new message is **not** added to it) |
+| `GET /api/support/conversations` | | `{ conversations, isOpenNow, nextOpenAt }`, newest first |
+| `GET /api/support/conversations/:id` | | `{ conversation, messages, events, queuePosition, agentName, lastHandledBy, isOpenNow, nextOpenAt }` |
+| `POST /api/support/conversations/:id/messages` | `{ message }` | `201 { message, conversation, queuePosition, isOpenNow, nextOpenAt }`; reopens a solved request |
+| `POST /api/support/conversations/:id/close` | | `200`, the same shape as `GET :id` |
+| `POST /api/support/stream-ticket` | `{ conversationId }` (agents: `{}`) | `200 { ticket, expiresInSeconds: 60 }` |
+| `GET /api/support/conversations/:id/stream?ticket=` | | Server-Sent Events |
+
+- `message` and each Rally message: 1 to 2000 characters after trimming. `rallyTranscript` is up to 10 `{ role: "user" | "assistant", content }`, saved as one `context` message. A body over 128 kB is `413`.
+- Guests must send `name` (1 to 120 characters) and `email`; signed-in customers must send neither (`400`).
+- `guestToken` is returned once. Only its SHA-256 hash is stored.
+- One open (waiting or active) request per customer. For guests the rule applies to the tokens they send. A customer who replies to a solved request while another one is open gets `409` with `openConversationId`.
+- `409 "This request is closed."` for any change to a closed request.
+
+```jsonc
+// POST /api/support/conversations
+{
+  "message": "My racket arrived with a cracked frame.",
+  "name": "Gus Guest",
+  "email": "gus@example.com",
+  "rallyTranscript": [
+    { "role": "user", "content": "Can I talk to a person?" },
+    { "role": "assistant", "content": "Of course." }
+  ]
+}
+// 201
+{
+  "conversation": {
+    "id": 1, "status": "waiting",
+    "preview": "My racket arrived with a cracked frame.",
+    "createdAt": "2026-12-01T09:00:00.000Z",
+    "lastMessageAt": "2026-12-01T09:00:00.000Z",
+    "resolvedAt": null, "closedAt": null
+  },
+  "guestToken": "fPTngB-8vKl6BZqZPuhokfflL3AKzhadhLnfHhgf3BE",
+  "queuePosition": 1, "isOpenNow": true, "nextOpenAt": null
+}
+
+// GET /api/support/conversations/1   (after an agent claimed and replied)
+{
+  "conversation": { "id": 1, "status": "active", "…": "as above" },
+  "messages": [
+    { "id": 1, "senderType": "context", "senderName": null,
+      "body": "Customer: Can I talk to a person?\n\nRally: Of course.", "createdAt": "2026-12-01T09:00:00.000Z" },
+    { "id": 2, "senderType": "guest", "senderName": null,
+      "body": "My racket arrived with a cracked frame.", "createdAt": "2026-12-01T09:00:00.000Z" },
+    { "id": 3, "senderType": "agent", "senderName": "Sam",
+      "body": "Hi Gus, can you tell me your order number?", "createdAt": "2026-12-01T09:02:00.000Z" }
+  ],
+  "events": [
+    { "id": 1, "fromStatus": null, "toStatus": "waiting", "actorType": "guest", "actorName": null,
+      "note": null, "createdAt": "2026-12-01T09:00:00.000Z" },
+    { "id": 2, "fromStatus": "waiting", "toStatus": "active", "actorType": "agent", "actorName": "Sam",
+      "note": null, "createdAt": "2026-12-01T09:01:00.000Z" }
+  ],
+  "queuePosition": null, "agentName": "Sam", "lastHandledBy": null,
+  "isOpenNow": true, "nextOpenAt": null
+}
+```
+
+### Support agents
+
+Only the `support_agent` role (`403` for other roles, `401` without a session). Any agent can read any request. Only the agent who has it can reply, release and resolve.
+
+| Endpoint | Answers |
+|---|---|
+| `GET /api/staff/support/queue` | `{ waiting, mine, isOpenNow, nextOpenAt }`. `waiting` is the longest wait first; `mine` is this agent's active requests |
+| `GET /api/staff/support/conversations/:id` | `{ conversation, customer, assignedAgent, isMine, queuePosition, lastHandledBy, messages, events, isOpenNow, nextOpenAt }` |
+| `POST /api/staff/support/conversations/:id/claim` | `200`, the shape of `GET :id`; `409 "Already taken"` unless it is waiting |
+| `POST /api/staff/support/conversations/:id/release` | `200`, the shape of `GET :id`; `409` |
+| `POST /api/staff/support/conversations/:id/messages` `{ message }` | `201 { message, conversation }`; `409` |
+| `POST /api/staff/support/conversations/:id/resolve` | `200`, the shape of `GET :id`; `409` |
+| `GET /api/staff/support/stream?ticket=` | Server-Sent Events |
+
+An unknown id is `404`. The `409` for release, reply and resolve is `"This request is not assigned to you."` or `"This request is not in progress."`. The waiting time runs from when the request last joined the queue (created, reopened or released).
+
+```jsonc
+// GET /api/staff/support/queue
+{
+  "waiting": [
+    { "id": 1, "customerName": "Guest", "preview": "My racket arrived with a cracked frame.",
+      "waitingSince": "2026-12-02T09:03:00.000Z", "waitingSeconds": 0,
+      "isReopened": true, "lastHandledBy": "Sam Support" }
+  ],
+  "mine": [
+    { "id": 4, "customerName": "Jamie Rivera", "preview": "Where is my order?",
+      "claimedAt": "2026-12-02T09:00:00.000Z", "lastMessageAt": "2026-12-02T09:01:00.000Z" }
+  ],
+  "isOpenNow": true, "nextOpenAt": null
+}
+
+// POST /api/staff/support/conversations/1/claim   → 200 (messages and events as above, with full names)
+{
+  "conversation": { "id": 1, "status": "active", "claimedAt": "2026-12-01T09:01:00.000Z", "…": "…" },
+  "customer": { "type": "guest", "name": "Gus Guest", "email": "gus@example.com" },
+  "assignedAgent": { "id": "<profile uuid>", "name": "Sam Support" },
+  "isMine": true, "queuePosition": null, "lastHandledBy": null,
+  "messages": ["…"], "events": ["…"], "isOpenNow": true, "nextOpenAt": null
+}
+// the same call by a second agent → 409
+{ "statusCode": 409, "message": "Already taken", "error": "Conflict" }
+```
+
+### Live updates
+
+1. `POST /api/support/stream-ticket` with the session or `X-Support-Token`.
+2. Open `EventSource` on the stream URL with `?ticket=`. A refused stream is an ordinary `401`, `403` or `404`.
+3. After it opens, load the conversation or queue once: events from before the stream opened are not replayed.
+
+A ticket opens a stream for 60 seconds, so an `EventSource` that reconnects later is refused: get a new ticket (and poll every 5 s meanwhile). A comment line is sent every 25 s.
+
+| Stream | Event | `data` |
+|---|---|---|
+| conversation | `status` (first, then on every change) | `{ conversationId, status, resolvedAt, closedAt, queuePosition, agentName, lastHandledBy, isOpenNow, nextOpenAt, event }` (`event` is `null` the first time) |
+| conversation | `message` | `{ conversationId, message }` |
+| conversation | `queue` (while waiting, when the queue changes) | `{ conversationId, queuePosition, isOpenNow, nextOpenAt }` |
+| agent | `queue` | `{ reason: "connected" }` first, then `{ reason, conversationId, status }` with `reason` one of `created`, `claimed`, `released`, `reopened`, `resolved`, `closed` |
+| agent | `message` (requests assigned to this agent) | `{ conversationId, message }` |
+
+```
+event: status
+id: 2
+data: {"conversationId":1,"status":"active","resolvedAt":null,"closedAt":null,"queuePosition":null,"agentName":"Sam","lastHandledBy":null,"isOpenNow":true,"nextOpenAt":null,"event":{"id":2,"fromStatus":"waiting","toStatus":"active","actorType":"agent","actorName":"Sam","note":null,"createdAt":"2026-12-01T09:01:00.000Z"}}
+```
+
+### Limits and privacy
+
+- 20 messages a minute for each user, guest token or, for a guest's first message, IP address; 5 new requests an hour for the guests behind one IP address (`429`). The general limit of 100 requests a minute per IP also applies.
+- The event bus, the limits and the ticket signing key live in memory. **Run one API instance:** a second one would not see the first one's live events or accept its tickets.
+- Support routes log only the kind of an unexpected error, never its message, so no message text, email or token reaches the logs. Stream tickets are in the URL: keep query strings out of any proxy's access log.
+- Messages are stored and returned as plain text. The frontend must render them as text. The Rally transcript comes from the browser and is not verified.
+
 ## Rally, the shopping assistant
 
 | Endpoint | What it does |
@@ -125,6 +280,7 @@ backend/
 │   ├── auth/                   JWT guard, roles guard, decorators, register/me endpoints
 │   ├── users/                  create account, set role (Supabase admin API + Prisma)
 │   ├── assistant/              Rally chat endpoint, Gemini client and tools (SCRUM-113)
+│   ├── support/                live support requests, agent queue and live updates (SCRUM-47, SCRUM-49)
 │   ├── staff/                  placeholder role-protected endpoints
 │   ├── invoices/               invoice endpoints, PDF (pdfkit) and email (nodemailer)
 │   ├── deliveries/             product manager delivery list and status updates (SCRUM-34)

@@ -91,6 +91,8 @@ migration applied. It covers:
 - the guest cart and its row lock under two simultaneous adds, and the merge into
   the customer cart at login;
 - the checks on products, carts and orders, including `NaN` amounts;
+- live support: two agents claiming one request at once, the seven day reopen and
+  auto-close, one open request per customer, and the live stream on real rows;
 - that an order protects its product and customer from deletion;
 - that `anon` and `authenticated` can neither use any table nor any sequence, and
   that RLS stays default-deny even for a role granted `SELECT`;
