@@ -143,6 +143,8 @@ export function useSupportDesk(notify: (message: string) => void) {
         // "connected" needs nothing: the channel loads right after the first event.
         if (event.reason === "connected") return;
         if (event.reason === "reopened") reopened.current.add(id);
+        // Released by an agent: back in the queue, but not a new request.
+        if (event.reason === "released") known.current?.add(id);
         void loadQueue().catch(() => undefined);
         if (selected.current === id) void loadSelected().catch(() => undefined);
       },
