@@ -1,0 +1,453 @@
+/**
+ * SCRUM-47 and SCRUM-49. Every live support route of the backend (backend/README.md, "Live
+ * support"): the customer and guest side, the support agent side, and the stream addresses.
+ */
+import { supabase } from "../lib/supabase";
+import { supportTokens } from "./supportTokens";
+
+const API_URL = import.meta.env.VITE_API_URL ?? "/api";
+
+/** How long to wait for an answer before saying the connection failed. */
+export const SUPPORT_TIMEOUT_MS = 10_000;
+/** Longer for writes: giving up early invites sending the same message twice. */
+export const SEND_TIMEOUT_MS = 20_000;
+
+export type SupportId = number | string;
+export type SupportStatus = "waiting" | "active" | "resolved" | "closed";
+export type SenderType = "customer" | "guest" | "agent" | "context";
+export type ActorType = "customer" | "guest" | "agent" | "system";
+
+export interface SupportMessage {
+  id: SupportId;
+  senderType: SenderType;
+  /** For a customer, the agent's first name on agent messages. */
+  senderName: string | null;
+  body: string;
+  createdAt: string;
+}
+
+export interface SupportEvent {
+  id: SupportId;
+  fromStatus: SupportStatus | null;
+  toStatus: SupportStatus;
+  actorType: ActorType;
+  actorName: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface SupportConversation {
+  id: SupportId;
+  status: SupportStatus;
+  preview: string;
+  createdAt: string;
+  lastMessageAt: string;
+  resolvedAt: string | null;
+  closedAt: string | null;
+}
+
+export interface Opening {
+  isOpenNow: boolean;
+  nextOpenAt: string | null;
+}
+
+export interface Standing {
+  queuePosition: number | null;
+  agentName: string | null;
+  lastHandledBy: string | null;
+}
+
+export interface ConversationList extends Opening {
+  conversations: SupportConversation[];
+}
+
+export interface ConversationDetail extends Opening, Standing {
+  conversation: SupportConversation;
+  messages: SupportMessage[];
+  events: SupportEvent[];
+}
+
+export interface CreatedConversation extends Opening {
+  conversation: SupportConversation;
+  guestToken?: string;
+  queuePosition: number | null;
+}
+
+export interface PostedMessage extends Opening {
+  message: SupportMessage;
+  conversation: SupportConversation;
+  queuePosition: number | null;
+}
+
+export interface RallyTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface NewConversation {
+  message: string;
+  /** Guests only. */
+  name?: string;
+  email?: string;
+  rallyTranscript?: RallyTurn[];
+}
+
+export interface QueueEntry {
+  id: SupportId;
+  customerName: string;
+  preview: string;
+  waitingSince: string;
+  waitingSeconds: number;
+  isReopened: boolean;
+  lastHandledBy: string | null;
+}
+
+export interface ActiveEntry {
+  id: SupportId;
+  customerName: string;
+  preview: string;
+  claimedAt: string | null;
+  lastMessageAt: string;
+}
+
+export interface AgentQueue extends Opening {
+  waiting: QueueEntry[];
+  mine: ActiveEntry[];
+}
+
+export interface AgentConversation extends Opening {
+  conversation: SupportConversation & { claimedAt: string | null };
+  customer: { type: "customer" | "guest"; name: string; email: string | null };
+  assignedAgent: { id: string; name: string } | null;
+  isMine: boolean;
+  queuePosition: number | null;
+  lastHandledBy: string | null;
+  messages: SupportMessage[];
+  events: SupportEvent[];
+}
+
+export interface AgentPostedMessage {
+  message: SupportMessage;
+  conversation: SupportConversation;
+}
+
+/**
+ * Why a request failed. "taken": another agent claimed it first. "conflict": the request is no
+ * longer in the state this action needs. "offline": no answer from the server.
+ */
+export type SupportFailure =
+  | "not-found"
+  | "taken"
+  | "conflict"
+  | "busy"
+  | "invalid"
+  | "signed-out"
+  | "forbidden"
+  | "offline"
+  | "server";
+
+const FALLBACK_MESSAGES: Record<SupportFailure, string> = {
+  "not-found": "This support request can't be found.",
+  taken: "Already taken",
+  conflict: "This request just changed. Please try again.",
+  busy: "Too many messages. Please wait a minute and try again.",
+  invalid: "That couldn't be sent. Check what you typed and try again.",
+  "signed-out": "Your session has ended. Please log in again.",
+  forbidden: "Your account can't do this.",
+  offline: "Can't reach support. Check your connection and try again.",
+  server: "Something went wrong on our side. Please try again.",
+};
+
+/** Kinds whose server message is written for the person reading it. */
+const SERVER_WORDED: ReadonlySet<SupportFailure> = new Set(["conflict", "busy"]);
+
+export class SupportError extends Error {
+  readonly kind: SupportFailure;
+  /** With a "conflict": the customer already has this other request open. */
+  readonly openConversationId?: SupportId;
+
+  constructor(kind: SupportFailure, message?: string, openConversationId?: SupportId) {
+    super(message ?? FALLBACK_MESSAGES[kind]);
+    this.name = "SupportError";
+    this.kind = kind;
+    this.openConversationId = openConversationId;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function failureOf(status: number, body: unknown): SupportError {
+  const fields = isRecord(body) ? body : {};
+  const message = typeof fields.message === "string" ? fields.message : undefined;
+  const kind: SupportFailure =
+    status === 404
+      ? "not-found"
+      : status === 409
+        ? message === FALLBACK_MESSAGES.taken
+          ? "taken"
+          : "conflict"
+        : status === 429
+          ? "busy"
+          : status === 400 || status === 413
+            ? "invalid"
+            : status === 401
+              ? "signed-out"
+              : status === 403
+                ? "forbidden"
+                : "server";
+  const open = fields.openConversationId;
+  return new SupportError(
+    kind,
+    SERVER_WORDED.has(kind) ? message : undefined,
+    typeof open === "number" || typeof open === "string" ? open : undefined,
+  );
+}
+
+interface Sent {
+  method?: "GET" | "POST";
+  body?: unknown;
+  timeoutMs?: number;
+}
+
+interface Answer {
+  status: number;
+  body: unknown;
+}
+
+async function send(path: string, sent: Sent, headers: Record<string, string>): Promise<Answer> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), sent.timeoutMs ?? SUPPORT_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${API_URL}${path}`, {
+      method: sent.method ?? "GET",
+      headers: {
+        ...headers,
+        ...(sent.body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: sent.body === undefined ? undefined : JSON.stringify(sent.body),
+      signal: controller.signal,
+    });
+    const body: unknown = await response.json().catch(() => null);
+    return { status: response.status, body };
+  } catch {
+    throw new SupportError("offline");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function accessToken(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when there is a new session to try again with. */
+async function refreshedSession(): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.auth.refreshSession();
+    return !error && data.session !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sends with the session (and, for a customer or guest, the saved support tokens). When the
+ * answer suggests the session has expired, refreshes it once and asks again.
+ */
+async function authorised(
+  path: string,
+  sent: Sent,
+  options: { tokens: boolean; looksExpired: (status: number) => boolean },
+): Promise<Answer> {
+  const attempt = async () => {
+    const session = await accessToken();
+    const tokens = options.tokens ? supportTokens.all() : [];
+    const answer = await send(path, sent, {
+      ...(session ? { Authorization: `Bearer ${session}` } : {}),
+      ...(tokens.length ? { "X-Support-Token": tokens.join(",") } : {}),
+    });
+    return { answer, signedIn: session !== null };
+  };
+  const first = await attempt();
+  if (!first.signedIn || !options.looksExpired(first.answer.status)) return first.answer;
+  if (!(await refreshedSession())) return first.answer;
+  return (await attempt()).answer;
+}
+
+/** `shape` rejects an answer the app could not use, such as a proxy's HTML page. */
+function read<T>(answer: Answer, shape: (body: Record<string, unknown>) => boolean): T {
+  if (answer.status < 200 || answer.status > 299) throw failureOf(answer.status, answer.body);
+  if (!isRecord(answer.body) || !shape(answer.body)) throw new SupportError("server");
+  return answer.body as T;
+}
+
+// ---------- Customers and guests ----------
+
+/**
+ * The backend treats an expired session as a guest's, so a customer's own request answers 404.
+ * `looksExpired` is widened where a guest would be refused some other way.
+ */
+const asVisitor = (path: string, sent: Sent = {}, alsoExpired?: number) =>
+  authorised(path, sent, {
+    tokens: true,
+    looksExpired: (status) => status === 404 || status === alsoExpired,
+  });
+
+const conversationPath = (id: SupportId) =>
+  `/support/conversations/${encodeURIComponent(String(id))}`;
+
+const hasConversation = (body: Record<string, unknown>) => isRecord(body.conversation);
+const hasThread = (body: Record<string, unknown>) =>
+  isRecord(body.conversation) && Array.isArray(body.messages) && Array.isArray(body.events);
+const hasMessage = (body: Record<string, unknown>) =>
+  isRecord(body.message) && isRecord(body.conversation);
+
+/**
+ * Creates a request. `created` is false when the caller already had an open one: the backend
+ * then returns that one and does NOT add the message.
+ */
+export async function createConversation(
+  input: NewConversation,
+): Promise<CreatedConversation & { created: boolean }> {
+  const answer = await asVisitor(
+    "/support/conversations",
+    { method: "POST", body: input, timeoutMs: SEND_TIMEOUT_MS },
+    // A signed-in customer sends no name; refused as invalid, the session was not accepted.
+    input.name === undefined ? 400 : undefined,
+  );
+  const body = read<CreatedConversation>(answer, hasConversation);
+  // Saved first: without it the guest could never open the request again.
+  if (body.guestToken) supportTokens.add(body.guestToken);
+  return { ...body, created: answer.status === 201 };
+}
+
+export interface Started {
+  id: SupportId;
+  /** The caller already had an open request, and the message went there. */
+  alreadyOpen: boolean;
+  /** Set when that request exists but the message could not be added to it. */
+  unsent?: SupportError;
+}
+
+/** Sends a first message so that it is never lost, whether or not a request was already open. */
+export async function startConversation(input: NewConversation): Promise<Started> {
+  const result = await createConversation(input);
+  const { id } = result.conversation;
+  if (result.created) return { id, alreadyOpen: false };
+  try {
+    await sendMessage(id, input.message);
+    return { id, alreadyOpen: true };
+  } catch (error) {
+    if (!(error instanceof SupportError)) throw error;
+    return { id, alreadyOpen: true, unsent: error };
+  }
+}
+
+export async function listConversations(): Promise<ConversationList> {
+  return read(await asVisitor("/support/conversations"), (body) =>
+    Array.isArray(body.conversations),
+  );
+}
+
+export async function getConversation(id: SupportId): Promise<ConversationDetail> {
+  return read(await asVisitor(conversationPath(id)), hasThread);
+}
+
+export async function sendMessage(id: SupportId, message: string): Promise<PostedMessage> {
+  return read(
+    await asVisitor(`${conversationPath(id)}/messages`, {
+      method: "POST",
+      body: { message },
+      timeoutMs: SEND_TIMEOUT_MS,
+    }),
+    hasMessage,
+  );
+}
+
+export async function closeConversation(id: SupportId): Promise<ConversationDetail> {
+  return read(
+    await asVisitor(`${conversationPath(id)}/close`, {
+      method: "POST",
+      timeoutMs: SEND_TIMEOUT_MS,
+    }),
+    hasThread,
+  );
+}
+
+const hasTicket = (body: Record<string, unknown>) => typeof body.ticket === "string";
+
+/** A ticket for one conversation's stream. It lives 60 seconds. */
+export async function conversationTicket(id: SupportId): Promise<string> {
+  const answer = await asVisitor("/support/stream-ticket", {
+    method: "POST",
+    body: { conversationId: id },
+  });
+  return read<{ ticket: string }>(answer, hasTicket).ticket;
+}
+
+export function conversationStreamUrl(id: SupportId, ticket: string): string {
+  return `${API_URL}${conversationPath(id)}/stream?ticket=${encodeURIComponent(ticket)}`;
+}
+
+// ---------- Support agents ----------
+
+const asAgent = (path: string, sent: Sent = {}) =>
+  authorised(path, sent, { tokens: false, looksExpired: (status) => status === 401 });
+
+const staffPath = (id: SupportId) =>
+  `/staff/support/conversations/${encodeURIComponent(String(id))}`;
+
+export async function fetchQueue(): Promise<AgentQueue> {
+  return read(
+    await asAgent("/staff/support/queue"),
+    (body) => Array.isArray(body.waiting) && Array.isArray(body.mine),
+  );
+}
+
+export async function fetchAgentConversation(id: SupportId): Promise<AgentConversation> {
+  return read(await asAgent(staffPath(id)), hasThread);
+}
+
+async function agentAction(
+  id: SupportId,
+  action: "claim" | "release" | "resolve",
+): Promise<AgentConversation> {
+  return read(
+    await asAgent(`${staffPath(id)}/${action}`, { method: "POST", timeoutMs: SEND_TIMEOUT_MS }),
+    hasThread,
+  );
+}
+
+export const claimConversation = (id: SupportId) => agentAction(id, "claim");
+export const releaseConversation = (id: SupportId) => agentAction(id, "release");
+export const resolveConversation = (id: SupportId) => agentAction(id, "resolve");
+
+export async function sendAgentMessage(
+  id: SupportId,
+  message: string,
+): Promise<AgentPostedMessage> {
+  return read(
+    await asAgent(`${staffPath(id)}/messages`, {
+      method: "POST",
+      body: { message },
+      timeoutMs: SEND_TIMEOUT_MS,
+    }),
+    hasMessage,
+  );
+}
+
+export async function agentTicket(): Promise<string> {
+  const answer = await asAgent("/support/stream-ticket", { method: "POST", body: {} });
+  return read<{ ticket: string }>(answer, hasTicket).ticket;
+}
+
+export function agentStreamUrl(ticket: string): string {
+  return `${API_URL}/staff/support/stream?ticket=${encodeURIComponent(ticket)}`;
+}
