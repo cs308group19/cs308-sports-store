@@ -67,6 +67,31 @@ describe('validateEnv', () => {
     );
   });
 
+  describe('live support opening hours (SCRUM-47)', () => {
+    it('defaults to weekdays in Istanbul', () => {
+      const env = validateEnv(TEST_ENV);
+      expect(env.SUPPORT_SCHEDULE).toBe('1-5 09:00-18:00');
+      expect(env.SUPPORT_TIMEZONE).toBe('Europe/Istanbul');
+    });
+
+    it('reads another schedule and time zone', () => {
+      const env = validateEnv({
+        ...TEST_ENV,
+        SUPPORT_SCHEDULE: ' 1-5 09:00-18:00;6 10:00-14:00 ',
+        SUPPORT_TIMEZONE: 'Europe/Berlin',
+      });
+      expect(env.SUPPORT_SCHEDULE).toBe('1-5 09:00-18:00;6 10:00-14:00');
+      expect(env.SUPPORT_TIMEZONE).toBe('Europe/Berlin');
+    });
+
+    it.each([
+      ['SUPPORT_SCHEDULE', 'weekdays'],
+      ['SUPPORT_TIMEZONE', 'Istanbul/Europe'],
+    ])('refuses a %s it cannot read', (name, value) => {
+      expect(() => validateEnv({ ...TEST_ENV, [name]: value })).toThrow(name);
+    });
+  });
+
   describe('invoice email settings (SCRUM-26)', () => {
     it('defaults to a local Mailpit with no login', () => {
       const env = validateEnv(TEST_ENV);

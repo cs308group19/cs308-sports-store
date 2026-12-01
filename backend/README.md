@@ -40,6 +40,8 @@ npm run start:dev      # http://localhost:3000/api
 | `GEMINI_API_KEY` | Optional. A key from [Google AI Studio](https://aistudio.google.com/apikey) for Rally. Backend only: never in the frontend, never committed |
 | `GEMINI_MODEL` | Optional, but Rally needs it together with the key. A cheap "flash" model with function calling, for example `gemini-3.5-flash-lite`. No model name is built into the code and names change often, so check [Google's current model list](https://ai.google.dev/gemini-api/docs/models) |
 | `SUPPORT_PHONE`, `SUPPORT_EMAIL`, `SUPPORT_HOURS` | Optional. How a customer reaches a person; Rally and the chat widget show them. The defaults are placeholders (`+90 000 000 00 00`, `support@rally.store`, `weekdays 09:00–18:00`) |
+| `SUPPORT_SCHEDULE` | Optional. When live support is open, as `weekdays HH:MM-HH:MM` with 1 = Monday, several ranges separated by `;`, for example `1-5 09:00-18:00;6 10:00-14:00`. Default `1-5 09:00-18:00`. The closing minute counts as closed. Keep it in step with the `SUPPORT_HOURS` text. A value that cannot be read stops the API at startup |
+| `SUPPORT_TIMEZONE` | Optional. The IANA time zone of that schedule. Default `Europe/Istanbul` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional. Where the invoice email goes. The default is a local [Mailpit](https://mailpit.axllent.org) (`localhost:1025`, no login, read the mail at http://localhost:8025). For [Ethereal](https://ethereal.email) put its test account here. Set `SMTP_USER` and `SMTP_PASS` together or not at all. Never commit a real password |
 
 ### One-time Supabase dashboard settings
