@@ -38,8 +38,8 @@ frontend/
     ├── components/
     │   ├── assistant/       Rally, the shopping assistant bubble and chat panel (SCRUM-113),
     │   │                    and its "talk to a person" mode (SCRUM-47)
-    │   ├── support/         status chip, conversation timeline and reply box, shared by the
-    │   │                    Rally panel and the support desk
+    │   ├── support/         status chip, conversation timeline, reply box and attached files,
+    │   │                    shared by the Rally panel and the support desk
 │   ├── layout/          Header, Footer, DashboardShell
     │   └── ui/              Button, Icon, Stars, ProductCard, Tracker, Stat, SectionHead
     ├── pages/
@@ -78,8 +78,14 @@ SCRUM-47 and SCRUM-49. The API is described in [`../backend/README.md`](../backe
 | `components/support/` | Also `useSupportList.ts`: the visitor's own requests, for the menu badge, the profile card and the list |
 | `pages/customer/SupportRequests.tsx`, `SupportRequestPage.tsx` | "My support requests" (`/support/requests`) and one request (`/support/requests/:id`) |
 | `utils/supportRoutes.ts` | Those addresses, including the private link of an email (`?t=`), whose token is exchanged and then removed from the address |
+| `utils/supportFiles.ts` | Which files can be attached and their limits (the backend checks the contents), and the wording |
+| `services/supportUpload.ts` | Sends a message with files, with progress (`XMLHttpRequest`: `fetch` cannot report it) |
+| `components/support/` | Also `useAttachments.ts` (choosing, drag and drop), `PendingFiles.tsx` (previews before sending) and `MessageAttachments.tsx` (image thumbnails, PDF and video tiles; each file is fetched with the session or token and shown from memory) |
+| `pages/support-agent/CustomerPanel.tsx` | Next to the chat: a customer's cart, latest orders and wishlist; for a guest only the name and email |
 
-What is typed to a person is never added to the Rally chat, so it is never sent to the assistant.
+What is typed to a person is never added to the Rally chat, so it is never sent to the assistant. Neither are attached files.
+
+Files can be added to a request that exists: with the paperclip button or by dropping them on the chat. They need a message to go with them. Chosen files belong to one request, so switching chats at the desk never moves them to another customer.
 
 After sign-in, `App.tsx` merges the guest cart and moves this browser's guest support requests with the account's email address to the account (SCRUM-116).
 

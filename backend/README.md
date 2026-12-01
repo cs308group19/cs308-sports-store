@@ -8,7 +8,7 @@ NestJS API for the CS308 online store (Team 19). It verifies Supabase logins, en
 - **Invoices (SCRUM-25, SCRUM-26).** `GET /api/me/invoices/:id` returns the signed-in customer's invoice, built from the records saved at order time. `GET /api/me/invoices/:id/pdf` returns the same invoice as a PDF download. Another customer's invoice, or one that does not exist, answers `404`. After checkout commits, `InvoicesService.sendInvoiceEmail(invoiceId)` emails the PDF and records `email_status` (`sent` or `failed`) on the invoice; it never throws.
 - **Checkout (SCRUM-22, SCRUM-23, SCRUM-24).** `POST /api/me/checkout` accepts `deliveryRecipient`, `deliveryAddress`, `cardholderName`, `cardNumber`, `expiry` (`MM/YY`) and `cvv` as strings, plus `reviewedCart: { items: [{ productId, quantity, lineTotalCents }], totalCents }` from the checkout summary. The server uses its own prices and checks that the reviewed cart still matches. A signed-in customer receives `201 { orderId, orderNumber, invoiceId }` on approval, `402` on a decline or `409` for an empty or changed cart or insufficient stock. The simulated bank only approves `4242 4242 4242 4242`. Use fictional card details.
 - **Rally, the shopping assistant (SCRUM-113).** `POST /api/assistant/chat` answers one chat message with Google Gemini, using the shop's own data. See [Rally](#rally-the-shopping-assistant) below.
-- **Live support (SCRUM-47, SCRUM-49).** Customers and guests open a support request, support agents claim it from a queue, and both sides get live updates. See [Live support](#live-support) below.
+- **Live support (SCRUM-47, SCRUM-49, SCRUM-48, SCRUM-50).** Customers and guests open a support request, support agents claim it from a queue, and both sides get live updates. Messages can carry files, and agents see a signed-in customer's account next to the chat. See [Live support](#live-support) below.
 - Login happens in the browser against Supabase Auth. The browser then sends the access token to this API as `Authorization: Bearer <token>`.
 
 ## How authentication works
@@ -45,6 +45,7 @@ npm run start:dev      # http://localhost:3000/api
 | `SUPPORT_TIMEZONE` | Optional. The IANA time zone of that schedule. Default `Europe/Istanbul` |
 | `SUPPORT_LINK_SECRET` | **Required.** At least 32 characters (`openssl rand -base64 32`). Signs the private link in support emails. Use the same value wherever the API runs; changing it breaks links already sent |
 | `APP_URL` | Optional locally (default `http://localhost:5173`), **set it in production**: the address of the store's pages, used for links in emails |
+| `SUPPORT_UPLOAD_DIR` | Optional. The folder for files attached to support messages, relative to the folder the API runs in. Default `var/support-uploads`. See [Attached files](#attached-files) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional. Where the invoice email goes. The default is a local [Mailpit](https://mailpit.axllent.org) (`localhost:1025`, no login, read the mail at http://localhost:8025). For [Ethereal](https://ethereal.email) put its test account here. Set `SMTP_USER` and `SMTP_PASS` together or not at all. Never commit a real password |
 
 ### One-time Supabase dashboard settings
@@ -98,7 +99,8 @@ A signed-in **customer** sends `Authorization: Bearer <token>`. A **guest** send
 | `POST /api/support/conversations` | `{ message, name?, email?, rallyTranscript? }` | `201 { conversation, guestToken?, queuePosition, isOpenNow, nextOpenAt }`, or `200` with the caller's open request (the new message is **not** added to it) |
 | `GET /api/support/conversations` | | `{ conversations, isOpenNow, nextOpenAt }`, newest first |
 | `GET /api/support/conversations/:id` | | `{ conversation, messages, events, queuePosition, agentName, lastHandledBy, isOpenNow, nextOpenAt }` |
-| `POST /api/support/conversations/:id/messages` | `{ message }` | `201 { message, conversation, queuePosition, isOpenNow, nextOpenAt }`; reopens a solved request |
+| `POST /api/support/conversations/:id/messages` | `{ message }`, or multipart with [files](#attached-files) | `201 { message, conversation, queuePosition, isOpenNow, nextOpenAt }`; reopens a solved request |
+| `GET /api/support/attachments/:id` | | An attached file. Also for support agents |
 | `POST /api/support/conversations/:id/close` | | `200`, the same shape as `GET :id` |
 | `POST /api/support/conversations/:id/link` | `{ token }`, the `t` of an emailed link | `200 { guestToken }` (see [Guests and their emails](#guests-and-their-emails)) |
 | `POST /api/me/support/link` | | Signed-in customers only. `200 { linked }`: moves this browser's guest requests to the account |
@@ -140,11 +142,16 @@ A signed-in **customer** sends `Authorization: Bearer <token>`. A **guest** send
   "conversation": { "id": 1, "status": "active", "…": "as above" },
   "messages": [
     { "id": 1, "senderType": "context", "senderName": null,
-      "body": "Customer: Can I talk to a person?\n\nRally: Of course.", "createdAt": "2026-12-01T09:00:00.000Z" },
+      "body": "Customer: Can I talk to a person?\n\nRally: Of course.", "createdAt": "2026-12-01T09:00:00.000Z",
+      "attachments": [] },
     { "id": 2, "senderType": "guest", "senderName": null,
-      "body": "My racket arrived with a cracked frame.", "createdAt": "2026-12-01T09:00:00.000Z" },
+      "body": "My racket arrived with a cracked frame.", "createdAt": "2026-12-01T09:00:00.000Z",
+      "attachments": [
+        { "id": 1, "fileName": "frame.jpg", "mimeType": "image/jpeg", "category": "image", "sizeBytes": 128212 }
+      ] },
     { "id": 3, "senderType": "agent", "senderName": "Sam",
-      "body": "Hi Gus, can you tell me your order number?", "createdAt": "2026-12-01T09:02:00.000Z" }
+      "body": "Hi Gus, can you tell me your order number?", "createdAt": "2026-12-01T09:02:00.000Z",
+      "attachments": [] }
   ],
   "events": [
     { "id": 1, "fromStatus": null, "toStatus": "waiting", "actorType": "guest", "actorName": null,
@@ -167,7 +174,8 @@ Only the `support_agent` role (`403` for other roles, `401` without a session). 
 | `GET /api/staff/support/conversations/:id` | `{ conversation, customer, assignedAgent, isMine, queuePosition, lastHandledBy, messages, events, isOpenNow, nextOpenAt }` |
 | `POST /api/staff/support/conversations/:id/claim` | `200`, the shape of `GET :id`; `409 "Already taken"` unless it is waiting |
 | `POST /api/staff/support/conversations/:id/release` | `200`, the shape of `GET :id`; `409` |
-| `POST /api/staff/support/conversations/:id/messages` `{ message }` | `201 { message, conversation }`; `409` |
+| `POST /api/staff/support/conversations/:id/messages` `{ message }`, or multipart with [files](#attached-files) | `201 { message, conversation }`; `409` |
+| `GET /api/staff/support/conversations/:id/customer` | The [customer's account](#customer-details); `404` for a guest's request |
 | `POST /api/staff/support/conversations/:id/resolve` | `200`, the shape of `GET :id`; `409` |
 | `GET /api/staff/support/stream?ticket=` | Server-Sent Events |
 | `GET /api/staff/support/conversations?status=&from=&to=&agentId=&q=&page=` | The history: `{ conversations, total, page, pageSize: 25 }`, newest first |
@@ -256,11 +264,48 @@ The link opens that one request. Nothing lists requests by email address.
 
 The address alone is not enough, because registration marks every address as confirmed without proving it (`email_confirm: true`). Anyone could otherwise register with another person's address and read their conversations. A moved request gets `customer_id`, loses all guest tokens and its emailed link, and gets the history line "Linked to your account" (the status and the place in the queue stay). A customer can end up with two open requests this way; creating then returns the newest.
 
+### Attached files
+
+SCRUM-48. Customers, guests and agents add files on the ordinary message routes, with `multipart/form-data`: the text as `message` (still 1 to 2000 characters) and up to **3** files as `files`. The first message of a request is JSON only. Who may write is the same as for text: the owner unless the request is closed (a reply to a solved one reopens it), or the agent who has it.
+
+| Allowed | Extensions | Largest |
+|---|---|---|
+| JPEG, PNG, WebP images | `.jpg` `.jpeg` `.png` `.webp` | 10 MB |
+| PDF | `.pdf` | 10 MB |
+| MP4 and WebM video | `.mp4` `.webm` | 25 MB |
+
+MB is 1,048,576 bytes. The type is read from the **first bytes** of the file. The extension must match it, and so must the type the browser sends (unless it sends none or `application/octet-stream`). So a renamed file is refused: `400` with a message naming the file, `413` when it is too large. One bad file refuses the whole message.
+
+`GET /api/support/attachments/:id` sends a file to the owner of its request (session or `X-Support-Token`) and to any support agent. Everyone else gets the same `404` as for a file that does not exist. It is sent with its stored type, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, a `sandbox` content security policy and `Cache-Control: private, no-store`. A page cannot point an `<img>` at it, because the headers carry the proof: fetch it and show the bytes.
+
+Files are stored in `SUPPORT_UPLOAD_DIR` under random names; the database keeps the name to show, the type, the size and that key (`support_attachments`).
+
+- Keep the folder outside anything a web server publishes, on a disk that survives a deployment, and back it up with the database. Developers who share one database each have only the files uploaded on their own machine: another's answer `404`.
+- Another store (such as Supabase Storage) implements `SupportFileStore` (`put`, `open`, `remove`) in `src/support/support.file-store.ts`.
+- Files are held in memory while an upload is handled, at most 75 MB for one message.
+- A reverse proxy must allow request bodies of about 76 MB on the two message routes.
+
+### Customer details
+
+SCRUM-50. `GET /api/staff/support/conversations/:id/customer`, support agents only. It takes a request id, never a customer id, so it reaches only customers who have written to support. Every agent can read every request, so every agent can open these.
+
+```jsonc
+{
+  "name": "Jamie Rivera", "email": "jamie@example.com", "memberSince": "2026-03-14T09:00:00.000Z",
+  "cart": { "items": [ { "productId": "1", "name": "Pro Racket", "quantity": 3, "price": 90, "lineTotal": 270 } ], "total": 270 },
+  "orders": [ { "id": 7, "orderNumber": "RLY-7", "placedAt": "2026-11-07T12:00:00.000Z", "status": "in_transit", "total": 107,
+                "items": [ { "name": "Pro Racket", "quantity": 2 } ] } ],
+  "wishlist": [ { "productId": 4, "name": "Court Shoes", "price": 60, "inStock": false } ]
+}
+```
+
+`orders` are the newest five, with their delivery status. There are no addresses, tax ids, invoices or payment data. The cart and orders come from the cart and order history services. `wishlist` is read from `wishlist_items`: **nothing in the store writes that table yet** (the shop page keeps the wishlist in the browser), so it is empty until saving it is built. A guest's request answers `404`; the agent already has the name and email from the request.
+
 ### Limits and privacy
 
-- 20 messages a minute for each user, guest request or, for a guest's first message, IP address; 5 new requests an hour for the guests behind one IP address (`429`). The general limit of 100 requests a minute per IP also applies.
+- 20 messages a minute for each user, guest request or, for a guest's first message, IP address (uploads count); 5 new requests an hour for the guests behind one IP address (`429`). The general limit of 100 requests a minute per IP also applies to each route; file downloads take 300.
 - The event bus, the limits and the ticket signing key live in memory. **Run one API instance:** a second one would not see the first one's live events or accept its tickets.
-- Support routes log only the kind of an unexpected error, never its message, so no message text, email or token reaches the logs. Stream tickets are in the URL: keep query strings out of any proxy's access log.
+- Support routes log only the kind of an unexpected error, never its message, so no message text, email, token or file name reaches the logs. Stream tickets are in the URL: keep query strings out of any proxy's access log.
 - Messages are stored and returned as plain text. The frontend must render them as text. The Rally transcript comes from the browser and is not verified.
 
 ## Rally, the shopping assistant
@@ -318,12 +363,14 @@ backend/
 │   ├── auth/                   JWT guard, roles guard, decorators, register/me endpoints
 │   ├── users/                  create account, set role (Supabase admin API + Prisma)
 │   ├── assistant/              Rally chat endpoint, Gemini client and tools (SCRUM-113)
-│   ├── support/                live support requests, agent queue and live updates (SCRUM-47, SCRUM-49)
+│   ├── support/                live support requests, agent queue, live updates, files and customer
+│   │                           details (SCRUM-47, SCRUM-49, SCRUM-116, SCRUM-48, SCRUM-50)
 │   ├── staff/                  placeholder role-protected endpoints
 │   ├── invoices/               invoice endpoints, PDF (pdfkit) and email (nodemailer)
 │   ├── deliveries/             product manager delivery list and status updates (SCRUM-34)
 │   ├── common/crypto/          AES-256-GCM field encryption
 │   ├── prisma/, supabase/      shared services
 │   └── scripts/                seed:demo, seed:catalogue and user:set-role
-└── test/                       e2e tests and test helpers
+├── test/                       e2e tests and test helpers
+└── var/                        uploaded support files in development (not in Git)
 ```

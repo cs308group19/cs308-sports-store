@@ -94,6 +94,8 @@ migration applied. It covers:
 - the checks on products, carts and orders, including `NaN` amounts;
 - live support: two agents claiming one request at once, the seven day reopen and
   auto-close, one open request per customer, and the live stream on real rows;
+- support attachments at the table's size limit, an upload racing the request
+  closing, and the customer details from real carts, orders and wishlists;
 - that an order protects its product and customer from deletion;
 - that `anon` and `authenticated` can neither use any table nor any sequence, and
   that RLS stays default-deny even for a role granted `SELECT`;
