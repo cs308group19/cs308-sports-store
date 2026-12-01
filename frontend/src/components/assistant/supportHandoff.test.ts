@@ -76,6 +76,16 @@ describe("the hand-off", () => {
     });
   });
 
+  it("stays with Rally when the request is created after going back", () => {
+    const state = run(
+      initialHandoff("jamie"),
+      chat,
+      { type: "back", finished: false },
+      { type: "started", id: 7, alreadyOpen: false },
+    );
+    expect(state).toMatchObject({ view: "rally", requestId: 7 });
+  });
+
   it("takes a signed-in customer straight to the message", () => {
     const state = run(initialHandoff("jamie"), chat);
     expect(state.view).toBe("compose");
@@ -88,7 +98,11 @@ describe("the hand-off", () => {
   });
 
   it("says so when the message went to a request that was already open", () => {
-    const state = run(initialHandoff("jamie"), { type: "started", id: 3, alreadyOpen: true });
+    const state = run(initialHandoff("jamie"), chat, {
+      type: "started",
+      id: 3,
+      alreadyOpen: true,
+    });
     expect(state.notice).toBe(ALREADY_OPEN_NOTICE);
   });
 

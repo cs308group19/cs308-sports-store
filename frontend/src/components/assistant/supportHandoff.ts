@@ -72,7 +72,8 @@ export function handoffReducer(state: Handoff, event: HandoffEvent): Handoff {
     case "started":
       return {
         ...state,
-        view: "conversation",
+        // Someone who went back to Rally while it was sending stays there.
+        view: state.view === "rally" ? "rally" : "conversation",
         requestId: event.id,
         guest: null,
         notice: event.alreadyOpen ? ALREADY_OPEN_NOTICE : null,

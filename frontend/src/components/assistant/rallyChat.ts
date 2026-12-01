@@ -113,6 +113,9 @@ export function contactMessage({ phone, email, hours }: Contact): string {
   return `Of course. You can reach a person from our team here:\nPhone: ${phone} (${hours})\nEmail: ${email}\nMention your order number and they'll pick it up right away.`;
 }
 
+/** SCRUM-47. Added to the contact details while the team is closed. */
+export const TEAM_OFFLINE_LINE = "Our team is offline right now. You can still leave a message.";
+
 export function offlineMessage({ phone, email, hours }: Contact): string {
   return `Rally is offline right now. Our team can still help:\nPhone: ${phone} (${hours})\nEmail: ${email}`;
 }

@@ -4979,6 +4979,398 @@ footer {
   }
 }
 
+/* ---------- Live support: status chips ---------- */
+/* SCRUM-47. The plan's colours. The text colour keeps each label readable on its chip. */
+.support-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.support-chip.is-waiting {
+  background: var(--hot);
+  color: var(--ink);
+}
+.support-chip.is-active {
+  background: var(--accent);
+  color: var(--ink);
+}
+.support-chip.is-resolved {
+  background: var(--green);
+  color: #fff;
+}
+.support-chip.is-closed {
+  background: var(--muted-dark);
+  color: var(--ink);
+}
+
+/* ---------- Live support in the Rally panel ---------- */
+.rally-person,
+.rally .support-primary {
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rally-person {
+  display: flex;
+  align-items: center;
+  margin-top: 10px;
+  white-space: normal;
+}
+.rally .support-primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.rally-support-note {
+  margin: 0 16px 10px;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+.rally-support-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin: 0 16px 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(252, 115, 77, 0.4);
+  border-radius: 14px;
+  background: rgba(252, 115, 77, 0.1);
+  color: #fff;
+  font-size: 13px;
+  text-align: left;
+}
+.rally-support-link b {
+  color: var(--blue-light);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rally-title span em {
+  font-family: var(--font-head);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--blue-light);
+}
+.support-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 8px 16px 0;
+}
+.rally .support-back,
+.rally .support-close-request {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.rally .support-back {
+  margin-right: auto;
+  color: var(--blue-light);
+}
+.rally .support-close-request {
+  color: var(--text-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.support-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 16px 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+}
+.support-confirm span {
+  flex: 1 0 100%;
+}
+.support-confirm button:not(.support-primary),
+.support-sending-as button {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+.support-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.support-intro {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.support-sending-as {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.support-sending-as button {
+  min-height: 30px;
+  font-size: 12px;
+}
+.support-card {
+  flex: none;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.support-card.is-offline {
+  border-color: rgba(252, 115, 77, 0.4);
+  background: rgba(252, 115, 77, 0.1);
+}
+.support-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.support-details label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rally .support-details input,
+.rally .support-composer textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  background: var(--field);
+  color: #fff;
+  color-scheme: dark;
+  font-size: 14px;
+}
+.rally .support-details input {
+  padding: 0 14px;
+}
+.rally .support-details input[aria-invalid="true"] {
+  border-color: var(--hot);
+}
+.rally .support-details input:focus,
+.rally .support-composer textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(2, 151, 222, 0.25);
+}
+.rally .support-error {
+  color: #fda88f;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.support-timeline {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rally .support-timeline {
+  padding: 12px 16px;
+}
+.rally .support-timeline:focus-visible {
+  outline: 3px solid var(--blue-light);
+  outline-offset: -3px;
+}
+.support-line {
+  flex: none;
+  align-self: center;
+  max-width: 90%;
+  color: var(--muted-dark);
+  font-size: 11px;
+  text-align: center;
+}
+.support-row {
+  flex: none;
+  display: flex;
+  justify-content: flex-start;
+}
+.support-row.is-mine {
+  justify-content: flex-end;
+}
+.support-bubble {
+  max-width: 82%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 14px 7px;
+  border-radius: 18px 18px 18px 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.support-row.is-mine .support-bubble {
+  border-radius: 18px 18px 6px 18px;
+}
+.support-text {
+  white-space: pre-wrap;
+}
+.support-bubble time {
+  align-self: flex-end;
+  font-size: 10px;
+  opacity: 0.75;
+}
+.support-sender {
+  font-size: 11px;
+  font-weight: 600;
+}
+.rally .support-bubble.from-visitor {
+  background: var(--accent);
+}
+/* A person looks different from Rally: a warm outline and a name. */
+.rally .support-bubble.from-agent {
+  border: 1px solid rgba(252, 115, 77, 0.55);
+  border-left-width: 3px;
+  background: rgba(252, 115, 77, 0.13);
+}
+.rally .support-bubble.from-agent .support-sender {
+  color: #fda88f;
+}
+.support-context {
+  flex: none;
+  align-self: center;
+  max-width: 92%;
+  color: var(--muted-dark);
+  font-size: 11px;
+  text-align: center;
+}
+.support-context summary {
+  cursor: pointer;
+}
+.support-context p {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.support-loading {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  color: var(--muted-dark);
+  font-size: 13px;
+  text-align: center;
+}
+.support-notes {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 40%;
+  padding: 0 16px;
+  overflow-y: auto;
+}
+.support-notes:not(:empty) {
+  padding-bottom: 10px;
+}
+.support-polling {
+  color: var(--muted-dark);
+  font-size: 11px;
+  text-align: center;
+}
+.support-closed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.support-composer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rally .support-composer {
+  padding: 12px 14px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.support-composer form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.support-composer textarea {
+  flex: 1;
+  padding: 11px 14px;
+  line-height: 1.4;
+  resize: none;
+}
+.support-composer form button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 18px;
+}
+.support-composer form button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 479.98px) {
+  /* A smaller font would make iOS zoom the page when a field is focused. */
+  .rally .support-details input,
+  .rally .support-composer textarea {
+    font-size: 16px;
+  }
+}
+
 /* Print: the invoice alone on a clean page. */
 @media print {
   .header,
