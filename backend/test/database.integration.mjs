@@ -2478,7 +2478,7 @@ void test('the history filters and searches real rows', async () => {
   assert.ok(agents.body.some((row) => row.id === other.id));
 });
 
-// SCRUM-48. Attached files against real tables.
+// SCRUM-48 and SCRUM-50. Attached files and the customer details, against real tables.
 const MB = 1024 * 1024;
 
 /** A file of `size` bytes that starts like the real thing. */
@@ -2617,4 +2617,85 @@ void test('an upload that races the request closing keeps a file only with its m
   const rows = await attachmentRows(id);
   assert.equal(rows.length, uploaded.status === 201 ? 1 : 0);
   assert.equal((await readdir(uploadsFolder)).length, before + rows.length);
+});
+
+void test('the customer details come from the real cart, orders and wishlist', async () => {
+  const buyer = await checkoutCustomer();
+  const other = await checkoutCustomer();
+  const agent = await supportUser('support_agent');
+  const bought = await checkoutProduct('Details bought product', {
+    stock_quantity: 20,
+  });
+  const carted = await checkoutProduct('Details cart product', {
+    price: '50.00',
+    discount_rate: '10',
+  });
+  const wanted = await checkoutProduct('Details wished product', {
+    stock_quantity: 0,
+  });
+  const retired = await checkoutProduct('Details retired product');
+  const orders = [];
+  for (let i = 0; i < 6; i++) {
+    orders.push((await purchaseReviewItems(buyer, [bought])).order);
+  }
+  await cartAdd(buyer, carted, 2);
+  await cartAdd(other, bought);
+  await sql(
+    `INSERT INTO public.wishlist_items (user_id, product_id, created_at)
+     VALUES ($1, $2, now() - interval '1 day'), ($1, $3, now()), ($4, $5, now())`,
+    [buyer.id, wanted, retired, other.id, carted],
+  );
+  await sql('UPDATE public.products SET is_active = false WHERE id = $1', [
+    retired,
+  ]);
+  const id = await openRequest(buyer);
+
+  const res = await support(
+    'get',
+    `staff/support/conversations/${id}/customer`,
+    agent,
+  );
+
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.email, buyer.email);
+  assert.equal(res.body.name, 'Checkout Customer');
+  assert.ok(!Number.isNaN(Date.parse(res.body.memberSince)));
+  assert.deepEqual(res.body.cart, {
+    items: [
+      {
+        productId: String(carted),
+        name: 'Details cart product',
+        quantity: 2,
+        price: 45,
+        lineTotal: 90,
+      },
+    ],
+    total: 90,
+  });
+  assert.deepEqual(
+    res.body.orders.map((order) => order.id),
+    orders
+      .slice(1)
+      .reverse()
+      .map((order) => Number(order.orderId)),
+  );
+  assert.deepEqual(res.body.orders[0].items, [
+    { name: 'Details bought product', quantity: 1 },
+  ]);
+  assert.equal(res.body.orders[0].status, 'processing');
+  assert.deepEqual(res.body.wishlist, [
+    {
+      productId: Number(wanted),
+      name: 'Details wished product',
+      price: 20,
+      inStock: false,
+    },
+  ]);
+  assert.ok(!/address|Istanbul|invoice|card/i.test(JSON.stringify(res.body)));
+  const forBuyer = await support(
+    'get',
+    `staff/support/conversations/${id}/customer`,
+    buyer,
+  );
+  assert.equal(forBuyer.status, 403);
 });
