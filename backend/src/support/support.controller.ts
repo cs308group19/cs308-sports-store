@@ -14,6 +14,7 @@ import {
   UploadedFiles,
   UseFilters,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, OptionalAuth } from '../auth/decorators.js';
@@ -32,6 +33,7 @@ import { SUPPORT_TOKEN_HEADER } from './support.token.js';
 import { AcceptsFiles, CustomerUploadGuard } from './support.upload.js';
 
 const NO_STORE = 'private, no-store';
+export const DOWNLOADS_A_MINUTE = 300;
 
 /**
  * SCRUM-47. Live support for customers and guests. A customer is known by their session; a guest
@@ -111,6 +113,8 @@ export class SupportController {
    * SCRUM-48. An attached file, for the owner of its request and for support agents. Anyone else
    * gets the same 404 as for a file that does not exist.
    */
+  // A chat loads each of its pictures, so this takes more than the usual 100 a minute.
+  @Throttle({ default: { limit: DOWNLOADS_A_MINUTE, ttl: 60_000 } })
   @Get('attachments/:id')
   async download(
     @CurrentUser() user: AuthUser | undefined,

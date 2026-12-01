@@ -133,8 +133,8 @@ describe('Support attachments (e2e)', () => {
       // Where the file is stays on the server.
       expect(JSON.stringify(res.body)).not.toContain('storagePath');
       const rows = t.db.attachmentsOf(id);
-      expect(t.storedFiles().sort()).toEqual(
-        rows.map((row) => row.storagePath).sort(),
+      expect(new Set(t.storedFiles())).toEqual(
+        new Set(rows.map((row) => row.storagePath)),
       );
       expect(readFileSync(join(t.uploadsFolder, rows[1].storagePath))).toEqual(
         pdf(),
@@ -615,6 +615,16 @@ describe('Support attachments (e2e)', () => {
           JSON.parse(missing.body.toString()),
         );
       }
+    });
+
+    it('serves a chat full of pictures, up to 300 a minute', async () => {
+      const { customerFile } = await twoFiles();
+
+      for (let i = 0; i < 300; i++) {
+        expect((await download(customerFile, jamie)).status).toBe(200);
+      }
+
+      expect((await download(customerFile, jamie)).status).toBe(429);
     });
 
     it('keeps the files of a closed request readable', async () => {
