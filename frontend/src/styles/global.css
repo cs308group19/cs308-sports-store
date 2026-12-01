@@ -5670,13 +5670,28 @@ footer {
   flex: 1;
   min-width: 0;
   height: 6px;
-  accent-color: var(--accent);
+  /* Drawn here: browsers disagree about the colours of their own bar. */
+  appearance: none;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(127, 127, 127, 0.28);
+  overflow: hidden;
+}
+.support-progress progress::-webkit-progress-bar {
+  background: rgba(127, 127, 127, 0.28);
+}
+.support-progress progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.support-progress progress::-moz-progress-bar {
+  background: var(--accent);
 }
 .support-pending {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  max-height: 132px;
+  gap: 6px;
+  /* Three rows, for a narrow panel. */
+  max-height: 150px;
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -5687,7 +5702,7 @@ footer {
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  padding: 5px;
+  padding: 4px;
   border: 1px solid rgba(127, 127, 127, 0.35);
   border-radius: 12px;
   background: rgba(127, 127, 127, 0.1);
@@ -5695,8 +5710,8 @@ footer {
 .support-pending img,
 .support-file-kind {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 8px;
 }
 .support-pending img {
@@ -5797,6 +5812,15 @@ footer {
   margin-top: 4px;
   font-size: 11px;
   font-weight: 600;
+}
+/* Narrower buttons on the smallest phones, so there is room to type beside three of them. */
+@media (max-width: 399.98px) {
+  .support-composer form {
+    gap: 6px;
+  }
+  .support-composer form button {
+    width: 38px;
+  }
 }
 
 /* ---------- Support request pages (SCRUM-116) ---------- */

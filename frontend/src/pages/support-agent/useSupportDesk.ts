@@ -270,7 +270,10 @@ export function useSupportDesk(notify: (message: string) => void) {
     },
     files: (selectedId !== null && attached[selectedId]) || NO_FILES,
     setFiles: (files: File[]) => {
-      if (selectedId !== null) setAttached((current) => ({ ...current, [selectedId]: files }));
+      if (selectedId === null) return;
+      setAttached((current) => ({ ...current, [selectedId]: files }));
+      // A refusal was about the files as they were.
+      setActionError(null);
     },
     uploading: uploading && uploading.id === selectedId ? uploading : null,
     unread: unreadChats(seen, queue?.mine ?? [], selectedId),

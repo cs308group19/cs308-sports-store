@@ -45,9 +45,24 @@ export function MessageComposer({
   useLayoutEffect(() => {
     const field = box.current;
     if (!field) return;
-    field.style.height = "auto";
-    const border = field.offsetHeight - field.clientHeight;
-    field.style.height = `${field.scrollHeight + border}px`;
+    const fit = () => {
+      field.style.height = "auto";
+      // Empty is one line: a wrapped placeholder must not make the box tall.
+      if (!field.value) return;
+      const border = field.offsetHeight - field.clientHeight;
+      field.style.height = `${field.scrollHeight + border}px`;
+    };
+    fit();
+    // The panel grows as it opens and phones turn: lines wrap anew at another width.
+    if (typeof ResizeObserver === "undefined") return;
+    let width = field.clientWidth;
+    const watcher = new ResizeObserver(() => {
+      if (field.clientWidth === width) return;
+      width = field.clientWidth;
+      fit();
+    });
+    watcher.observe(field);
+    return () => watcher.disconnect();
   }, [value]);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();

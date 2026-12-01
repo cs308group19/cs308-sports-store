@@ -81,7 +81,11 @@ export function useConversation(
     confirming,
     closeButton,
     files,
-    setFiles,
+    /** A refusal was about the files as they were, so changing them clears it. */
+    setFiles: (next: File[]) => {
+      setFiles(next);
+      setError(null);
+    },
     uploading,
     reply: () =>
       attempt(async () => {
