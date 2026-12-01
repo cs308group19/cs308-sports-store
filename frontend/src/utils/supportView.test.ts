@@ -124,6 +124,10 @@ describe("the history lines", () => {
     [event("waiting", "active", { actorName: "Sam Support" }), "Sam Support claimed this"],
     [event("resolved", "waiting", { actorName: "Gus Guest" }), "Reopened by Gus Guest"],
     [event("waiting", "closed", { actorType: "guest", actorName: "Gus" }), "Closed by Gus"],
+    [
+      event("waiting", "waiting", { actorType: "customer", note: "Linked to your account" }),
+      "Linked to the customer's account",
+    ],
   ])("name people for the agent %#", (row, line) => {
     expect(eventLine(row, "agent")).toBe(line);
   });

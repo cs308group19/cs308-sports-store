@@ -131,14 +131,41 @@ export interface AgentPostedMessage {
   conversation: SupportConversation;
 }
 
+/** One row of the agents' history (SCRUM-116). */
+export interface HistoryEntry {
+  id: SupportId;
+  status: SupportStatus;
+  customerType: "customer" | "guest";
+  customerName: string;
+  customerEmail: string | null;
+  preview: string;
+  agentName: string | null;
+  createdAt: string;
+  lastMessageAt: string;
+}
+
+export interface HistoryPage {
+  conversations: HistoryEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface SupportAgent {
+  id: string;
+  name: string;
+}
+
 /**
  * Why a request failed. "taken": another agent claimed it first. "conflict": the request is no
- * longer in the state this action needs. "offline": no answer from the server.
+ * longer in the state this action needs. "gone": an emailed link that has stopped working.
+ * "offline": no answer from the server.
  */
 export type SupportFailure =
   | "not-found"
   | "taken"
   | "conflict"
+  | "gone"
   | "busy"
   | "invalid"
   | "signed-out"
@@ -150,6 +177,7 @@ const FALLBACK_MESSAGES: Record<SupportFailure, string> = {
   "not-found": "This support request can't be found.",
   taken: "Already taken",
   conflict: "This request just changed. Please try again.",
+  gone: "This link no longer works.",
   busy: "Too many messages. Please wait a minute and try again.",
   invalid: "That couldn't be sent. Check what you typed and try again.",
   "signed-out": "Your session has ended. Please log in again.",
@@ -159,7 +187,7 @@ const FALLBACK_MESSAGES: Record<SupportFailure, string> = {
 };
 
 /** Kinds whose server message is written for the person reading it. */
-const SERVER_WORDED: ReadonlySet<SupportFailure> = new Set(["conflict", "busy"]);
+const SERVER_WORDED: ReadonlySet<SupportFailure> = new Set(["conflict", "gone", "busy"]);
 
 export class SupportError extends Error {
   readonly kind: SupportFailure;
@@ -188,15 +216,17 @@ function failureOf(status: number, body: unknown): SupportError {
         ? message === FALLBACK_MESSAGES.taken
           ? "taken"
           : "conflict"
-        : status === 429
-          ? "busy"
-          : status === 400 || status === 413
-            ? "invalid"
-            : status === 401
-              ? "signed-out"
-              : status === 403
-                ? "forbidden"
-                : "server";
+        : status === 410
+          ? "gone"
+          : status === 429
+            ? "busy"
+            : status === 400 || status === 413
+              ? "invalid"
+              : status === 401
+                ? "signed-out"
+                : status === 403
+                  ? "forbidden"
+                  : "server";
   const open = fields.openConversationId;
   return new SupportError(
     kind,
@@ -299,6 +329,19 @@ function read<T>(answer: Answer, shape: (body: Record<string, unknown>) => boole
 
 // ---------- Customers and guests ----------
 
+/** Called after this browser changed a request, so lists and badges can load again. */
+const changeListeners = new Set<() => void>();
+
+export function onSupportChange(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => void changeListeners.delete(listener);
+}
+
+function changed<T>(result: T): T {
+  for (const listener of changeListeners) listener();
+  return result;
+}
+
 /**
  * The backend treats an expired session as a guest's, so a customer's own request answers 404.
  * `looksExpired` is widened where a guest would be refused some other way.
@@ -334,7 +377,7 @@ export async function createConversation(
   const body = read<CreatedConversation>(answer, hasConversation);
   // Saved first: without it the guest could never open the request again.
   if (body.guestToken) supportTokens.add(body.guestToken);
-  return { ...body, created: answer.status === 201 };
+  return changed({ ...body, created: answer.status === 201 });
 }
 
 export interface Started {
@@ -370,24 +413,65 @@ export async function getConversation(id: SupportId): Promise<ConversationDetail
 }
 
 export async function sendMessage(id: SupportId, message: string): Promise<PostedMessage> {
-  return read(
-    await asVisitor(`${conversationPath(id)}/messages`, {
-      method: "POST",
-      body: { message },
-      timeoutMs: SEND_TIMEOUT_MS,
-    }),
-    hasMessage,
-  );
+  const answer = await asVisitor(`${conversationPath(id)}/messages`, {
+    method: "POST",
+    body: { message },
+    timeoutMs: SEND_TIMEOUT_MS,
+  });
+  return changed(read<PostedMessage>(answer, hasMessage));
 }
 
 export async function closeConversation(id: SupportId): Promise<ConversationDetail> {
-  return read(
-    await asVisitor(`${conversationPath(id)}/close`, {
-      method: "POST",
-      timeoutMs: SEND_TIMEOUT_MS,
-    }),
-    hasThread,
+  const answer = await asVisitor(`${conversationPath(id)}/close`, {
+    method: "POST",
+    timeoutMs: SEND_TIMEOUT_MS,
+  });
+  return changed(read<ConversationDetail>(answer, hasThread));
+}
+
+/** Links on their way, so a page that asks twice gets one token. */
+const openingLinks = new Map<string, Promise<void>>();
+
+/**
+ * SCRUM-116. Exchanges the signed `t` of an emailed link for a guest token of this browser's own.
+ * Afterwards the request opens like any other. Throws "not-found" for a wrong link and "gone" for
+ * one that has stopped working.
+ */
+export function openRequestLink(id: SupportId, linkToken: string): Promise<void> {
+  const key = `${id} ${linkToken}`;
+  let opening = openingLinks.get(key);
+  if (!opening) {
+    opening = (async () => {
+      const answer = await asVisitor(`${conversationPath(id)}/link`, {
+        method: "POST",
+        body: { token: linkToken },
+      });
+      const { guestToken } = read<{ guestToken: string | null }>(
+        answer,
+        (body) => body.guestToken === null || typeof body.guestToken === "string",
+      );
+      if (guestToken) supportTokens.add(guestToken);
+      changed(null);
+    })().finally(() => openingLinks.delete(key));
+    openingLinks.set(key, opening);
+  }
+  return opening;
+}
+
+/**
+ * SCRUM-116. Moves this browser's guest requests with the account's email address to the signed-in
+ * customer, and says how many moved. Without saved tokens there is nothing to ask.
+ */
+export async function linkGuestRequests(): Promise<number> {
+  if (supportTokens.all().length === 0) return 0;
+  const answer = await authorised(
+    "/me/support/link",
+    { method: "POST" },
+    { tokens: true, looksExpired: (status) => status === 401 },
   );
+  const { linked } = read<{ linked: number }>(answer, (body) => typeof body.linked === "number");
+  if (linked > 0) changed(null);
+  return linked;
 }
 
 const hasTicket = (body: Record<string, unknown>) => typeof body.ticket === "string";
@@ -418,6 +502,21 @@ export async function fetchQueue(): Promise<AgentQueue> {
     await asAgent("/staff/support/queue"),
     (body) => Array.isArray(body.waiting) && Array.isArray(body.mine),
   );
+}
+
+/** `query` is the history's filters and page (utils/supportHistory.ts). */
+export async function fetchHistory(query: string): Promise<HistoryPage> {
+  return read(
+    await asAgent(`/staff/support/conversations${query ? `?${query}` : ""}`),
+    (body) => Array.isArray(body.conversations) && typeof body.total === "number",
+  );
+}
+
+export async function fetchSupportAgents(): Promise<SupportAgent[]> {
+  const answer = await asAgent("/staff/support/agents");
+  if (answer.status !== 200) throw failureOf(answer.status, answer.body);
+  if (!Array.isArray(answer.body)) throw new SupportError("server");
+  return answer.body as SupportAgent[];
 }
 
 export async function fetchAgentConversation(id: SupportId): Promise<AgentConversation> {

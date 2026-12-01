@@ -163,6 +163,149 @@ describe("a new request", () => {
   });
 });
 
+describe("an emailed link (SCRUM-116)", () => {
+  it("is exchanged for a token that is saved", async () => {
+    fetchMock.mockResolvedValue(json({ guestToken: TOKEN_A }));
+
+    await api.openRequestLink(7, "signed");
+
+    expect(requests()).toEqual([
+      expect.objectContaining({
+        method: "POST",
+        url: "/api/support/conversations/7/link",
+        body: { token: "signed" },
+      }),
+    ]);
+    expect(JSON.parse(saved.get("rally.support.tokens")!)).toEqual([TOKEN_A]);
+  });
+
+  it("saves nothing when this browser can already open the request", async () => {
+    fetchMock.mockResolvedValue(json({ guestToken: null }));
+
+    await api.openRequestLink(7, "signed");
+
+    expect(saved.has("rally.support.tokens")).toBe(false);
+  });
+
+  it("is sent once when asked twice at the same time, and again later", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ guestToken: null })));
+
+    await Promise.all([api.openRequestLink(7, "signed"), api.openRequestLink(7, "signed")]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await api.openRequestLink(7, "signed");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [404, { message: "Support request not found." }, "not-found"],
+    [410, { message: "This link has expired." }, "gone"],
+    [429, { message: "Too many attempts." }, "busy"],
+    [200, {}, "server"],
+  ])("reports %i %j as %s", async (status, body, kind) => {
+    fetchMock.mockResolvedValue(json(body, status));
+
+    await expect(failure(api.openRequestLink(7, "signed"))).resolves.toMatchObject({ kind });
+  });
+
+  it("uses the server's words when it has stopped working", async () => {
+    fetchMock.mockResolvedValue(json({ message: "This link has expired." }, 410));
+
+    await expect(failure(api.openRequestLink(7, "x"))).resolves.toMatchObject({
+      message: "This link has expired.",
+    });
+  });
+});
+
+describe("linking on sign-in (SCRUM-116)", () => {
+  it("sends the session and every saved token", async () => {
+    signedIn();
+    saved.set("rally.support.tokens", JSON.stringify([TOKEN_A, TOKEN_B]));
+    fetchMock.mockResolvedValue(json({ linked: 2 }));
+
+    await expect(api.linkGuestRequests()).resolves.toBe(2);
+
+    expect(requests()[0]).toMatchObject({
+      method: "POST",
+      url: "/api/me/support/link",
+      headers: {
+        Authorization: "Bearer session-1",
+        "X-Support-Token": `${TOKEN_A},${TOKEN_B}`,
+      },
+    });
+  });
+
+  it("asks nothing when the browser has no tokens", async () => {
+    signedIn();
+
+    await expect(api.linkGuestRequests()).resolves.toBe(0);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("change notices", () => {
+  it.each([
+    ["a new request", () => api.createConversation({ message: "x" }), { conversation }],
+    ["a message", () => api.sendMessage(7, "x"), posted],
+    ["closing", () => api.closeConversation(7), thread],
+    ["a link", () => api.openRequestLink(7, "s"), { guestToken: null }],
+  ])("follow %s", async (_name, act, body) => {
+    // A new Response each time: a body can be read only once.
+    fetchMock.mockImplementation(() => Promise.resolve(json(body)));
+    const listener = vi.fn();
+    const stop = api.onSupportChange(listener);
+
+    await act();
+    stop();
+    await act();
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["reading", () => api.getConversation(7), thread, 200],
+    ["a refused message", () => api.sendMessage(7, "x"), {}, 409],
+  ])("do not follow %s", async (_name, act, body, status) => {
+    fetchMock.mockResolvedValue(json(body, status));
+    const listener = vi.fn();
+    const stop = api.onSupportChange(listener);
+
+    await act().catch(() => undefined);
+    stop();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe("the history (SCRUM-116)", () => {
+  it("is asked with the agent's session and the query", async () => {
+    signedIn();
+    fetchMock.mockResolvedValue(json({ conversations: [], total: 0, page: 2, pageSize: 25 }));
+
+    await api.fetchHistory("status=closed&page=2");
+
+    expect(requests()[0].url).toBe("/api/staff/support/conversations?status=closed&page=2");
+    expect(requests()[0].headers.Authorization).toBe("Bearer session-1");
+  });
+
+  it("lists the agents", async () => {
+    signedIn();
+    fetchMock.mockResolvedValue(json([{ id: "a", name: "Alex" }]));
+
+    await expect(api.fetchSupportAgents()).resolves.toEqual([{ id: "a", name: "Alex" }]);
+    expect(requests()[0].url).toBe("/api/staff/support/agents");
+  });
+
+  it.each([
+    [403, {}, "forbidden"],
+    [200, {}, "server"],
+  ])("reports %i %j for the agents as %s", async (status, body, kind) => {
+    fetchMock.mockResolvedValue(json(body, status));
+
+    await expect(failure(api.fetchSupportAgents())).resolves.toMatchObject({ kind });
+  });
+});
+
 describe("failures", () => {
   it.each([
     [404, { message: "Support request not found." }, "not-found"],
