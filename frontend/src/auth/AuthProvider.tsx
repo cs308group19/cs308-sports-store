@@ -27,16 +27,8 @@ interface AuthContextValue {
   /** True until the saved session (if any) has been checked. */
   loading: boolean;
   signIn: (email: string, password: string) => Promise<SessionUser>;
-  register: (input: RegisterInput) => Promise<SessionUser>;
+  register: (input: RegisterInput) => Promise<void>;
   signOut: () => Promise<void>;
-}
-
-/** Registration worked but the automatic sign-in after it did not: the user should log in. */
-export class AccountCreatedError extends Error {
-  constructor() {
-    super("Your account was created, but we could not sign you in. Please log in.");
-    this.name = "AccountCreatedError";
-  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -147,17 +139,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyUser],
   );
 
-  const register = useCallback(
-    async (input: RegisterInput) => {
-      await apiFetch("/auth/register", { method: "POST", body: input, auth: false });
-      try {
-        return await signIn(input.email, input.password);
-      } catch {
-        throw new AccountCreatedError();
-      }
-    },
-    [signIn],
-  );
+  const register = useCallback(async (input: RegisterInput) => {
+    await apiFetch("/auth/register", { method: "POST", body: input, auth: false });
+  }, []);
 
   const signOut = useCallback(async () => {
     await signOutLocally();

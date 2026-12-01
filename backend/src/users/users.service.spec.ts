@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   ConflictException,
+  InternalServerErrorException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { makeProfile } from '../../test/helpers/profile.js';
 import { fakeConfig } from '../../test/helpers/test-env.js';
@@ -11,8 +13,10 @@ import { UsersService } from './users.service.js';
 
 describe('UsersService', () => {
   const createUser = vi.fn();
+  const generateLink = vi.fn();
   const deleteUser = vi.fn();
   const updateUserById = vi.fn();
+  const sendMail = vi.fn();
   const profile = { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() };
   const encryption = new FieldEncryptionService(fakeConfig());
   let service: UsersService;
@@ -29,15 +33,29 @@ describe('UsersService', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     deleteUser.mockResolvedValue({ error: null });
+    generateLink.mockResolvedValue({
+      data: {
+        user: { id: 'u1' },
+        properties: { hashed_token: 'signup-token' },
+      },
+      error: null,
+    });
     service = new UsersService(
       { profile } as never,
-      { auth: { createUser, deleteUser, updateUserById } } as never,
+      {
+        auth: { createUser, generateLink, deleteUser, updateUserById },
+      } as never,
       encryption,
+      fakeConfig({
+        APP_URL: 'https://shop.rally.test',
+        MAIL_FROM: 'RALLY Sports <no-reply@example.com>',
+      }),
+      { sendMail },
     );
   });
 
   describe('createAccount', () => {
-    it('creates the auth user, then a profile with an encrypted tax ID', async () => {
+    it('creates an unconfirmed user and mails the signup link after saving its profile', async () => {
       createUser.mockResolvedValue({
         data: { user: { id: 'u1' } },
         error: null,
@@ -49,7 +67,7 @@ describe('UsersService', () => {
       expect(createUser).toHaveBeenCalledWith({
         email: 'alex@example.com',
         password: 'Rally1234',
-        email_confirm: true,
+        email_confirm: false,
       });
       const data = profile.create.mock.calls[0][0].data;
       expect(data).toMatchObject({
@@ -60,27 +78,21 @@ describe('UsersService', () => {
       expect(data.taxIdEncrypted).toMatch(/^v1:/);
       expect(data.taxIdEncrypted).not.toContain('TR-308-58-991');
       expect(created.id).toBe('u1');
-    });
-
-    it('stores no tax ID or address for staff accounts that have none', async () => {
-      createUser.mockResolvedValue({
-        data: { user: { id: 'u2' } },
-        error: null,
+      expect(generateLink).toHaveBeenCalledWith({
+        type: 'signup',
+        email: 'alex@example.com',
+        password: 'Rally1234',
       });
-      profile.create.mockImplementation(async ({ data }) => makeProfile(data));
-
-      await service.createAccount({
-        email: 'p@rally.store',
-        password: 'Staff1234',
-        fullName: 'P',
-        role: UserRole.product_manager,
+      expect(profile.create).toHaveBeenCalledBefore(generateLink);
+      expect(sendMail).toHaveBeenCalledWith({
+        from: 'RALLY Sports <no-reply@example.com>',
+        to: { address: 'alex@example.com', name: '' },
+        subject: 'Confirm your RALLY email address',
+        text: expect.stringContaining(
+          'https://shop.rally.test/auth#confirm-email=signup-token',
+        ),
       });
-
-      expect(profile.create.mock.calls[0][0].data).toMatchObject({
-        taxIdEncrypted: null,
-        homeAddress: null,
-        role: 'product_manager',
-      });
+      expect(sendMail.mock.calls[0][0].text).not.toMatch(/Rally1234|TR-308/);
     });
 
     it('answers 409 when the email is already registered', async () => {
@@ -92,6 +104,8 @@ describe('UsersService', () => {
         ConflictException,
       );
       expect(profile.create).not.toHaveBeenCalled();
+      expect(generateLink).not.toHaveBeenCalled();
+      expect(deleteUser).not.toHaveBeenCalled();
     });
 
     it('answers 400 when Supabase rejects the password', async () => {
@@ -113,6 +127,7 @@ describe('UsersService', () => {
 
       await expect(service.createAccount(input)).rejects.toThrow('db down');
       expect(deleteUser).toHaveBeenCalledWith('u1');
+      expect(sendMail).not.toHaveBeenCalled();
     });
 
     it('answers 409 and rolls back when two registrations race for the same email', async () => {
@@ -129,10 +144,60 @@ describe('UsersService', () => {
       );
       expect(deleteUser).toHaveBeenCalledWith('u1');
     });
+
+    it('rejects an unexpectedly confirmed customer from Auth', async () => {
+      createUser.mockResolvedValue({
+        data: {
+          user: { id: 'u1', email_confirmed_at: '2026-12-01T00:00:00Z' },
+        },
+        error: null,
+      });
+
+      await expect(service.createAccount(input)).rejects.toThrow(
+        InternalServerErrorException,
+      );
+      expect(profile.create).not.toHaveBeenCalled();
+      expect(deleteUser).toHaveBeenCalledWith('u1');
+    });
+
+    it('rolls back the new account if the signup link belongs to a different user', async () => {
+      createUser.mockResolvedValue({
+        data: { user: { id: 'u1' } },
+        error: null,
+      });
+      profile.create.mockImplementation(async ({ data }) => makeProfile(data));
+      generateLink.mockResolvedValue({
+        data: {
+          user: { id: 'other-user' },
+          properties: { hashed_token: 'other-token' },
+        },
+        error: null,
+      });
+
+      await expect(service.createAccount(input)).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(sendMail).not.toHaveBeenCalled();
+      expect(deleteUser).toHaveBeenCalledExactlyOnceWith('u1');
+    });
+
+    it('rolls back the account when SMTP fails so the customer can retry', async () => {
+      createUser.mockResolvedValue({
+        data: { user: { id: 'u1' } },
+        error: null,
+      });
+      profile.create.mockImplementation(async ({ data }) => makeProfile(data));
+      sendMail.mockRejectedValue(new Error('SMTP unavailable'));
+
+      await expect(service.createAccount(input)).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(deleteUser).toHaveBeenCalledWith('u1');
+    });
   });
 
   describe('upsertAccount', () => {
-    it('creates the account when it does not exist', async () => {
+    it('creates a confirmed demo account without requiring contact details or SMTP', async () => {
       profile.findUnique.mockResolvedValue(null);
       createUser.mockResolvedValue({
         data: { user: { id: 'u1' } },
@@ -140,8 +205,25 @@ describe('UsersService', () => {
       });
       profile.create.mockImplementation(async ({ data }) => makeProfile(data));
 
-      const result = await service.upsertAccount(input);
+      const result = await service.upsertAccount({
+        email: 'p@rally.store',
+        password: 'Staff1234',
+        fullName: 'P',
+        role: UserRole.product_manager,
+      });
       expect(result.created).toBe(true);
+      expect(createUser).toHaveBeenCalledWith({
+        email: 'p@rally.store',
+        password: 'Staff1234',
+        email_confirm: true,
+      });
+      expect(profile.create.mock.calls[0][0].data).toMatchObject({
+        taxIdEncrypted: null,
+        homeAddress: null,
+        role: 'product_manager',
+      });
+      expect(generateLink).not.toHaveBeenCalled();
+      expect(sendMail).not.toHaveBeenCalled();
     });
 
     it('resets password, details and role when the account exists', async () => {

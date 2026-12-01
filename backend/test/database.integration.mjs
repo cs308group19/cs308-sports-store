@@ -27,6 +27,7 @@ let app, prisma, privateKey, customer, category;
 const invoiceEmailFailures = new Set();
 const invoiceEmails = [];
 const supportEmails = [];
+const confirmationEmails = [];
 /** Product ids by name, filled by the catalogue test. */
 const ids = {};
 
@@ -148,10 +149,22 @@ before(async () => {
     .overrideProvider(SupabaseAdminService)
     .useValue({
       auth: {
-        async createUser() {
+        async createUser({ email_confirm }) {
+          assert.equal(email_confirm, false);
           const id = randomUUID();
           await sql('INSERT INTO auth.users (id) VALUES ($1)', [id]);
           return { data: { user: { id } }, error: null };
+        },
+        async generateLink({ type, email }) {
+          assert.equal(type, 'signup');
+          const user = await one(
+            'SELECT id FROM public.profiles WHERE email = $1',
+            [email],
+          );
+          return {
+            data: { user, properties: { hashed_token: 'signup-token' } },
+            error: null,
+          };
         },
         async deleteUser(id) {
           await sql('DELETE FROM auth.users WHERE id = $1', [id]);
@@ -174,7 +187,10 @@ before(async () => {
     .overrideProvider(MAIL_TRANSPORT)
     .useValue({
       async sendMail(message) {
-        // Support emails have no attachment.
+        if (message.subject === 'Confirm your RALLY email address') {
+          confirmationEmails.push(message);
+          return;
+        }
         if (!message.attachments) {
           supportEmails.push(message);
           return;
@@ -215,6 +231,9 @@ void test('registration and a signed JWT reach /me through the real UUID profile
     .expect(201);
   customer = created.body;
   assert.match(customer.id, /^[0-9a-f-]{36}$/);
+  assert.equal(confirmationEmails.length, 1);
+  assert.equal(confirmationEmails[0].to.address, customer.email);
+  assert.match(confirmationEmails[0].text, /\/auth#confirm-email=signup-token/);
 
   const me = await server()
     .get('/api/auth/me')
