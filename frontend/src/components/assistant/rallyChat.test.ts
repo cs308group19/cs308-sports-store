@@ -20,6 +20,8 @@ const {
   offlineMessage,
   parseChat,
   priceLine,
+  MAX_TRANSCRIPT,
+  rallyTranscript,
   saveChat,
   serializeChat,
   STORAGE_KEY,
@@ -58,6 +60,37 @@ describe("greeting", () => {
     expect(greeting(firstName("  Jamie Taylor "))).toMatch(/^Hey Jamie! I'm Rally\./);
     expect(greeting(firstName(""))).toMatch(/^Hey! I'm Rally\./);
     expect(greeting()).toMatch(/^Hey! I'm Rally\./);
+  });
+});
+
+describe("the transcript for a person", () => {
+  it(`is the newest ${MAX_TRANSCRIPT} messages, without the widget's own notes`, () => {
+    const chat = chatOf(
+      ...Array.from({ length: 12 }, (_, i) => `${i % 2 === 0 ? "u" : "a"}: ${i}`),
+      "n: Rally is offline",
+    );
+    const transcript = rallyTranscript(chat.entries);
+    expect(MAX_TRANSCRIPT).toBe(10);
+    expect(transcript).toHaveLength(10);
+    expect(transcript[0]).toEqual({ role: "user", content: "2" });
+    expect(transcript.at(-1)).toEqual({ role: "assistant", content: "11" });
+  });
+
+  it("holds each message to 2000 characters and leaves out empty ones", () => {
+    const chat = chatOf("u:    ", `a: ${"x".repeat(2500)}`, "u: a\u0000b");
+    expect(rallyTranscript(chat.entries)).toEqual([
+      { role: "assistant", content: "x".repeat(2000) },
+      { role: "user", content: "ab" },
+    ]);
+  });
+
+  it("is empty before anything was said", () => {
+    expect(rallyTranscript(emptyChat().entries)).toEqual([]);
+  });
+
+  it("keeps the offer to chat with a person across a reload", () => {
+    const chat = addEntry(emptyChat(), { role: "assistant", text: "Call us", handoff: true });
+    expect(parseChat(serializeChat(chat)).entries[0].handoff).toBe(true);
   });
 });
 

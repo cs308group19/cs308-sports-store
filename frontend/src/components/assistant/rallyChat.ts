@@ -8,15 +8,19 @@ import {
   isContact,
 } from "../../services/assistantApi";
 import { cataloguePhoto } from "../../services/cataloguePhoto";
+import type { RallyTurn } from "../../services/supportApi";
 import type { Product } from "../../types/models";
 import { shortMoney } from "../../utils/format";
 import { productStub } from "../../utils/productStub";
+import { cleanMessage } from "../../utils/supportView";
 
 /** The backend's limits (backend/src/assistant/assistant.dto.ts). */
 export const MAX_HISTORY = 20;
 export const MAX_MESSAGE_LENGTH = 2000;
 /** Messages kept on screen and in sessionStorage. */
 export const MAX_SAVED = 60;
+/** SCRUM-47. Rally messages a new support request takes with it. */
+export const MAX_TRANSCRIPT = 10;
 export const STORAGE_KEY = "rally.assistant";
 
 export const SUGGESTIONS = [
@@ -39,6 +43,8 @@ export interface ChatEntry {
   products?: AssistantProduct[];
   /** A note from the widget itself ("offline", "slow down"): shown, never sent to Rally. */
   notice?: boolean;
+  /** SCRUM-47. This message gives the contact details, so it offers "Chat with a person". */
+  handoff?: boolean;
 }
 
 export interface ChatState {
@@ -79,6 +85,18 @@ export function firstName(fullName: string): string | undefined {
 
 export function trimMessage(text: string): string {
   return text.trim().slice(0, MAX_MESSAGE_LENGTH).trim();
+}
+
+/**
+ * SCRUM-47. The end of the conversation with Rally, for the support agent: the newest 10 real
+ * messages, without the widget's own notes.
+ */
+export function rallyTranscript(entries: readonly ChatEntry[]): RallyTurn[] {
+  return entries
+    .filter((entry) => !entry.notice)
+    .map((entry) => ({ role: entry.role, content: cleanMessage(entry.text) }))
+    .filter((turn) => turn.content !== "")
+    .slice(-MAX_TRANSCRIPT);
 }
 
 /** The messages sent to the backend: the newest 20, trimmed, ending with the user's. */
@@ -127,6 +145,7 @@ function parseEntry(value: unknown): ChatEntry | null {
     text: entry.text,
     ...(products.length ? { products } : {}),
     ...(entry.notice === true ? { notice: true } : {}),
+    ...(entry.handoff === true ? { handoff: true } : {}),
   };
 }
 
