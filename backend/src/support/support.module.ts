@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { resolve } from 'node:path';
 import type { Env } from '../config/env.js';
 import { SupportAccountController } from './support.account.controller.js';
 import { SupportAgentService } from './support.agent.service.js';
+import { SupportAttachments } from './support.attachments.js';
 import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
 import { SupportController } from './support.controller.js';
+import { LocalFileStore, SupportFileStore } from './support.file-store.js';
 import { OpeningHours } from './support.hours.js';
 import { GuestLinks } from './support.link.js';
 import { SupportHistoryService } from './support.history.service.js';
@@ -22,6 +25,7 @@ import {
   SupportStreamService,
 } from './support.stream.service.js';
 import { StreamTickets } from './support.ticket.js';
+import { AgentUploadGuard, CustomerUploadGuard } from './support.upload.js';
 
 /** SCRUM-47 and SCRUM-49. Live support: requests, the agent queue and live updates. */
 @Module({
@@ -32,6 +36,17 @@ import { StreamTickets } from './support.ticket.js';
     SupportStreamController,
   ],
   providers: [
+    SupportAttachments,
+    CustomerUploadGuard,
+    AgentUploadGuard,
+    {
+      provide: SupportFileStore,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) =>
+        new LocalFileStore(
+          resolve(config.get('SUPPORT_UPLOAD_DIR', { infer: true })),
+        ),
+    },
     SupportHistoryService,
     SupportLinkingService,
     GuestLinks,

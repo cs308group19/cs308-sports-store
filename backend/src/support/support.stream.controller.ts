@@ -7,7 +7,7 @@ import {
   UseFilters,
 } from '@nestjs/common';
 import { Public } from '../auth/decorators.js';
-import { conversationIdParam } from './support.controller.js';
+import { conversationIdParam } from './support.request.js';
 import { SupportErrorFilter } from './support.error.filter.js';
 import { SupportStreamService } from './support.stream.service.js';
 

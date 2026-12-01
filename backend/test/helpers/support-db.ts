@@ -14,6 +14,7 @@ const TABLES = [
   'messages',
   'events',
   'guestTokens',
+  'attachments',
 ] as const;
 type Table = (typeof TABLES)[number];
 
@@ -59,6 +60,24 @@ const RELATIONS: Record<
     local: 'id',
     foreign: 'conversationId',
   },
+  attachments: {
+    table: 'attachments',
+    many: true,
+    local: 'id',
+    foreign: 'messageId',
+  },
+  message: {
+    table: 'messages',
+    many: false,
+    local: 'messageId',
+    foreign: 'id',
+  },
+  conversation: {
+    table: 'conversations',
+    many: false,
+    local: 'conversationId',
+    foreign: 'id',
+  },
   supportEvents: {
     table: 'events',
     many: true,
@@ -85,6 +104,7 @@ const DEFAULTS: Record<Table, Row> = {
   messages: { senderId: null },
   events: { fromStatus: null, actorId: null, note: null },
   guestTokens: {},
+  attachments: {},
 };
 
 const compare = (a: any, b: any) =>
@@ -204,6 +224,36 @@ export function createSupportDb() {
     );
   }
 
+  /** Adds a row, and the rows of any nested `{ relation: { create: [...] } }`. */
+  function insert(table: Table, values: Row): Row {
+    const columns: Row = {};
+    const nested: [string, Row][] = [];
+    for (const [key, value] of Object.entries(values)) {
+      if (RELATIONS[key]) nested.push([key, value as Row]);
+      else columns[key] = value;
+    }
+    const row: Row = {
+      ...DEFAULTS[table],
+      createdAt: new Date(),
+      ...columns,
+      id: nextId[table]++,
+    };
+    data[table].push(row);
+    for (const [name, value] of nested) {
+      const relation = RELATIONS[name];
+      if (!relation.many || !value.create) {
+        throw new Error(`The fake database cannot write "${name}" like this`);
+      }
+      for (const child of [value.create].flat() as Row[]) {
+        insert(relation.table, {
+          ...child,
+          [relation.foreign]: row[relation.local],
+        });
+      }
+    }
+    return row;
+  }
+
   function model(table: Table) {
     const find = (args: Row) =>
       ordered(
@@ -231,16 +281,8 @@ export function createSupportDb() {
         data[table] = data[table].filter((row) => !gone.has(row));
         return { count: gone.size };
       },
-      create: async ({ data: values, select }: Row) => {
-        const row: Row = {
-          ...DEFAULTS[table],
-          createdAt: new Date(),
-          ...values,
-          id: nextId[table]++,
-        };
-        data[table].push(row);
-        return project(row, select);
-      },
+      create: async ({ data: values, select }: Row) =>
+        project(insert(table, values), select),
       updateMany: async ({ where, data: values }: Row) => {
         const rows = data[table].filter((row) => matches(row, where));
         for (const row of rows) Object.assign(row, values);
@@ -255,6 +297,7 @@ export function createSupportDb() {
     supportMessage: model('messages'),
     supportConversationEvent: model('events'),
     supportGuestToken: model('guestTokens'),
+    supportAttachment: model('attachments'),
     /** The profile row lock. Transactions already run one at a time here. */
     $queryRaw: async () => [],
   };
@@ -298,6 +341,14 @@ export function createSupportDb() {
     messagesOf(id: number | string): Row[] {
       return data.messages.filter((row) => row.conversationId === BigInt(id));
     },
+    attachmentsOf(id: number | string): Row[] {
+      const messages = new Set(
+        data.messages
+          .filter((row) => row.conversationId === BigInt(id))
+          .map((row) => row.id),
+      );
+      return data.attachments.filter((row) => messages.has(row.messageId));
+    },
     tokensOf(id: number | string): Row[] {
       return data.guestTokens.filter(
         (row) => row.conversationId === BigInt(id),
@@ -321,6 +372,7 @@ function emptyData(): Record<Table, Row[]> {
     messages: [],
     events: [],
     guestTokens: [],
+    attachments: [],
   };
 }
 
@@ -331,5 +383,6 @@ function firstIds(): Record<Table, bigint> {
     messages: 1n,
     events: 1n,
     guestTokens: 1n,
+    attachments: 1n,
   };
 }

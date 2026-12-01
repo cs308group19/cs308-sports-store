@@ -1,4 +1,5 @@
 import type { ConversationStatus } from '../generated/prisma/enums.js';
+import type { MediaCategory } from './support.files.js';
 import type { OpeningState } from './support.hours.js';
 import type { SupportActor } from './support.rules.js';
 
@@ -7,6 +8,15 @@ export type SupportId = number | string;
 
 export type SenderType = 'customer' | 'guest' | 'agent' | 'context';
 
+/** SCRUM-48. A file of a message. Its bytes come from GET /api/support/attachments/:id. */
+export interface SupportAttachmentView {
+  id: SupportId;
+  fileName: string;
+  mimeType: string;
+  category: MediaCategory;
+  sizeBytes: number;
+}
+
 export interface SupportMessageView {
   id: SupportId;
   senderType: SenderType;
@@ -14,6 +24,7 @@ export interface SupportMessageView {
   senderName: string | null;
   body: string;
   createdAt: string;
+  attachments: SupportAttachmentView[];
 }
 
 export interface SupportEventView {
