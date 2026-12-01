@@ -35,23 +35,25 @@ interface Shared {
 
 function Header({
   line,
+  here = false,
   close,
-  children,
 }: {
   line: string;
+  /** An agent has the request right now. */
+  here?: boolean;
   close: () => void;
-  children?: React.ReactNode;
 }) {
   return (
     <div className="rally-head">
       <HeaderMark />
       <div className="rally-title">
         <span>
-          RALLY <em>· Support</em>
+          RALLY<em> · Support</em>
         </span>
-        <small role="status">{line}</small>
+        <small className={here ? undefined : "is-quiet"} role="status">
+          {line}
+        </small>
       </div>
-      {children}
       <button type="button" className="rally-close" aria-label="Close chat" onClick={close}>
         ×
       </button>
@@ -232,7 +234,7 @@ function Conversation({
 
   return (
     <>
-      <Header line={presenceLine(thread)} close={close} />
+      <Header line={presenceLine(thread)} here={status === "active"} close={close} />
       <div className="support-toolbar">
         <BackLink onBack={() => dispatch({ type: "back", finished: closed })} />
         {status && <StatusChip status={status} />}

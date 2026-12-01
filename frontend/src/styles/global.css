@@ -1300,8 +1300,8 @@ td {
 .support-desk {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr) 250px;
-  height: 660px;
-  height: max(520px, min(660px, calc(100vh - 220px)));
+  /* The whole desk, reply box included, fits a laptop screen under the page title. */
+  height: clamp(460px, calc(100vh - 310px), 680px);
   background: white;
   border: 1px solid var(--line);
   border-radius: var(--r-md);
@@ -4735,6 +4735,9 @@ footer {
 .rally-title small.is-offline {
   color: var(--muted-dark);
 }
+.rally-title small.is-quiet {
+  color: var(--text-soft);
+}
 .rally-human {
   flex: none;
   padding: 7px 12px;
@@ -5107,6 +5110,7 @@ footer {
   white-space: nowrap;
 }
 .rally-title span em {
+  white-space: pre;
   font-family: var(--font-head);
   font-size: 14px;
   font-style: normal;
@@ -5395,8 +5399,10 @@ footer {
 }
 .support-composer textarea {
   flex: 1;
+  max-height: 124px;
   padding: 11px 14px;
   line-height: 1.4;
+  overflow-y: auto;
   resize: none;
 }
 .support-composer form button {

@@ -1,4 +1,4 @@
-import { type FormEvent, type Ref, useId } from "react";
+import { type FormEvent, type RefObject, useId, useLayoutEffect, useRef } from "react";
 import { MAX_SUPPORT_MESSAGE } from "../../utils/supportView";
 
 /** SCRUM-47 and SCRUM-49. Enter sends; Shift and Enter starts a new line. */
@@ -19,9 +19,20 @@ export function MessageComposer({
   label: string;
   placeholder: string;
   error?: string | null;
-  inputRef?: Ref<HTMLTextAreaElement>;
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const errorId = useId();
+  const ownRef = useRef<HTMLTextAreaElement>(null);
+  const box = inputRef ?? ownRef;
+
+  // As tall as what is typed, wrapped lines included, up to the CSS max-height.
+  useLayoutEffect(() => {
+    const field = box.current;
+    if (!field) return;
+    field.style.height = "auto";
+    const border = field.offsetHeight - field.clientHeight;
+    field.style.height = `${field.scrollHeight + border}px`;
+  }, [value]);
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     if (!busy && value.trim()) onSubmit();
@@ -35,7 +46,7 @@ export function MessageComposer({
       )}
       <form onSubmit={submit}>
         <textarea
-          ref={inputRef}
+          ref={box}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
@@ -44,7 +55,7 @@ export function MessageComposer({
             event.preventDefault();
             submit();
           }}
-          rows={Math.min(4, value.split("\n").length)}
+          rows={1}
           maxLength={MAX_SUPPORT_MESSAGE}
           placeholder={placeholder}
           aria-label={label}
