@@ -145,6 +145,33 @@ export interface AgentPostedMessage {
   conversation: SupportConversation;
 }
 
+/** The account behind a customer's request, next to the agent's chat (SCRUM-50). */
+export interface CustomerDetails {
+  name: string;
+  email: string;
+  memberSince: string;
+  cart: {
+    items: {
+      productId: string;
+      name: string;
+      quantity: number;
+      price: number;
+      lineTotal: number;
+    }[];
+    total: number;
+  };
+  /** The newest five, with their delivery status. */
+  orders: {
+    id: SupportId;
+    orderNumber: string;
+    placedAt: string;
+    status: "processing" | "in_transit" | "delivered" | "cancelled";
+    total: number;
+    items: { name: string; quantity: number }[];
+  }[];
+  wishlist: { productId: SupportId; name: string; price: number; inStock: boolean }[];
+}
+
 /** One row of the agents' history (SCRUM-116). */
 export interface HistoryEntry {
   id: SupportId;
@@ -598,6 +625,18 @@ export async function sendAgentMessage(
     await asAgent(`${staffPath(id)}/messages`, request),
     hasMessage,
     request.upload !== undefined,
+  );
+}
+
+/** SCRUM-50. Only for a signed-in customer's request: a guest's answers "not-found". */
+export async function fetchCustomerDetails(id: SupportId): Promise<CustomerDetails> {
+  return read(
+    await asAgent(`${staffPath(id)}/customer`),
+    (body) =>
+      isRecord(body.cart) &&
+      Array.isArray(body.cart.items) &&
+      Array.isArray(body.orders) &&
+      Array.isArray(body.wishlist),
   );
 }
 

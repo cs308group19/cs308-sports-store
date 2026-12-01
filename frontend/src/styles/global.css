@@ -1316,7 +1316,7 @@ td {
 /* ---------- Support desk (SCRUM-49) ---------- */
 .support-desk {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 250px;
+  grid-template-columns: 300px minmax(0, 1fr) 270px;
   /* The whole desk, reply box included, fits a laptop screen under the page title. */
   height: clamp(460px, calc(100vh - 310px), 680px);
   background: white;
@@ -1458,7 +1458,7 @@ td {
 }
 /* The history (SCRUM-116) needs more room for its filters and rows. */
 .support-desk.is-history {
-  grid-template-columns: 360px minmax(0, 1fr) 230px;
+  grid-template-columns: 340px minmax(0, 1fr) 250px;
 }
 .desk-filters {
   display: grid;
@@ -1661,12 +1661,121 @@ td {
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
-.desk-customer small {
-  margin-top: 14px;
-  padding-top: 14px;
+.desk-customer > * {
+  flex: none;
+}
+/* The account of a signed-in customer (SCRUM-50). */
+.desk-account {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
+  text-align: left;
+}
+.desk-account > p {
+  text-align: center;
+}
+.desk-account h4 {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.desk-account h4 span {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.desk-account ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.desk-account li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.desk-account li > span {
+  min-width: 0;
+}
+.desk-account li > b {
+  white-space: nowrap;
+}
+.desk-account small {
+  display: block;
   color: var(--muted);
   font-size: 11px;
+}
+.desk-account li.desk-order {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.desk-account li.desk-order:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.desk-order > span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.desk-delivery {
+  padding: 1px 8px;
+  border: 1px solid #ccd4dd;
+  border-radius: var(--r-pill);
+  color: var(--muted);
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.desk-delivery.is-processing {
+  border-color: var(--hot);
+  color: #a93a16;
+}
+.desk-delivery.is-in_transit {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.desk-delivery.is-delivered {
+  border-color: var(--green);
+  color: var(--green);
+}
+.desk-account p.desk-total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+}
+.desk-account p.desk-none {
+  text-align: left;
+}
+.desk-account .desk-clear {
+  align-self: center;
+  justify-self: auto;
 }
 @media (max-width: 1000px) {
   .support-desk,

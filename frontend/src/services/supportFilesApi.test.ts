@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** SCRUM-48. Sending and fetching files. */
+/** SCRUM-48 and SCRUM-50. Sending and fetching files, and the customer details. */
 const getSession = vi.fn();
 const refreshSession = vi.fn();
 vi.mock("../lib/supabase", () => ({ supabase: { auth: { getSession, refreshSession } } }));
@@ -237,4 +237,35 @@ describe("fetching a file", () => {
       kind: "not-found",
     });
   });
+});
+
+describe("the customer details", () => {
+  const details = {
+    name: "Jamie",
+    email: "j@example.com",
+    memberSince: "2026-01-01T00:00:00.000Z",
+    cart: { items: [], total: 0 },
+    orders: [],
+    wishlist: [],
+  };
+
+  it("are asked for by request id, with the session only", async () => {
+    signedIn();
+    fetchMock.mockResolvedValue(new Response(JSON.stringify(details), { status: 200 }));
+
+    await expect(api.fetchCustomerDetails(7)).resolves.toEqual(details);
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/staff/support/conversations/7/customer");
+    expect(init.headers).toEqual({ Authorization: "Bearer session-1" });
+  });
+
+  it.each([{}, { cart: {}, orders: [], wishlist: [] }, { ...details, orders: null }])(
+    "rejects an answer it cannot show: %j",
+    async (body) => {
+      fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }));
+
+      await expect(api.fetchCustomerDetails(7)).rejects.toMatchObject({ kind: "server" });
+    },
+  );
 });

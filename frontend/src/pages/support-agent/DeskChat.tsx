@@ -127,27 +127,3 @@ export function DeskChat({ desk }: { desk: SupportDeskState }) {
     </section>
   );
 }
-
-/** Name and email only. Cart, orders and wishlist come with SCRUM-50. */
-export function CustomerPanel({ request }: { request: AgentConversation | null }) {
-  if (!request) {
-    return (
-      <aside className="desk-customer" aria-label="Customer">
-        <p className="desk-empty">No request selected.</p>
-      </aside>
-    );
-  }
-  const { customer } = request;
-  const guest = customer.type === "guest";
-  return (
-    <aside className="desk-customer" aria-label="Customer">
-      <span className="avatar" aria-hidden="true">
-        {guest ? "G" : customer.name.charAt(0).toUpperCase()}
-      </span>
-      <span className="desk-customer-kind">{guest ? "Guest" : "Customer"}</span>
-      <h3>{customer.name}</h3>
-      {customer.email ? <p>{customer.email}</p> : <p>No email given</p>}
-      <small>Full customer details come with SCRUM-50.</small>
-    </aside>
-  );
-}
