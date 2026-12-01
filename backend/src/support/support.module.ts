@@ -1,13 +1,16 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { resolve } from 'node:path';
+import { CartModule } from '../cart/cart.module.js';
 import type { Env } from '../config/env.js';
+import { OrderHistoryModule } from '../orders/order-history.module.js';
 import { SupportAccountController } from './support.account.controller.js';
 import { SupportAgentService } from './support.agent.service.js';
 import { SupportAttachments } from './support.attachments.js';
 import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
 import { SupportController } from './support.controller.js';
+import { SupportCustomerService } from './support.customer.service.js';
 import { LocalFileStore, SupportFileStore } from './support.file-store.js';
 import { OpeningHours } from './support.hours.js';
 import { GuestLinks } from './support.link.js';
@@ -29,6 +32,8 @@ import { AgentUploadGuard, CustomerUploadGuard } from './support.upload.js';
 
 /** SCRUM-47 and SCRUM-49. Live support: requests, the agent queue and live updates. */
 @Module({
+  // For the customer details next to a chat (SCRUM-50).
+  imports: [CartModule, OrderHistoryModule],
   controllers: [
     SupportAccountController,
     SupportController,
@@ -37,6 +42,7 @@ import { AgentUploadGuard, CustomerUploadGuard } from './support.upload.js';
   ],
   providers: [
     SupportAttachments,
+    SupportCustomerService,
     CustomerUploadGuard,
     AgentUploadGuard,
     {

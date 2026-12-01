@@ -15,6 +15,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Roles } from '../auth/decorators.js';
 import { UserRole } from '../auth/roles.js';
 import { SupportAgentService } from './support.agent.service.js';
+import { SupportCustomerService } from './support.customer.service.js';
 import { HistoryQueryDto, SupportMessageDto } from './support.dto.js';
 import { SupportErrorFilter } from './support.error.filter.js';
 import type { UploadedPart } from './support.files.js';
@@ -33,6 +34,8 @@ export class SupportStaffController {
     @Inject(SupportAgentService) private readonly support: SupportAgentService,
     @Inject(SupportHistoryService)
     private readonly history: SupportHistoryService,
+    @Inject(SupportCustomerService)
+    private readonly customers: SupportCustomerService,
   ) {}
 
   @Get('queue')
@@ -59,6 +62,13 @@ export class SupportStaffController {
   @Header('Cache-Control', NO_STORE)
   get(@CurrentUser() agent: AuthUser, @Param('id') id: string) {
     return this.support.get(agent, conversationIdParam(id));
+  }
+
+  /** SCRUM-50. The account behind a request: 404 for a guest's. */
+  @Get('conversations/:id/customer')
+  @Header('Cache-Control', NO_STORE)
+  customer(@Param('id') id: string) {
+    return this.customers.forRequest(conversationIdParam(id));
   }
 
   /** 409 "Already taken" unless the request is still waiting. */
