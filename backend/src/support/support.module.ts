@@ -6,6 +6,8 @@ import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
 import { SupportController } from './support.controller.js';
 import { OpeningHours } from './support.hours.js';
+import { GuestLinks } from './support.link.js';
+import { SupportMailer } from './support.mailer.js';
 import { SupportRateLimits } from './support.rate-limit.js';
 import { SupportRepository } from './support.repository.js';
 import { SupportService } from './support.service.js';
@@ -26,6 +28,8 @@ import { StreamTickets } from './support.ticket.js';
     SupportStreamController,
   ],
   providers: [
+    GuestLinks,
+    SupportMailer,
     SupportAgentService,
     SupportClock,
     SupportEventBus,

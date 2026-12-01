@@ -18,6 +18,7 @@ import { CurrentUser, OptionalAuth } from '../auth/decorators.js';
 import { parseId } from '../common/id.js';
 import {
   CreateConversationDto,
+  OpenLinkDto,
   StreamTicketDto,
   SupportMessageDto,
 } from './support.dto.js';
@@ -121,6 +122,27 @@ export class SupportController {
     return this.support.close(
       callerOf(user, tokens, ip),
       conversationIdParam(id),
+    );
+  }
+
+  /**
+   * SCRUM-116. Opens a request with the signed link from an email, and gives this browser its own
+   * guest token for it (null when it can already open the request).
+   */
+  @Post('conversations/:id/link')
+  @HttpCode(200)
+  @Header('Cache-Control', NO_STORE)
+  openLink(
+    @CurrentUser() user: AuthUser | undefined,
+    @Headers(SUPPORT_TOKEN_HEADER) tokens: string | undefined,
+    @Ip() ip: string,
+    @Param('id') id: string,
+    @Body() body: OpenLinkDto,
+  ) {
+    return this.support.openLink(
+      callerOf(user, tokens, ip),
+      conversationIdParam(id),
+      body.token,
     );
   }
 

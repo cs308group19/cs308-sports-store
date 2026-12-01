@@ -14,6 +14,7 @@ import { type Env, validateEnv } from './config/env.js';
 import { DeliveriesModule } from './deliveries/deliveries.module.js';
 import { HealthController } from './health/health.controller.js';
 import { InvoicesModule } from './invoices/invoices.module.js';
+import { MailModule } from './mail/mail.module.js';
 import { OrderHistoryModule } from './orders/order-history.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProductDetailModule } from './products/product-detail.module.js';
@@ -28,6 +29,7 @@ import { UsersModule } from './users/users.module.js';
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     PrismaModule,
+    MailModule,
     CryptoModule,
     SupabaseModule,
     UsersModule,

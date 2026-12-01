@@ -43,6 +43,8 @@ npm run start:dev      # http://localhost:3000/api
 | `SUPPORT_PHONE`, `SUPPORT_EMAIL`, `SUPPORT_HOURS` | Optional. How a customer reaches a person; Rally and the chat widget show them. The defaults are placeholders (`+90 000 000 00 00`, `support@rally.store`, `weekdays 09:00–18:00`) |
 | `SUPPORT_SCHEDULE` | Optional. When live support is open, as `weekdays HH:MM-HH:MM` with 1 = Monday, several ranges separated by `;`, for example `1-5 09:00-18:00;6 10:00-14:00`. Default `1-5 09:00-18:00`. The closing minute counts as closed. Keep it in step with the `SUPPORT_HOURS` text. A value that cannot be read stops the API at startup |
 | `SUPPORT_TIMEZONE` | Optional. The IANA time zone of that schedule. Default `Europe/Istanbul` |
+| `SUPPORT_LINK_SECRET` | **Required.** At least 32 characters (`openssl rand -base64 32`). Signs the private link in support emails. Use the same value wherever the API runs; changing it breaks links already sent |
+| `APP_URL` | Optional locally (default `http://localhost:5173`), **set it in production**: the address of the store's pages, used for links in emails |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional. Where the invoice email goes. The default is a local [Mailpit](https://mailpit.axllent.org) (`localhost:1025`, no login, read the mail at http://localhost:8025). For [Ethereal](https://ethereal.email) put its test account here. Set `SMTP_USER` and `SMTP_PASS` together or not at all. Never commit a real password |
 
 ### One-time Supabase dashboard settings

@@ -6,6 +6,7 @@ import {
   matchingHash,
   readTokenHashes,
   sameHash,
+  storedHashes,
 } from './support.token.js';
 
 describe('guest support tokens', () => {
@@ -35,18 +36,31 @@ describe('guest support tokens', () => {
 
   it('find the one that opens a request', () => {
     const [a, b, c] = ['a', 'b', 'c'].map(hashGuestToken);
-    expect(matchingHash([a, b], b)).toBe(b);
-    expect(matchingHash([a, b], c)).toBeUndefined();
-    expect(matchingHash([], a)).toBeUndefined();
-    // A signed-in customer's request has no token, so no token opens it.
-    expect(matchingHash([a], null)).toBeUndefined();
+    expect(matchingHash([a, b], [b])).toBe(b);
+    expect(matchingHash([a, c], [b, c])).toBe(c);
+    expect(matchingHash([a, b], [c])).toBeUndefined();
+    expect(matchingHash([], [a])).toBeUndefined();
+    expect(matchingHash([a], [])).toBeUndefined();
+  });
+
+  it('are every token of a guest request, and none of an account one', () => {
+    const guestTokens = [{ tokenHash: 'b' }, { tokenHash: 'c' }];
+    expect(
+      storedHashes({ customerId: null, guestToken: 'a', guestTokens }),
+    ).toEqual(['a', 'b', 'c']);
+    expect(
+      storedHashes({ customerId: null, guestToken: null, guestTokens: [] }),
+    ).toEqual([]);
+    expect(
+      storedHashes({ customerId: 'jamie', guestToken: 'a', guestTokens }),
+    ).toEqual([]);
   });
 
   it('never accept the stored hash in place of the token', () => {
     const token = generateGuestToken();
     const stored = hashGuestToken(token);
-    expect(matchingHash(readTokenHashes(stored), stored)).toBeUndefined();
-    expect(matchingHash(readTokenHashes(token), stored)).toBe(stored);
+    expect(matchingHash(readTokenHashes(stored), [stored])).toBeUndefined();
+    expect(matchingHash(readTokenHashes(token), [stored])).toBe(stored);
   });
 
   describe('in the X-Support-Token header', () => {

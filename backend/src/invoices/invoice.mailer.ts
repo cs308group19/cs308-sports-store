@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { formatAmount } from './invoice.format.js';
 import { invoicePdfFilename } from './invoice.pdf.js';
-import { MAIL_TRANSPORT, type MailTransport } from './mail.transport.js';
+import { MAIL_TRANSPORT, type MailTransport } from '../mail/mail.transport.js';
 import type { InvoiceResponse } from './invoice.types.js';
 
 /** SCRUM-26. Writes the invoice email and hands it to the mail server. Throws when sending fails. */

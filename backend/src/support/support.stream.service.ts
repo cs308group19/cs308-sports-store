@@ -28,6 +28,7 @@ import { toEventView, toMessageView } from './support.mapper.js';
 import { requestNotFound, SupportRepository } from './support.repository.js';
 import { SupportService } from './support.service.js';
 import { StreamTickets, type TicketClaims } from './support.ticket.js';
+import { storedHashes } from './support.token.js';
 
 /** How often an open stream gets a comment line, so proxies do not drop a quiet connection. */
 export const SUPPORT_HEARTBEAT_MS = Symbol('SUPPORT_HEARTBEAT_MS');
@@ -145,7 +146,9 @@ export class SupportStreamService {
     if (!record) return false;
     return claims.kind === 'customer'
       ? record.customerId === claims.userId
-      : this.tickets.matchesGuest(claims.proof, record.guestToken);
+      : storedHashes(record).some((hash) =>
+          this.tickets.matchesGuest(claims.proof, hash),
+        );
   }
 
   private async conversationEvents(

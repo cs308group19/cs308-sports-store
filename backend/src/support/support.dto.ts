@@ -90,6 +90,14 @@ export class CreateConversationDto extends SupportMessageDto {
   rallyTranscript?: RallyMessageDto[] | null;
 }
 
+/** Body of POST /api/support/conversations/:id/link: the `t` of the emailed link. */
+export class OpenLinkDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  token: string;
+}
+
 /** Body of POST /api/support/stream-ticket. Agents leave it empty. */
 export class StreamTicketDto {
   @ValidateIf(given)

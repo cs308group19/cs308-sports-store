@@ -6,6 +6,7 @@ import request from 'supertest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
 import { JWKS } from '../../src/auth/jwks.js';
+import { MAIL_TRANSPORT } from '../../src/mail/mail.transport.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
 import { SupabaseAdminService } from '../../src/supabase/supabase-admin.service.js';
 import { SupportClock } from '../../src/support/support.clock.js';
@@ -64,6 +65,45 @@ export async function createSupportApp(heartbeatMs = 40) {
     },
   };
 
+  /** Every email handed to the mail server. `mail.fail` makes the next ones fail. */
+  const mail = {
+    sent: [] as { to: string; subject: string; text: string; from: string }[],
+    fail: false,
+  };
+  const transport = {
+    sendMail: async (message: (typeof mail.sent)[number]) => {
+      if (mail.fail) {
+        throw Object.assign(new Error(`550 ${message.to} rejected`), {
+          code: 'EENVELOPE',
+        });
+      }
+      mail.sent.push(message);
+      return {};
+    },
+  };
+  /** What Supabase Auth knows about each account's email address. */
+  const confirmed = new Map<string, string | null>();
+  const admin = {
+    auth: {
+      getUserById: async (id: string) => {
+        const profile = db.data.profiles.find((row) => row.id === id);
+        const confirmedAt = confirmed.has(id)
+          ? confirmed.get(id)
+          : '2026-11-01T00:00:00.000Z';
+        return {
+          data: {
+            user: profile && {
+              id,
+              email: profile.email,
+              email_confirmed_at: confirmedAt,
+            },
+          },
+          error: null,
+        };
+      },
+    },
+  };
+
   const jwt = await createTestJwt();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(JWKS)
@@ -71,7 +111,9 @@ export async function createSupportApp(heartbeatMs = 40) {
     .overrideProvider(PrismaService)
     .useValue(db.client)
     .overrideProvider(SupabaseAdminService)
-    .useValue({ auth: {} })
+    .useValue(admin)
+    .overrideProvider(MAIL_TRANSPORT)
+    .useValue(transport)
     .overrideProvider(SupportClock)
     .useValue(clock)
     .overrideProvider(SUPPORT_HEARTBEAT_MS)
@@ -115,6 +157,8 @@ export async function createSupportApp(heartbeatMs = 40) {
     app,
     db,
     clock,
+    mail,
+    confirmed,
     call,
     openStream,
     /** A new guest request. */

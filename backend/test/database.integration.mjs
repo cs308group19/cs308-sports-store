@@ -114,6 +114,7 @@ before(async () => {
     SUPABASE_URL: 'https://test-project.supabase.co',
     SUPABASE_SECRET_KEY: 'sb_secret_test',
     FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    SUPPORT_LINK_SECRET: randomBytes(32).toString('base64'),
     CORS_ORIGIN: 'http://localhost:5173',
   });
   const [
@@ -131,7 +132,7 @@ before(async () => {
     import('../dist/auth/jwks.js'),
     import('../dist/prisma/prisma.service.js'),
     import('../dist/supabase/supabase-admin.service.js'),
-    import('../dist/invoices/mail.transport.js'),
+    import('../dist/mail/mail.transport.js'),
   ]);
   const keys = await generateKeyPair('ES256');
   privateKey = keys.privateKey;

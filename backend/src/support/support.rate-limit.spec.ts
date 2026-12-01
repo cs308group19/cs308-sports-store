@@ -75,6 +75,14 @@ describe('support rate limits', () => {
     expect(statusOf(() => limits.guestCreation('203.0.113.5'))).toBe(200);
   });
 
+  it('refuse the 21st emailed link of a minute from one address', () => {
+    times(20, () => limits.linkOpening('203.0.113.5'));
+    expect(statusOf(() => limits.linkOpening('203.0.113.5'))).toBe(429);
+    expect(statusOf(() => limits.linkOpening('203.0.113.6'))).toBe(200);
+    now += 60_000;
+    expect(statusOf(() => limits.linkOpening('203.0.113.5'))).toBe(200);
+  });
+
   it('forget senders that have gone quiet', () => {
     times(3, () => limits.message(`user:${Math.random()}`));
     now += MESSAGE_WINDOW_MS;

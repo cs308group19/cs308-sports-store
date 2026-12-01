@@ -1,11 +1,14 @@
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { catalogueId } from '../common/id.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
+import { describeFailure } from './support.error.filter.js';
 import { OpeningHours } from './support.hours.js';
+import { SupportMailer } from './support.mailer.js';
 import {
+  firstName,
   isReopened,
   lastHandler,
   listSelect,
@@ -29,6 +32,7 @@ import type {
   AgentQueue,
 } from './support.types.js';
 
+export const REPLY_EMAIL_INTERVAL_MS = 15 * 60_000;
 export const ALREADY_TAKEN = 'Already taken';
 export const NOT_YOURS = 'This request is not assigned to you.';
 export const NOT_IN_PROGRESS = 'This request is not in progress.';
@@ -39,6 +43,8 @@ export const NOT_IN_PROGRESS = 'This request is not in progress.';
  */
 @Injectable()
 export class SupportAgentService {
+  private readonly logger = new Logger('Support');
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(SupportRepository) private readonly requests: SupportRepository,
@@ -46,6 +52,7 @@ export class SupportAgentService {
     @Inject(SupportClock) private readonly clock: SupportClock,
     @Inject(OpeningHours) private readonly hours: OpeningHours,
     @Inject(SupportRateLimits) private readonly limits: SupportRateLimits,
+    @Inject(SupportMailer) private readonly mailer: SupportMailer,
   ) {}
 
   /** The waiting requests, oldest wait first, and the ones this agent is working on. */
@@ -195,10 +202,61 @@ export class SupportAgentService {
       requester,
       message,
     });
+    await this.emailGuest(id, after, agent);
     return {
       message: toMessageView(message, 'agent', requester),
       conversation: toConversationView(after, after.messages[0]?.body),
     };
+  }
+
+  /**
+   * SCRUM-116. Tells a guest by email that there is a reply: at most once every 15 minutes for a
+   * request. The turn is claimed with a conditional update, so two replies at once send one
+   * email, also after a restart. The reply is saved by now, so nothing here can fail it.
+   */
+  private async emailGuest(
+    id: bigint,
+    request: { customerId: string | null; guestEmail: string | null },
+    agent: AuthUser,
+  ) {
+    const to = request.guestEmail;
+    if (request.customerId !== null || !to) return;
+    try {
+      const at = this.clock.now();
+      const due = new Date(at.getTime() - REPLY_EMAIL_INTERVAL_MS);
+      const { count } = await this.prisma.supportConversation.updateMany({
+        where: {
+          id,
+          customerId: null,
+          OR: [
+            { agentReplyEmailedAt: null },
+            { agentReplyEmailedAt: { lte: due } },
+          ],
+        },
+        data: { agentReplyEmailedAt: at },
+      });
+      if (count === 0) return;
+      // Not awaited: the agent does not wait for the mail server.
+      void this.mailer
+        .agentReplied(id, to, firstName(agent.fullName))
+        .then(async (sent) => {
+          if (sent) return;
+          // Nothing went out, so the next reply may try again.
+          await this.prisma.supportConversation.updateMany({
+            where: { id, agentReplyEmailedAt: at },
+            data: { agentReplyEmailedAt: null },
+          });
+        })
+        .catch((error: unknown) => this.logEmailFailure(id, error));
+    } catch (error) {
+      this.logEmailFailure(id, error);
+    }
+  }
+
+  private logEmailFailure(id: bigint, error: unknown) {
+    this.logger.warn(
+      `The reply email of support request ${id} could not be recorded: ${describeFailure(error)}`,
+    );
   }
 
   /** The request, closed first if it is due. Agents may know that an id does not exist. */

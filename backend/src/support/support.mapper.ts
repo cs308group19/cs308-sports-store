@@ -18,6 +18,7 @@ export const conversationSelect = {
   guestToken: true,
   guestName: true,
   guestEmail: true,
+  guestTokens: { select: { tokenHash: true } },
   assignedAgentId: true,
   status: true,
   claimedAt: true,
@@ -170,11 +171,15 @@ export function transcriptText(messages: RallyMessageDto[]): string {
     .join('\n\n');
 }
 
-/** `events` must be oldest first, as the repository returns them. */
+/**
+ * `events` must be oldest first, as the repository returns them. A line that changes no status,
+ * such as "Linked to your account", does not restart the wait.
+ */
 export function waitingSince(events: EventRecord[], createdAt: Date): Date {
   return (
-    events.findLast((event) => event.toStatus === 'waiting')?.createdAt ??
-    createdAt
+    events.findLast(
+      (event) => event.toStatus === 'waiting' && event.fromStatus !== 'waiting',
+    )?.createdAt ?? createdAt
   );
 }
 
