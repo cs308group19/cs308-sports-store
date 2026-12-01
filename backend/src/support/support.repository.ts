@@ -53,6 +53,13 @@ export function guestScope(
   };
 }
 
+/** Locks the customer's profile row, so their requests change one at a time. */
+export async function lockCustomer(tx: SupportTransaction, customerId: string) {
+  // NO KEY: rows that only refer to the profile, such as a new order, do not have to wait.
+  await tx.$queryRaw`
+    SELECT id FROM public.profiles WHERE id = ${customerId}::uuid FOR NO KEY UPDATE`;
+}
+
 /** Thrown inside a transaction when the row changed after it was read. */
 export class StaleConversation extends Error {}
 

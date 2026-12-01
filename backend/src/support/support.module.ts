@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
+import { SupportAccountController } from './support.account.controller.js';
 import { SupportAgentService } from './support.agent.service.js';
 import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
 import { SupportController } from './support.controller.js';
 import { OpeningHours } from './support.hours.js';
 import { GuestLinks } from './support.link.js';
+import { SupportLinkingService } from './support.linking.service.js';
 import { SupportMailer } from './support.mailer.js';
 import { SupportRateLimits } from './support.rate-limit.js';
 import { SupportRepository } from './support.repository.js';
@@ -23,11 +25,13 @@ import { StreamTickets } from './support.ticket.js';
 /** SCRUM-47 and SCRUM-49. Live support: requests, the agent queue and live updates. */
 @Module({
   controllers: [
+    SupportAccountController,
     SupportController,
     SupportStaffController,
     SupportStreamController,
   ],
   providers: [
+    SupportLinkingService,
     GuestLinks,
     SupportMailer,
     SupportAgentService,

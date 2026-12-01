@@ -36,6 +36,7 @@ import {
 import { messageLimitKey, SupportRateLimits } from './support.rate-limit.js';
 import {
   guestScope,
+  lockCustomer,
   requestNotFound,
   StaleConversation,
   SupportRepository,
@@ -118,13 +119,6 @@ function accessTo(
         limitHash: record.guestToken ?? tokenHash,
       }
     : null;
-}
-
-/** Locks the customer's profile row, so their requests are created and reopened one at a time. */
-async function lockCustomer(tx: SupportTransaction, customerId: string) {
-  // NO KEY: rows that only refer to the profile, such as a new order, do not have to wait.
-  await tx.$queryRaw`
-    SELECT id FROM public.profiles WHERE id = ${customerId}::uuid FOR NO KEY UPDATE`;
 }
 
 /** SCRUM-47. What a customer or a guest can do with their own support requests. */
