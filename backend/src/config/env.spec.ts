@@ -134,6 +134,19 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('support uploads folder (SCRUM-48)', () => {
+    it.each([
+      [undefined, 'var/support-uploads'],
+      ['  ', 'var/support-uploads'],
+      ['/srv/rally/uploads', '/srv/rally/uploads'],
+    ])('reads SUPPORT_UPLOAD_DIR %j', (value, expected) => {
+      expect(
+        validateEnv({ ...TEST_ENV, SUPPORT_UPLOAD_DIR: value })
+          .SUPPORT_UPLOAD_DIR,
+      ).toBe(expected);
+    });
+  });
+
   describe('invoice email settings (SCRUM-26)', () => {
     it('defaults to a local Mailpit with no login', () => {
       const env = validateEnv(TEST_ENV);
