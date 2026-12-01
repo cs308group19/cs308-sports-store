@@ -1353,7 +1353,7 @@ td {
 }
 .desk-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, auto);
   border-bottom: 1px solid var(--line);
 }
 .desk-tabs button {
@@ -1455,6 +1455,81 @@ td {
 .desk-badge {
   background: #c2410c;
   color: white;
+}
+/* The history (SCRUM-116) needs more room for its filters and rows. */
+.support-desk.is-history {
+  grid-template-columns: 360px minmax(0, 1fr) 230px;
+}
+.desk-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.desk-filters .wide {
+  grid-column: 1 / -1;
+}
+.desk-filters label {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.desk-filters input,
+.desk-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #ccd4dd;
+  border-radius: var(--r-sm);
+  background: white;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: none;
+}
+.desk-clear {
+  justify-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.desk-count {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+.desk-guest {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.desk-pages {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.desk-pages .btn {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 12px;
 }
 .desk-empty {
   margin: 0;
@@ -1594,8 +1669,9 @@ td {
   font-size: 11px;
 }
 @media (max-width: 1000px) {
-  .support-desk {
-    grid-template-columns: 260px minmax(0, 1fr);
+  .support-desk,
+  .support-desk.is-history {
+    grid-template-columns: 280px minmax(0, 1fr);
     height: auto;
   }
   .desk-side {
@@ -1684,8 +1760,12 @@ td {
   .analytics-grid {
     grid-template-columns: 1fr;
   }
-  .support-desk {
+  .support-desk,
+  .support-desk.is-history {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .support-desk.is-history .desk-side {
+    max-height: 520px;
   }
   .desk-side {
     height: auto;

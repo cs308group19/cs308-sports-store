@@ -2,11 +2,14 @@ import { type KeyboardEvent, useRef } from "react";
 import { Button } from "../../components/ui/Button";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { clockTime, waitingLabel } from "../../utils/supportView";
+import { DeskHistory } from "./DeskHistory";
 import type { DeskTab, SupportDeskState } from "./useSupportDesk";
+import { useSupportHistory } from "./useSupportHistory";
 
 const TABS: { key: DeskTab; label: string }[] = [
   { key: "queue", label: "Queue" },
   { key: "mine", label: "My chats" },
+  { key: "history", label: "History" },
 ];
 
 function Waiting({ desk, now }: { desk: SupportDeskState; now: Date }) {
@@ -85,17 +88,20 @@ function Mine({ desk, now }: { desk: SupportDeskState; now: Date }) {
   );
 }
 
-/** The two lists, as tabs. Left and right arrows move between them. */
+/** The three lists, as tabs. Left and right arrows move between them. */
 export function DeskLists({ desk, now }: { desk: SupportDeskState; now: Date }) {
+  const history = useSupportHistory(desk.tab === "history", desk.changes);
   const buttons = useRef<Partial<Record<DeskTab, HTMLButtonElement | null>>>({});
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const next = desk.tab === "queue" ? "mine" : "queue";
+    const step = event.key === "ArrowRight" ? 1 : TABS.length - 1;
+    const index = TABS.findIndex(({ key }) => key === desk.tab);
+    const next = TABS[(index + step) % TABS.length].key;
     desk.setTab(next);
     buttons.current[next]?.focus();
   };
-  const counts = {
+  const counts: Partial<Record<DeskTab, number>> = {
     queue: desk.queue?.waiting.length ?? 0,
     mine: desk.queue?.mine.length ?? 0,
   };
@@ -118,7 +124,8 @@ export function DeskLists({ desk, now }: { desk: SupportDeskState; now: Date }) 
             onClick={() => desk.setTab(key)}
             onKeyDown={onKeyDown}
           >
-            {label} ({counts[key]})
+            {label}
+            {counts[key] !== undefined && ` (${counts[key]})`}
             {key === "mine" && desk.unread.size > 0 && (
               <span className="desk-badge">
                 {desk.unread.size}
@@ -134,7 +141,9 @@ export function DeskLists({ desk, now }: { desk: SupportDeskState; now: Date }) 
         id="desk-tabpanel"
         aria-labelledby={`desk-tab-${desk.tab}`}
       >
-        {!desk.queue ? (
+        {desk.tab === "history" ? (
+          <DeskHistory desk={desk} history={history} />
+        ) : !desk.queue ? (
           desk.queueFailed ? (
             <p className="desk-empty" role="status">
               The queue could not be loaded. Trying again…
