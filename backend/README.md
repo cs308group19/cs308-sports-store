@@ -100,6 +100,8 @@ A signed-in **customer** sends `Authorization: Bearer <token>`. A **guest** send
 | `GET /api/support/conversations/:id` | | `{ conversation, messages, events, queuePosition, agentName, lastHandledBy, isOpenNow, nextOpenAt }` |
 | `POST /api/support/conversations/:id/messages` | `{ message }` | `201 { message, conversation, queuePosition, isOpenNow, nextOpenAt }`; reopens a solved request |
 | `POST /api/support/conversations/:id/close` | | `200`, the same shape as `GET :id` |
+| `POST /api/support/conversations/:id/link` | `{ token }`, the `t` of an emailed link | `200 { guestToken }` (see [Guests and their emails](#guests-and-their-emails)) |
+| `POST /api/me/support/link` | | Signed-in customers only. `200 { linked }`: moves this browser's guest requests to the account |
 | `POST /api/support/stream-ticket` | `{ conversationId }` (agents: `{}`) | `200 { ticket, expiresInSeconds: 60 }` |
 | `GET /api/support/conversations/:id/stream?ticket=` | | Server-Sent Events |
 
@@ -168,6 +170,10 @@ Only the `support_agent` role (`403` for other roles, `401` without a session). 
 | `POST /api/staff/support/conversations/:id/messages` `{ message }` | `201 { message, conversation }`; `409` |
 | `POST /api/staff/support/conversations/:id/resolve` | `200`, the shape of `GET :id`; `409` |
 | `GET /api/staff/support/stream?ticket=` | Server-Sent Events |
+| `GET /api/staff/support/conversations?status=&from=&to=&agentId=&q=&page=` | The history: `{ conversations, total, page, pageSize: 25 }`, newest first |
+| `GET /api/staff/support/agents` | `[{ id, name }]` to filter the history by |
+
+History filters are all optional and must all match. `from` and `to` are whole days (`YYYY-MM-DD`) in `SUPPORT_TIMEZONE`, by when the request was created. `agentId` matches anyone who claimed, released or solved the request, also after it moved on. `q` is part of a customer's or guest's name or email address (not message text). Each row is `{ id, status, customerType, customerName, customerEmail, preview, agentName, createdAt, lastMessageAt }`. Listing closes what is due first.
 
 An unknown id is `404`. The `409` for release, reply and resolve is `"This request is not assigned to you."` or `"This request is not in progress."`. The waiting time runs from when the request last joined the queue (created, reopened or released).
 
@@ -220,9 +226,39 @@ id: 2
 data: {"conversationId":1,"status":"active","resolvedAt":null,"closedAt":null,"queuePosition":null,"agentName":"Sam","lastHandledBy":null,"isOpenNow":true,"nextOpenAt":null,"event":{"id":2,"fromStatus":"waiting","toStatus":"active","actorType":"agent","actorName":"Sam","note":null,"createdAt":"2026-12-01T09:01:00.000Z"}}
 ```
 
+### Guests and their emails
+
+SCRUM-116. A guest gets two plain-text emails through the SMTP server of the invoices:
+
+- **"We got your request #ID"** when the request is created.
+- **"An agent replied to request #ID"**, at most once every 15 minutes for a request (stored in `agent_reply_emailed_at`).
+
+They go to the address typed into the form, so they repeat nothing the visitor wrote: no name and no message. Signed-in customers get none. A mail server that fails never fails the request or the reply.
+
+Each email has the private link `APP_URL/support/requests/ID?t=SIGNED`, where `SIGNED` is HMAC-SHA256 of the id with `SUPPORT_LINK_SECRET`. The page sends it to `POST /api/support/conversations/ID/link`:
+
+| Answer | When |
+|---|---|
+| `200 { "guestToken": "…" }` | The link is right. This browser gets its own token, stored hashed in `support_guest_tokens`; earlier ones keep working (the newest 20 from links are kept) |
+| `200 { "guestToken": null }` | This browser, or the signed-in owner, can already open the request |
+| `404` | Wrong signature, or no such guest request |
+| `410` | The request was closed more than 30 days ago, or now belongs to an account |
+| `429` | More than 20 links a minute from one address |
+
+The link opens that one request. Nothing lists requests by email address.
+
+### Linking on sign-in
+
+`POST /api/me/support/link` runs right after sign-in, next to the cart merge. A guest request moves to the account when **both** are true:
+
+1. `X-Support-Token` has a token that opens it (this browser created it, or opened its emailed link), and
+2. its email address is the account's address, confirmed in Supabase Auth.
+
+The address alone is not enough, because registration marks every address as confirmed without proving it (`email_confirm: true`). Anyone could otherwise register with another person's address and read their conversations. A moved request gets `customer_id`, loses all guest tokens and its emailed link, and gets the history line "Linked to your account" (the status and the place in the queue stay). A customer can end up with two open requests this way; creating then returns the newest.
+
 ### Limits and privacy
 
-- 20 messages a minute for each user, guest token or, for a guest's first message, IP address; 5 new requests an hour for the guests behind one IP address (`429`). The general limit of 100 requests a minute per IP also applies.
+- 20 messages a minute for each user, guest request or, for a guest's first message, IP address; 5 new requests an hour for the guests behind one IP address (`429`). The general limit of 100 requests a minute per IP also applies.
 - The event bus, the limits and the ticket signing key live in memory. **Run one API instance:** a second one would not see the first one's live events or accept its tickets.
 - Support routes log only the kind of an unexpected error, never its message, so no message text, email or token reaches the logs. Stream tickets are in the URL: keep query strings out of any proxy's access log.
 - Messages are stored and returned as plain text. The frontend must render them as text. The Rally transcript comes from the browser and is not verified.
