@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { MessageComposer } from "../../components/support/MessageComposer";
 import { StatusChip } from "../../components/support/StatusChip";
 import { SupportTimeline } from "../../components/support/SupportTimeline";
+import { useAttachments, useFileDrop } from "../../components/support/useAttachments";
 import { Button } from "../../components/ui/Button";
 import type { AgentConversation } from "../../services/supportApi";
 import { replyState } from "../../utils/supportDesk";
@@ -66,6 +67,8 @@ export function DeskChat({ desk }: { desk: SupportDeskState }) {
   const reply = request ? replyState(request) : null;
   const canReply = reply?.canReply ?? false;
   const requestId = request?.conversation.id;
+  const attachments = useAttachments(String(requestId), desk.files, desk.setFiles, desk.uploading);
+  const drop = useFileDrop(attachments.add, canReply && desk.busy === null);
 
   useEffect(() => {
     if (canReply) input.current?.focus({ preventScroll: true });
@@ -79,7 +82,7 @@ export function DeskChat({ desk }: { desk: SupportDeskState }) {
   }, [canReply, request?.conversation.status]);
 
   return (
-    <section className="desk-chat" ref={section} tabIndex={-1} aria-label="Chat">
+    <section className="desk-chat" ref={section} tabIndex={-1} aria-label="Chat" {...drop.handlers}>
       {!request || !reply ? (
         <p className="desk-empty" role="status">
           {desk.selectedId === null
@@ -106,6 +109,8 @@ export function DeskChat({ desk }: { desk: SupportDeskState }) {
               placeholder="Type a reply…"
               error={desk.detailError}
               inputRef={input}
+              attachments={attachments}
+              dragging={drop.dragging}
             />
           ) : (
             <div className="desk-hint">

@@ -1,7 +1,14 @@
 import { type FormEvent, type RefObject, useId, useLayoutEffect, useRef } from "react";
+import { FILE_ACCEPT, MAX_FILES, needsTextHint, uploadLabel } from "../../utils/supportFiles";
 import { MAX_SUPPORT_MESSAGE } from "../../utils/supportView";
+import { Icon } from "../ui/Icon";
+import { PendingFiles } from "./PendingFiles";
+import type { Attachments } from "./useAttachments";
 
-/** SCRUM-47 and SCRUM-49. Enter sends; Shift and Enter starts a new line. */
+/**
+ * SCRUM-47 and SCRUM-49. Enter sends; Shift and Enter starts a new line. With `attachments`
+ * (SCRUM-48) there is an attach button, the chosen files and the upload's progress.
+ */
 export function MessageComposer({
   value,
   onChange,
@@ -11,6 +18,8 @@ export function MessageComposer({
   placeholder,
   error,
   inputRef,
+  attachments,
+  dragging = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -20,8 +29,15 @@ export function MessageComposer({
   placeholder: string;
   error?: string | null;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  /** Left out where files cannot be sent, such as the first message of a request. */
+  attachments?: Attachments;
+  /** Files are being dragged over the chat. */
+  dragging?: boolean;
 }) {
   const errorId = useId();
+  const picker = useRef<HTMLInputElement>(null);
+  const hint = attachments ? needsTextHint(attachments.files.length, value) : null;
+  const uploading = attachments?.uploading ?? null;
   const ownRef = useRef<HTMLTextAreaElement>(null);
   const box = inputRef ?? ownRef;
 
@@ -38,13 +54,63 @@ export function MessageComposer({
     if (!busy && value.trim()) onSubmit();
   };
   return (
-    <div className="support-composer">
+    <div className={`support-composer${dragging ? " is-dragging" : ""}`}>
+      {dragging && <p className="support-drop-hint">Drop files to attach them</p>}
       {error && (
         <p className="support-error" role="alert" id={errorId}>
           {error}
         </p>
       )}
+      {attachments?.problem && (
+        <p className="support-error" role="alert">
+          {attachments.problem}
+        </p>
+      )}
+      {attachments && (
+        <PendingFiles files={attachments.files} disabled={busy} remove={attachments.remove} />
+      )}
+      {uploading ? (
+        <div className="support-progress">
+          <progress aria-label="Upload" max={1} value={uploading.progress ?? undefined} />
+          <span aria-hidden="true">{uploadLabel(uploading.progress)}</span>
+          <span className="sr-only" role="status">
+            Uploading your files
+          </span>
+        </div>
+      ) : (
+        hint && (
+          <p className="support-hint" role="status">
+            {hint}
+          </p>
+        )
+      )}
       <form onSubmit={submit}>
+        {attachments && (
+          <>
+            <button
+              type="button"
+              className="support-attach"
+              aria-label="Attach files"
+              title="Attach images, PDFs or videos"
+              disabled={busy || attachments.files.length >= MAX_FILES}
+              onClick={() => picker.current?.click()}
+            >
+              <Icon name="paperclip" size={18} />
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              accept={FILE_ACCEPT}
+              onChange={(event) => {
+                attachments.add(Array.from(event.target.files ?? []));
+                // So the same file can be picked again after removing it.
+                event.target.value = "";
+              }}
+            />
+          </>
+        )}
         <textarea
           ref={box}
           value={value}
