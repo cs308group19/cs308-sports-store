@@ -1,0 +1,266 @@
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import type { AuthUser } from '../auth/auth.types.js';
+import { catalogueId } from '../common/id.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { SupportEventBus } from './support.bus.js';
+import { SupportClock } from './support.clock.js';
+import { OpeningHours } from './support.hours.js';
+import {
+  isReopened,
+  lastHandler,
+  listSelect,
+  messageSelect,
+  preview,
+  requesterName,
+  toConversationView,
+  toEventView,
+  toMessageView,
+} from './support.mapper.js';
+import { messageLimitKey, SupportRateLimits } from './support.rate-limit.js';
+import {
+  requestNotFound,
+  SupportRepository,
+  type StatusChange,
+} from './support.repository.js';
+import { ConversationStatus } from './support.rules.js';
+import type {
+  AgentConversationDetail,
+  AgentPostedMessage,
+  AgentQueue,
+} from './support.types.js';
+
+export const ALREADY_TAKEN = 'Already taken';
+export const NOT_YOURS = 'This request is not assigned to you.';
+export const NOT_IN_PROGRESS = 'This request is not in progress.';
+
+/**
+ * SCRUM-49. The support agent's side. Every agent can read every request; only the agent who has
+ * one can reply to it, release it and resolve it.
+ */
+@Injectable()
+export class SupportAgentService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(SupportRepository) private readonly requests: SupportRepository,
+    @Inject(SupportEventBus) private readonly bus: SupportEventBus,
+    @Inject(SupportClock) private readonly clock: SupportClock,
+    @Inject(OpeningHours) private readonly hours: OpeningHours,
+    @Inject(SupportRateLimits) private readonly limits: SupportRateLimits,
+  ) {}
+
+  /** The waiting requests, oldest wait first, and the ones this agent is working on. */
+  async queue(agent: AuthUser): Promise<AgentQueue> {
+    const waiting = await this.requests.queue();
+    const mine = await this.prisma.supportConversation.findMany({
+      where: { status: ConversationStatus.active, assignedAgentId: agent.id },
+      orderBy: [{ claimedAt: 'asc' }, { id: 'asc' }],
+      select: listSelect,
+    });
+    const now = this.clock.now();
+    const queueName = (row: { customer: { fullName: string } | null }) =>
+      row.customer?.fullName ?? 'Guest';
+    return {
+      waiting: waiting.map((row) => ({
+        id: catalogueId(row.id),
+        customerName: queueName(row),
+        preview: preview(row.messages[0]?.body),
+        waitingSince: row.waitingSince.toISOString(),
+        waitingSeconds: Math.max(
+          0,
+          Math.floor((now.getTime() - row.waitingSince.getTime()) / 1000),
+        ),
+        isReopened: isReopened(row.events),
+        lastHandledBy: lastHandler(row.events)?.actor?.fullName ?? null,
+      })),
+      mine: mine.map((row) => ({
+        id: catalogueId(row.id),
+        customerName: queueName(row),
+        preview: preview(row.messages[0]?.body),
+        claimedAt: row.claimedAt?.toISOString() ?? null,
+        lastMessageAt: row.lastMessageAt.toISOString(),
+      })),
+      ...this.hours.state(now),
+    };
+  }
+
+  async get(agent: AuthUser, id: bigint): Promise<AgentConversationDetail> {
+    await this.require(id);
+    return this.detail(agent, id);
+  }
+
+  /** Takes a waiting request. Of two agents at the same moment, exactly one gets it. */
+  async claim(agent: AuthUser, id: bigint) {
+    await this.require(id);
+    const at = this.clock.now();
+    await this.change(
+      {
+        id,
+        from: ConversationStatus.waiting,
+        to: ConversationStatus.active,
+        data: { assignedAgentId: agent.id, claimedAt: at },
+        actorType: 'agent',
+        actorId: agent.id,
+        at,
+      },
+      async () => ALREADY_TAKEN,
+    );
+    return this.detail(agent, id);
+  }
+
+  /** Puts a request the agent has back in the queue. */
+  async release(agent: AuthUser, id: bigint) {
+    await this.require(id);
+    await this.change(
+      {
+        id,
+        from: ConversationStatus.active,
+        to: ConversationStatus.waiting,
+        where: { assignedAgentId: agent.id },
+        data: { assignedAgentId: null, claimedAt: null },
+        actorType: 'agent',
+        actorId: agent.id,
+        at: this.clock.now(),
+      },
+      () => this.whyNotMine(id),
+    );
+    return this.detail(agent, id);
+  }
+
+  async resolve(agent: AuthUser, id: bigint) {
+    await this.require(id);
+    const at = this.clock.now();
+    await this.change(
+      {
+        id,
+        from: ConversationStatus.active,
+        to: ConversationStatus.resolved,
+        where: { assignedAgentId: agent.id },
+        data: { resolvedAt: at },
+        actorType: 'agent',
+        actorId: agent.id,
+        at,
+      },
+      () => this.whyNotMine(id),
+    );
+    return this.detail(agent, id);
+  }
+
+  async addMessage(
+    agent: AuthUser,
+    id: bigint,
+    text: string,
+  ): Promise<AgentPostedMessage> {
+    const record = await this.require(id);
+    if (
+      record.status !== ConversationStatus.active ||
+      record.assignedAgentId !== agent.id
+    ) {
+      throw new ConflictException(await this.whyNotMine(id));
+    }
+    this.limits.message(messageLimitKey({ userId: agent.id }));
+
+    const message = await this.requests.transaction(async (tx) => {
+      const at = this.clock.now();
+      // Also locks the row: it cannot be released or closed before the message is saved.
+      const { count } = await tx.supportConversation.updateMany({
+        where: {
+          id,
+          status: ConversationStatus.active,
+          assignedAgentId: agent.id,
+        },
+        data: { lastMessageAt: at, updatedAt: at },
+      });
+      if (count === 0) return null;
+      return tx.supportMessage.create({
+        data: {
+          conversationId: id,
+          senderType: 'agent',
+          senderId: agent.id,
+          body: text,
+          createdAt: at,
+        },
+        select: messageSelect,
+      });
+    });
+
+    // Looked up outside the transaction, which has ended by now.
+    if (!message) throw new ConflictException(await this.whyNotMine(id));
+
+    const after = await this.requests.withPreview(id);
+    const requester = requesterName(after);
+    this.bus.publish({
+      kind: 'message',
+      conversationId: id,
+      assignedAgentId: agent.id,
+      requester,
+      message,
+    });
+    return {
+      message: toMessageView(message, 'agent', requester),
+      conversation: toConversationView(after, after.messages[0]?.body),
+    };
+  }
+
+  /** The request, closed first if it is due. Agents may know that an id does not exist. */
+  private async require(id: bigint) {
+    const record = await this.requests.find(id);
+    if (!record) throw requestNotFound();
+    return record;
+  }
+
+  /** One status change and its event, or a 409 when the row is no longer as it must be. */
+  private async change(change: StatusChange, refusal: () => Promise<string>) {
+    const event = await this.requests.transaction((tx) =>
+      this.requests.changeStatus(tx, change),
+    );
+    if (!event) throw new ConflictException(await refusal());
+    this.bus.publish({ kind: 'status', conversationId: change.id, event });
+  }
+
+  private async whyNotMine(id: bigint) {
+    const record = await this.requests.find(id);
+    return record?.status === ConversationStatus.active
+      ? NOT_YOURS
+      : NOT_IN_PROGRESS;
+  }
+
+  private async detail(
+    agent: AuthUser,
+    id: bigint,
+  ): Promise<AgentConversationDetail> {
+    const record = await this.requests.detail(id);
+    const requester = requesterName(record);
+    const first = record.messages.find((row) => row.senderType !== 'context');
+    const waiting = record.status === ConversationStatus.waiting;
+    return {
+      conversation: {
+        ...toConversationView(record, first?.body),
+        claimedAt: record.claimedAt?.toISOString() ?? null,
+      },
+      customer: record.customer
+        ? {
+            type: 'customer',
+            name: record.customer.fullName,
+            email: record.customer.email,
+          }
+        : { type: 'guest', name: requester, email: record.guestEmail },
+      assignedAgent:
+        record.assignedAgentId && record.assignedAgent
+          ? {
+              id: record.assignedAgentId,
+              name: record.assignedAgent.fullName,
+            }
+          : null,
+      isMine: record.assignedAgentId === agent.id,
+      queuePosition: await this.requests.queuePosition(record),
+      lastHandledBy: waiting
+        ? (lastHandler(record.events)?.actor?.fullName ?? null)
+        : null,
+      messages: record.messages.map((row) =>
+        toMessageView(row, 'agent', requester),
+      ),
+      events: record.events.map((row) => toEventView(row, 'agent', requester)),
+      ...this.hours.state(this.clock.now()),
+    };
+  }
+}

@@ -65,14 +65,3 @@ export interface CartView {
   items: CartViewItem[];
   total: number;
 }
-
-export interface ChatMessage {
-  id: number;
-  sender: "user" | "agent";
-  text: string;
-  time: string;
-  attachment?: {
-    name: string;
-    type: "PDF" | "Image" | "Video";
-  };
-}

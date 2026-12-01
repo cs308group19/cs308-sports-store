@@ -5,6 +5,7 @@ import { json, type NextFunction, type Request, type Response } from 'express';
 import { ASSISTANT_BODY_LIMIT } from './assistant/assistant.dto.js';
 import { CheckoutValidationFilter } from './checkout/checkout-validation.filter.js';
 import type { Env } from './config/env.js';
+import { SUPPORT_BODY_LIMIT } from './support/support.dto.js';
 
 /** Shared by main.ts and the e2e tests so both run with the same pipes, prefix and CORS. */
 export function configureApp(app: INestApplication) {
@@ -26,6 +27,18 @@ export function configureApp(app: INestApplication) {
       next: NextFunction,
     ) {
       parseAssistantBody(req, res, next);
+    },
+  );
+  // A first support message can bring the end of the Rally conversation with it.
+  const parseSupportBody = json({ limit: SUPPORT_BODY_LIMIT });
+  express.use(
+    '/api/support',
+    function supportBodyParser(
+      req: Request,
+      res: Response,
+      next: NextFunction,
+    ) {
+      parseSupportBody(req, res, next);
     },
   );
   app.setGlobalPrefix('api');

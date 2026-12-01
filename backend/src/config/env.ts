@@ -1,3 +1,10 @@
+import {
+  DEFAULT_SCHEDULE,
+  DEFAULT_TIMEZONE,
+  isValidTimeZone,
+  parseSchedule,
+} from '../support/support.hours.js';
+
 export interface Env {
   PORT: number;
   CORS_ORIGIN: string;
@@ -24,6 +31,10 @@ export interface Env {
   SUPPORT_PHONE: string;
   SUPPORT_EMAIL: string;
   SUPPORT_HOURS: string;
+  /** The opening hours as data, for "open now?", for example `1-5 09:00-18:00;6 10:00-14:00`. */
+  SUPPORT_SCHEDULE: string;
+  /** The IANA time zone SUPPORT_SCHEDULE is written in. */
+  SUPPORT_TIMEZONE: string;
 }
 
 function optional(raw: Record<string, unknown>, name: keyof Env) {
@@ -94,6 +105,15 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     throw new Error('Set both SMTP_USER and SMTP_PASS, or neither of them.');
   }
 
+  const supportSchedule = optional(raw, 'SUPPORT_SCHEDULE') ?? DEFAULT_SCHEDULE;
+  parseSchedule(supportSchedule);
+  const supportTimeZone = optional(raw, 'SUPPORT_TIMEZONE') ?? DEFAULT_TIMEZONE;
+  if (!isValidTimeZone(supportTimeZone)) {
+    throw new Error(
+      'SUPPORT_TIMEZONE must be an IANA time zone, for example Europe/Istanbul',
+    );
+  }
+
   return {
     PORT: port,
     CORS_ORIGIN:
@@ -117,5 +137,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     SUPPORT_PHONE: optional(raw, 'SUPPORT_PHONE') ?? '+90 000 000 00 00',
     SUPPORT_EMAIL: optional(raw, 'SUPPORT_EMAIL') ?? 'support@rally.store',
     SUPPORT_HOURS: optional(raw, 'SUPPORT_HOURS') ?? 'weekdays 09:00–18:00',
+    SUPPORT_SCHEDULE: supportSchedule,
+    SUPPORT_TIMEZONE: supportTimeZone,
   };
 }

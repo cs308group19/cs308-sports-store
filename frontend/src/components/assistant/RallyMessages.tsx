@@ -6,9 +6,11 @@ import { RallyProductCard } from "./RallyProductCard";
 function Message({
   entry,
   openProduct,
+  chatWithPerson,
 }: {
-  entry: Pick<ChatEntry, "role" | "text" | "products">;
+  entry: Pick<ChatEntry, "role" | "text" | "products" | "handoff">;
   openProduct: (product: Product) => void;
+  chatWithPerson: () => void;
 }) {
   const mine = entry.role === "user";
   return (
@@ -21,10 +23,19 @@ function Message({
             {entry.products.map((item) => {
               const card = toCard(item);
               return (
-                <RallyProductCard key={card.id} card={card} onOpen={() => openProduct(card.product)} />
+                <RallyProductCard
+                  key={card.id}
+                  card={card}
+                  onOpen={() => openProduct(card.product)}
+                />
               );
             })}
           </div>
+        )}
+        {entry.handoff && (
+          <button type="button" className="rally-person" onClick={chatWithPerson}>
+            Chat with a person
+          </button>
         )}
       </div>
     </div>
@@ -37,11 +48,14 @@ export function RallyMessages({
   entries,
   typing,
   openProduct,
+  chatWithPerson,
 }: {
   hello: string;
   entries: ChatEntry[];
   typing: boolean;
   openProduct: (product: Product) => void;
+  /** SCRUM-47. Opens a conversation with a human, from a message that gives the contacts. */
+  chatWithPerson: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const newest = entries.at(-1)?.id;
@@ -57,9 +71,18 @@ export function RallyMessages({
 
   return (
     <div className="rally-messages" ref={list} role="log" aria-live="polite">
-      <Message entry={{ role: "assistant", text: hello }} openProduct={openProduct} />
+      <Message
+        entry={{ role: "assistant", text: hello }}
+        openProduct={openProduct}
+        chatWithPerson={chatWithPerson}
+      />
       {entries.map((entry) => (
-        <Message key={entry.id} entry={entry} openProduct={openProduct} />
+        <Message
+          key={entry.id}
+          entry={entry}
+          openProduct={openProduct}
+          chatWithPerson={chatWithPerson}
+        />
       ))}
       {typing && (
         <div className="rally-row">

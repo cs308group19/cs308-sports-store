@@ -8,15 +8,19 @@ import {
   isContact,
 } from "../../services/assistantApi";
 import { cataloguePhoto } from "../../services/cataloguePhoto";
+import type { RallyTurn } from "../../services/supportApi";
 import type { Product } from "../../types/models";
 import { shortMoney } from "../../utils/format";
 import { productStub } from "../../utils/productStub";
+import { cleanMessage } from "../../utils/supportView";
 
 /** The backend's limits (backend/src/assistant/assistant.dto.ts). */
 export const MAX_HISTORY = 20;
 export const MAX_MESSAGE_LENGTH = 2000;
 /** Messages kept on screen and in sessionStorage. */
 export const MAX_SAVED = 60;
+/** SCRUM-47. Rally messages a new support request takes with it. */
+export const MAX_TRANSCRIPT = 10;
 export const STORAGE_KEY = "rally.assistant";
 
 export const SUGGESTIONS = [
@@ -39,6 +43,8 @@ export interface ChatEntry {
   products?: AssistantProduct[];
   /** A note from the widget itself ("offline", "slow down"): shown, never sent to Rally. */
   notice?: boolean;
+  /** SCRUM-47. This message gives the contact details, so it offers "Chat with a person". */
+  handoff?: boolean;
 }
 
 export interface ChatState {
@@ -81,6 +87,18 @@ export function trimMessage(text: string): string {
   return text.trim().slice(0, MAX_MESSAGE_LENGTH).trim();
 }
 
+/**
+ * SCRUM-47. The end of the conversation with Rally, for the support agent: the newest 10 real
+ * messages, without the widget's own notes.
+ */
+export function rallyTranscript(entries: readonly ChatEntry[]): RallyTurn[] {
+  return entries
+    .filter((entry) => !entry.notice)
+    .map((entry) => ({ role: entry.role, content: cleanMessage(entry.text) }))
+    .filter((turn) => turn.content !== "")
+    .slice(-MAX_TRANSCRIPT);
+}
+
 /** The messages sent to the backend: the newest 20, trimmed, ending with the user's. */
 export function toHistory(entries: readonly ChatEntry[]): ChatTurn[] {
   const turns = entries
@@ -94,6 +112,9 @@ export function toHistory(entries: readonly ChatEntry[]): ChatTurn[] {
 export function contactMessage({ phone, email, hours }: Contact): string {
   return `Of course. You can reach a person from our team here:\nPhone: ${phone} (${hours})\nEmail: ${email}\nMention your order number and they'll pick it up right away.`;
 }
+
+/** SCRUM-47. Added to the contact details while the team is closed. */
+export const TEAM_OFFLINE_LINE = "Our team is offline right now. You can still leave a message.";
 
 export function offlineMessage({ phone, email, hours }: Contact): string {
   return `Rally is offline right now. Our team can still help:\nPhone: ${phone} (${hours})\nEmail: ${email}`;
@@ -127,6 +148,7 @@ function parseEntry(value: unknown): ChatEntry | null {
     text: entry.text,
     ...(products.length ? { products } : {}),
     ...(entry.notice === true ? { notice: true } : {}),
+    ...(entry.handoff === true ? { handoff: true } : {}),
   };
 }
 

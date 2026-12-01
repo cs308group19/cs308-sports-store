@@ -6,7 +6,7 @@
 // an EMPTY local database whose name starts with rally_test_.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
@@ -1708,4 +1708,457 @@ void test('a deferred comment appears among recent comments as soon as it is app
     new Date(published.comments[0].publishedAt) >
       new Date(published.comments[1].publishedAt),
   );
+});
+
+// SCRUM-47 and SCRUM-49. Live support. Guests share one address here, so these
+// tests create at most five guest requests (the hourly limit).
+const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+
+async function supportUser(role = 'customer') {
+  const id = await insertStaff(role, `${randomUUID()}@example.invalid`);
+  return { id, authorization: `Bearer ${await tokenFor(id)}` };
+}
+
+/** A request with the session or the support token of `who`. */
+function support(method, path, who, body) {
+  const req = server()[method](`/api/${path}`);
+  if (who.authorization) req.set('Authorization', who.authorization);
+  if (who.token) req.set('X-Support-Token', who.token);
+  // `then` sends the request now, so several can be in flight together.
+  return (body ? req.send(body) : req).then((response) => response);
+}
+
+const supportCreate = (who, message = 'I need help') =>
+  support('post', 'support/conversations', who, { message });
+const supportRead = (who, id) =>
+  support('get', `support/conversations/${id}`, who);
+const supportReply = (who, id, message = 'More details') =>
+  support('post', `support/conversations/${id}/messages`, who, { message });
+const supportClose = (who, id) =>
+  support('post', `support/conversations/${id}/close`, who);
+const agentDoes = (agent, action, id, body) =>
+  support('post', `staff/support/conversations/${id}/${action}`, agent, body);
+
+async function openRequest(who) {
+  const res = await supportCreate(who);
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  return res.body.conversation.id;
+}
+
+async function solvedRequest(who, agent, id) {
+  assert.equal((await agentDoes(agent, 'claim', id)).status, 200);
+  assert.equal((await agentDoes(agent, 'resolve', id)).status, 200);
+}
+
+const supportRow = (id) =>
+  one('SELECT * FROM public.support_conversations WHERE id = $1', [id]);
+
+const supportEvents = async (id) =>
+  (
+    await sql(
+      `SELECT from_status, to_status, actor_type, actor_id
+       FROM public.support_conversation_events
+       WHERE conversation_id = $1 ORDER BY id`,
+      [id],
+    )
+  ).rows;
+
+const messageCount = async (id) =>
+  Number(
+    (
+      await one(
+        'SELECT count(*) FROM public.support_messages WHERE conversation_id = $1',
+        [id],
+      )
+    ).count,
+  );
+
+/** Every change starts where the one before it ended, and the row agrees. */
+async function assertHistoryIsAChain(id) {
+  const events = await supportEvents(id);
+  events.forEach((event, index) => {
+    assert.equal(
+      event.from_status,
+      index === 0 ? null : events[index - 1].to_status,
+      JSON.stringify(events),
+    );
+  });
+  assert.equal((await supportRow(id)).status, events.at(-1).to_status);
+}
+
+const resolvedAgo = (id, ms) =>
+  sql(
+    'UPDATE public.support_conversations SET resolved_at = $2 WHERE id = $1',
+    [id, new Date(Date.now() - ms)],
+  );
+
+/**
+ * Makes requests really overlap: holds a row lock on its own connection, sends
+ * the requests, waits until at least two of them are queued behind a lock in
+ * PostgreSQL, and only then lets go.
+ */
+async function whileRowIsLocked(table, id, send) {
+  const holder = new Client({ connectionString });
+  await holder.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query(
+      `SELECT 1 FROM public.${table} WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    const pending = send();
+    let waiting = 0;
+    for (let tries = 0; waiting < 2 && tries < 300; tries++) {
+      await delay(10);
+      waiting = Number(
+        (
+          await one(
+            `SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          )
+        ).count,
+      );
+    }
+    await holder.query('COMMIT');
+    assert.ok(waiting >= 2, 'two requests were waiting for a lock');
+    return await Promise.all(pending);
+  } finally {
+    await holder.end();
+  }
+}
+
+const statuses = (responses) =>
+  responses.map((response) => response.status).sort((a, b) => a - b);
+
+void test('two agents claiming the same support request at once: exactly one wins', async () => {
+  const customer = await supportUser();
+  const sam = await supportUser('support_agent');
+  const kim = await supportUser('support_agent');
+  const id = await openRequest(customer);
+
+  const answers = await whileRowIsLocked('support_conversations', id, () => [
+    agentDoes(sam, 'claim', id),
+    agentDoes(kim, 'claim', id),
+  ]);
+
+  assert.deepEqual(statuses(answers), [200, 409]);
+  const winner = answers[0].status === 200 ? sam : kim;
+  const loser = answers.find((response) => response.status === 409);
+  assert.equal(loser.body.message, 'Already taken');
+  const row = await supportRow(id);
+  assert.equal(row.status, 'active');
+  assert.equal(row.assigned_agent_id, winner.id);
+  assert.deepEqual((await supportEvents(id)).slice(1), [
+    {
+      from_status: 'waiting',
+      to_status: 'active',
+      actor_type: 'agent',
+      actor_id: winner.id,
+    },
+  ]);
+
+  // And without help from a lock, over and over.
+  for (let round = 0; round < 10; round++) {
+    assert.equal((await agentDoes(winner, 'release', id)).status, 200);
+    const race = await Promise.all([
+      agentDoes(sam, 'claim', id),
+      agentDoes(kim, 'claim', id),
+    ]);
+    assert.deepEqual(statuses(race), [200, 409], `round ${round}`);
+    const holder = race[0].status === 200 ? sam : kim;
+    assert.equal((await supportRow(id)).assigned_agent_id, holder.id);
+    winner.id = holder.id;
+    winner.authorization = holder.authorization;
+  }
+  await assertHistoryIsAChain(id);
+  assert.equal((await supportEvents(id)).length, 22);
+});
+
+void test('a guest request stores only the token hash, the context message and one event', async () => {
+  const created = await support(
+    'post',
+    'support/conversations',
+    {},
+    {
+      message: 'My racket arrived broken',
+      name: 'Database Guest',
+      email: 'DB.Guest@Example.invalid',
+      rallyTranscript: [{ role: 'user', content: 'Can a person help?' }],
+    },
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { id } = created.body.conversation;
+  const token = created.body.guestToken;
+
+  const row = await supportRow(id);
+  assert.equal(
+    row.guest_token,
+    createHash('sha256').update(token).digest('hex'),
+  );
+  assert.equal(row.guest_email, 'db.guest@example.invalid');
+  assert.equal(row.customer_id, null);
+  assert.equal(row.resolved_at, null);
+  assert.ok(row.last_message_at instanceof Date);
+
+  const read = await supportRead({ token }, id);
+  assert.deepEqual(
+    read.body.messages.map((message) => message.senderType),
+    ['context', 'guest'],
+  );
+  assert.equal(read.body.conversation.preview, 'My racket arrived broken');
+  const list = await support('get', 'support/conversations', { token });
+  assert.deepEqual(
+    list.body.conversations.map((conversation) => conversation.id),
+    [id],
+  );
+  assert.equal((await supportRead({ token: row.guest_token }, id)).status, 404);
+  assert.deepEqual(await supportEvents(id), [
+    {
+      from_status: null,
+      to_status: 'waiting',
+      actor_type: 'guest',
+      actor_id: null,
+    },
+  ]);
+
+  await assert.rejects(
+    sql(
+      `INSERT INTO public.support_messages (conversation_id, sender_type, body)
+       VALUES ($1, 'system', 'x')`,
+      [id],
+    ),
+    { code: '23514' },
+  );
+  await assert.rejects(
+    sql(
+      `INSERT INTO public.support_conversation_events
+         (conversation_id, to_status, actor_type) VALUES ($1, 'closed', 'robot')`,
+      [id],
+    ),
+    { code: '23514' },
+  );
+  assert.ok(
+    await one(
+      "SELECT 1 FROM pg_indexes WHERE indexname = 'support_conversations_guest_email_idx'",
+    ),
+  );
+});
+
+void test('a reply within seven days reopens a solved request; after that it is closed', async () => {
+  const customer = await supportUser();
+  const agent = await supportUser('support_agent');
+  const id = await openRequest(customer);
+  await solvedRequest(customer, agent, id);
+  assert.ok((await supportRow(id)).resolved_at instanceof Date);
+
+  await resolvedAgo(id, SEVEN_DAYS - 60_000);
+  const reopened = await supportReply(customer, id);
+  assert.equal(reopened.status, 201, JSON.stringify(reopened.body));
+  assert.equal(reopened.body.conversation.status, 'waiting');
+  const waiting = await supportRow(id);
+  assert.equal(waiting.assigned_agent_id, null);
+  assert.equal(waiting.claimed_at, null);
+  assert.equal(waiting.resolved_at, null);
+  const queue = await support('get', 'staff/support/queue', agent);
+  const entry = queue.body.waiting.find((row) => row.id === id);
+  assert.equal(entry.isReopened, true);
+  assert.equal(entry.lastHandledBy, 'Test support_agent');
+
+  await solvedRequest(customer, agent, id);
+  await resolvedAgo(id, SEVEN_DAYS + 1000);
+  const before = await messageCount(id);
+  const refused = await supportReply(customer, id);
+  assert.equal(refused.status, 409);
+  assert.equal(await messageCount(id), before);
+  const closed = await supportRow(id);
+  assert.equal(closed.status, 'closed');
+  assert.equal(
+    closed.closed_at.getTime(),
+    closed.resolved_at.getTime() + SEVEN_DAYS,
+  );
+  assert.deepEqual((await supportEvents(id)).at(-1), {
+    from_status: 'resolved',
+    to_status: 'closed',
+    actor_type: 'system',
+    actor_id: null,
+  });
+  await assertHistoryIsAChain(id);
+});
+
+void test('listing closes only what is due, and reads at the same time close it once', async () => {
+  const customer = await supportUser();
+  const agent = await supportUser('support_agent');
+  const old = await openRequest(customer);
+  await solvedRequest(customer, agent, old);
+  const recent = await openRequest(customer);
+  await solvedRequest(customer, agent, recent);
+  await resolvedAgo(old, SEVEN_DAYS + 1000);
+  await resolvedAgo(recent, SEVEN_DAYS - 60_000);
+
+  const answers = await whileRowIsLocked('support_conversations', old, () =>
+    Array.from({ length: 5 }, () => supportRead(customer, old)),
+  );
+
+  assert.deepEqual(statuses(answers), [200, 200, 200, 200, 200]);
+  assert.ok(answers.every((res) => res.body.conversation.status === 'closed'));
+  const system = (await supportEvents(old)).filter(
+    (event) => event.actor_type === 'system',
+  );
+  assert.equal(system.length, 1);
+
+  await resolvedAgo(recent, SEVEN_DAYS + 1000);
+  const list = await support('get', 'support/conversations', customer);
+  assert.deepEqual(
+    list.body.conversations.map((row) => [row.id, row.status]),
+    [
+      [recent, 'closed'],
+      [old, 'closed'],
+    ],
+  );
+  await assertHistoryIsAChain(recent);
+});
+
+void test('two guest replies to a solved request reopen it once and keep both messages', async () => {
+  const agent = await supportUser('support_agent');
+  const created = await support(
+    'post',
+    'support/conversations',
+    {},
+    { message: 'help', name: 'Guest', email: 'twice@example.invalid' },
+  );
+  const { id } = created.body.conversation;
+  const guest = { token: created.body.guestToken };
+  await solvedRequest(guest, agent, id);
+
+  // Both read "resolved"; the second update finds nothing and starts over.
+  const answers = await whileRowIsLocked('support_conversations', id, () => [
+    supportReply(guest, id, 'first'),
+    supportReply(guest, id, 'second'),
+  ]);
+
+  assert.deepEqual(statuses(answers), [201, 201]);
+  assert.equal(await messageCount(id), 3);
+  assert.equal(
+    (await supportEvents(id)).filter(
+      (event) => event.from_status === 'resolved',
+    ).length,
+    1,
+  );
+  await assertHistoryIsAChain(id);
+});
+
+void test('two new requests from one customer at once make one', async () => {
+  const customer = await supportUser();
+
+  const answers = await whileRowIsLocked('profiles', customer.id, () => [
+    supportCreate(customer, 'first'),
+    supportCreate(customer, 'second'),
+  ]);
+
+  assert.deepEqual(statuses(answers), [200, 201]);
+  assert.equal(
+    answers[0].body.conversation.id,
+    answers[1].body.conversation.id,
+  );
+  const { count } = await one(
+    'SELECT count(*) FROM public.support_conversations WHERE customer_id = $1',
+    [customer.id],
+  );
+  assert.equal(count, '1');
+});
+
+void test('reopening and creating at once leave a customer one open request', async () => {
+  const customer = await supportUser();
+  const agent = await supportUser('support_agent');
+  const id = await openRequest(customer);
+  await solvedRequest(customer, agent, id);
+
+  const [reply, create] = await whileRowIsLocked(
+    'profiles',
+    customer.id,
+    () => [supportReply(customer, id), supportCreate(customer, 'new')],
+  );
+
+  // Whichever got the lock first, the other one gives way.
+  const outcome = `${reply.status}/${create.status}`;
+  assert.ok(['201/200', '409/201'].includes(outcome), outcome);
+  const { count } = await one(
+    `SELECT count(*) FROM public.support_conversations
+     WHERE customer_id = $1 AND status IN ('waiting', 'active')`,
+    [customer.id],
+  );
+  assert.equal(count, '1');
+});
+
+void test('cancelling while an agent claims, replies, releases or resolves keeps a true history', async () => {
+  const agent = await supportUser('support_agent');
+  for (const action of ['claim', 'messages', 'release', 'resolve']) {
+    const customer = await supportUser();
+    const id = await openRequest(customer);
+    if (action !== 'claim') {
+      assert.equal((await agentDoes(agent, 'claim', id)).status, 200);
+    }
+    const body = action === 'messages' ? { message: 'on it' } : undefined;
+
+    const [staff, cancel] = await whileRowIsLocked(
+      'support_conversations',
+      id,
+      () => [agentDoes(agent, action, id, body), supportClose(customer, id)],
+    );
+
+    // The customer's cancel always goes through, retried if need be.
+    assert.equal(cancel.status, 200, `${action}: cancel`);
+    assert.ok([200, 201, 409].includes(staff.status), `${action}: staff`);
+    assert.equal((await supportRow(id)).status, 'closed', action);
+    if (action === 'messages') {
+      assert.equal(await messageCount(id), staff.status === 201 ? 2 : 1);
+    }
+    await assertHistoryIsAChain(id);
+  }
+});
+
+void test('the queue and the live streams work on real rows', async () => {
+  const first = await supportUser();
+  const second = await supportUser();
+  const agent = await supportUser('support_agent');
+  const ahead = await openRequest(first);
+  const behind = await openRequest(second);
+  const position = async () =>
+    (await supportRead(second, behind)).body.queuePosition;
+  const start = await position();
+  assert.equal((await supportRead(first, ahead)).body.queuePosition, start - 1);
+
+  await app.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${app.getHttpServer().address().port}/api`;
+  const ticket = await support('post', 'support/stream-ticket', second, {
+    conversationId: behind,
+  });
+  const abort = new AbortController();
+  const stream = await fetch(
+    `${base}/support/conversations/${behind}/stream?ticket=${ticket.body.ticket}`,
+    { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]) },
+  );
+  assert.equal(stream.status, 200);
+  const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader();
+  let received = '';
+  const readUntil = async (text) => {
+    while (!received.includes(text)) {
+      const { value, done } = await reader.read();
+      assert.ok(!done, `the stream ended before ${text}: ${received}`);
+      received += value;
+    }
+  };
+  try {
+    await readUntil(`"queuePosition":${start},`);
+    assert.equal((await agentDoes(agent, 'claim', ahead)).status, 200);
+    await readUntil(`event: queue`);
+    await readUntil(`"queuePosition":${start - 1}`);
+    assert.equal((await agentDoes(agent, 'claim', behind)).status, 200);
+    await readUntil('"status":"active"');
+    await agentDoes(agent, 'messages', behind, { message: 'Hello there' });
+    await readUntil('"body":"Hello there"');
+    assert.ok(!received.includes('event: error'), received);
+  } finally {
+    abort.abort();
+  }
 });

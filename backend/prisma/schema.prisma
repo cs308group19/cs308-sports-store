@@ -85,21 +85,22 @@ model Profile {
   updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   addresses             Address[]
-  createdDiscounts      Discount[]            @relation("DiscountCreator")
+  createdDiscounts      Discount[]                 @relation("DiscountCreator")
   cart                  Cart?
   wishlistItems         WishlistItem[]
   orders                Order[]
   invoices              Invoice[]
   deliveries            Delivery[]
-  reviews               Review[]              @relation("ReviewAuthor")
-  moderatedReviews      Review[]              @relation("ReviewModerator")
-  returnRequests        ReturnRequest[]       @relation("ReturnRequester")
-  resolvedReturns       ReturnRequest[]       @relation("ReturnResolver")
-  approvedRefunds       Refund[]              @relation("RefundApprover")
+  reviews               Review[]                   @relation("ReviewAuthor")
+  moderatedReviews      Review[]                   @relation("ReviewModerator")
+  returnRequests        ReturnRequest[]            @relation("ReturnRequester")
+  resolvedReturns       ReturnRequest[]            @relation("ReturnResolver")
+  approvedRefunds       Refund[]                   @relation("RefundApprover")
   notifications         Notification[]
-  customerConversations SupportConversation[] @relation("ConversationCustomer")
-  assignedConversations SupportConversation[] @relation("ConversationAgent")
-  supportMessages       SupportMessage[]      @relation("MessageSender")
+  customerConversations SupportConversation[]      @relation("ConversationCustomer")
+  assignedConversations SupportConversation[]      @relation("ConversationAgent")
+  supportMessages       SupportMessage[]           @relation("MessageSender")
+  supportEvents         SupportConversationEvent[] @relation("SupportEventActor")
 
   @@map("profiles")
 }
@@ -543,18 +544,39 @@ model SupportConversation {
   status          ConversationStatus @default(waiting)
   claimedAt       DateTime?          @map("claimed_at") @db.Timestamptz(6)
   closedAt        DateTime?          @map("closed_at") @db.Timestamptz(6)
+  resolvedAt      DateTime?          @map("resolved_at") @db.Timestamptz(6)
+  lastMessageAt   DateTime           @default(now()) @map("last_message_at") @db.Timestamptz(6)
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime           @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  customer      Profile?         @relation("ConversationCustomer", fields: [customerId], references: [id], onDelete: SetNull)
-  assignedAgent Profile?         @relation("ConversationAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+  customer      Profile?                   @relation("ConversationCustomer", fields: [customerId], references: [id], onDelete: SetNull)
+  assignedAgent Profile?                   @relation("ConversationAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
   messages      SupportMessage[]
+  events        SupportConversationEvent[]
 
   @@index([customerId], map: "support_conversations_customer_id_idx")
   @@index([assignedAgentId], map: "support_conversations_assigned_agent_id_idx")
   @@index([status, createdAt], map: "support_conversations_status_idx")
   @@index([guestToken], map: "support_conversations_guest_token_idx")
+  @@index([guestEmail], map: "support_conversations_guest_email_idx")
   @@map("support_conversations")
+}
+
+model SupportConversationEvent {
+  id             BigInt              @id @default(autoincrement())
+  conversationId BigInt              @map("conversation_id")
+  fromStatus     ConversationStatus? @map("from_status")
+  toStatus       ConversationStatus  @map("to_status")
+  actorId        String?             @map("actor_id") @db.Uuid
+  actorType      String              @map("actor_type")
+  note           String?
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  actor        Profile?            @relation("SupportEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt], map: "support_conversation_events_conversation_id_idx")
+  @@map("support_conversation_events")
 }
 
 model SupportMessage {

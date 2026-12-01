@@ -20,6 +20,7 @@ import { ProductDetailModule } from './products/product-detail.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { StaffController } from './staff/staff.controller.js';
 import { SupabaseModule } from './supabase/supabase.module.js';
+import { SupportModule } from './support/support.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -39,6 +40,7 @@ import { UsersModule } from './users/users.module.js';
     OrderHistoryModule,
     ReviewsModule,
     AssistantModule,
+    SupportModule,
   ],
   controllers: [HealthController, StaffController],
   providers: [
