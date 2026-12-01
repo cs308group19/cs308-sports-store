@@ -15,6 +15,7 @@ describe('validateEnv', () => {
     'SUPABASE_SECRET_KEY',
     'DATABASE_URL',
     'FIELD_ENCRYPTION_KEY',
+    'SUPPORT_LINK_SECRET',
   ])('rejects a missing %s', (name) => {
     expect(() => validateEnv({ ...TEST_ENV, [name]: '' })).toThrow(name);
   });
@@ -89,6 +90,47 @@ describe('validateEnv', () => {
       ['SUPPORT_TIMEZONE', 'Istanbul/Europe'],
     ])('refuses a %s it cannot read', (name, value) => {
       expect(() => validateEnv({ ...TEST_ENV, [name]: value })).toThrow(name);
+    });
+  });
+
+  describe('support emails (SCRUM-116)', () => {
+    it('needs a link secret of at least 32 characters', () => {
+      expect(() =>
+        validateEnv({ ...TEST_ENV, SUPPORT_LINK_SECRET: 'a'.repeat(31) }),
+      ).toThrow(/SUPPORT_LINK_SECRET/);
+      expect(
+        validateEnv({ ...TEST_ENV, SUPPORT_LINK_SECRET: 'a'.repeat(32) })
+          .SUPPORT_LINK_SECRET,
+      ).toHaveLength(32);
+    });
+
+    it('does not repeat the secret when refusing it', () => {
+      expect(() =>
+        validateEnv({ ...TEST_ENV, SUPPORT_LINK_SECRET: 'short-secret' }),
+      ).toThrow(expect.not.objectContaining({ message: /short-secret/ }));
+    });
+
+    it.each([
+      [undefined, 'http://localhost:5173'],
+      ['https://shop.example.com/', 'https://shop.example.com'],
+      ['https://example.com/store//', 'https://example.com/store'],
+    ])('reads APP_URL %s', (value, expected) => {
+      expect(validateEnv({ ...TEST_ENV, APP_URL: value }).APP_URL).toBe(
+        expected,
+      );
+    });
+
+    it.each([
+      'shop.example.com',
+      'ftp://shop.example.com',
+      'javascript:alert(1)',
+      'https://user:pass@shop.example.com',
+      'https://shop.example.com?x=1',
+      'https://shop.example.com#a',
+    ])('refuses APP_URL %s', (value) => {
+      expect(() => validateEnv({ ...TEST_ENV, APP_URL: value })).toThrow(
+        /APP_URL/,
+      );
     });
   });
 

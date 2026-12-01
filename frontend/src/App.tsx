@@ -35,16 +35,38 @@ import { Invoices } from "./pages/sales-manager/Invoices";
 import { Pricing } from "./pages/sales-manager/Pricing";
 import { Refunds } from "./pages/sales-manager/Refunds";
 import { SupportDesk } from "./pages/support-agent/SupportDesk";
+import { useSupportList } from "./components/support/useSupportList";
+import { SupportRequestPage } from "./pages/customer/SupportRequestPage";
+import { SupportRequests } from "./pages/customer/SupportRequests";
+import { linkGuestRequests, type SupportId } from "./services/supportApi";
+import { openCount } from "./utils/supportList";
+import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
 
 interface CheckoutInvoice {
   id: string;
   customerId: string;
 }
 
+/** The page an address opens: the login page, a support page (SCRUM-116) or home. */
+function pageOf(location: Location): { view: View; support: SupportRoute | null } {
+  const support = parseSupportPath(location.pathname, location.search);
+  if (support) {
+    return { view: support.requestId === null ? "support-requests" : "support-request", support };
+  }
+  return { view: location.pathname === "/auth" ? "login" : "home", support: null };
+}
+
 export default function App() {
   const { user, loading, signOut } = useAuth();
   const role: Role = user?.role ?? "Customer";
-  const [view, setView] = useState<View>(window.location.pathname === "/auth" ? "login" : "home");
+  const [view, setView] = useState<View>(() => pageOf(window.location).view);
+  /** SCRUM-116. The request on the support page, and the token of the emailed link to it. */
+  const [supportRoute, setSupportRoute] = useState<SupportRoute>(
+    () => pageOf(window.location).support ?? { requestId: null, linkToken: null },
+  );
+  const [supportNotice, setSupportNotice] = useState<string | null>(null);
+  /** Staff accounts have no support requests of their own. */
+  const support = useSupportList(user?.id ?? null, !loading && role === "Customer");
   const [returnTo, setReturnTo] = useState<View>("home");
   const [authOrigin, setAuthOrigin] = useState<View>("home");
   /** The product on the product page; set by openProduct. */
@@ -69,7 +91,10 @@ export default function App() {
     const onPopState = () => {
       setCheckoutInvoice(null);
       setReviewTarget(null);
-      setView(window.location.pathname === "/auth" ? "login" : "home");
+      const page = pageOf(window.location);
+      if (page.support) setSupportRoute(page.support);
+      setSupportNotice(null);
+      setView(page.view);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -80,7 +105,10 @@ export default function App() {
   useEffect(() => {
     if (loading || restoredSession.current) return;
     restoredSession.current = true;
-    if (user && user.role !== "Customer") setView(roleDefaults[user.role]);
+    // An emailed support link opens its page for anyone.
+    if (user && user.role !== "Customer" && view !== "support-request") {
+      setView(roleDefaults[user.role]);
+    }
   }, [loading, user]);
 
   // If the session ends while a staff page, orders or the profile is open (expired or revoked),
@@ -129,7 +157,19 @@ export default function App() {
       setShopSearch("");
     }
     setView(next);
-    window.history.pushState({}, "", next === "login" ? "/auth" : "/");
+    // The list has its own address, so it can be reloaded.
+    if (next === "support-requests") setSupportRoute({ requestId: null, linkToken: null });
+    window.history.pushState(
+      {},
+      "",
+      next === "login"
+        ? "/auth"
+        : next === "support-requests"
+          ? supportPath()
+          : next === "support-request"
+            ? supportPath(supportRoute.requestId)
+            : "/",
+    );
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
   };
@@ -146,10 +186,38 @@ export default function App() {
     setHomeSection(section);
   };
 
+  /** SCRUM-116. One request on its own page. */
+  const openSupportRequest = (id: SupportId, notice: string | null = null) => {
+    setSupportRoute({ requestId: id, linkToken: null });
+    setSupportNotice(notice);
+    setHomeSection(null);
+    selectSection(null);
+    setView("support-request");
+    window.history.pushState({}, "", supportPath(id));
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  /** The emailed link was used (or cannot work): its token leaves the address bar. */
+  const supportLinkUsed = useCallback(() => {
+    setSupportRoute((current) => ({ ...current, linkToken: null }));
+    const route = parseSupportPath(window.location.pathname);
+    if (route) window.history.replaceState({}, "", supportPath(route.requestId));
+  }, []);
+
   const finishAuthentication = (account: SessionUser) => {
     const destination = account.role === "Customer" ? returnTo : roleDefaults[account.role];
-    setView(staffViews.has(destination) && account.role === "Customer" ? "home" : destination);
-    window.history.replaceState({}, "", "/");
+    const next = staffViews.has(destination) && account.role === "Customer" ? "home" : destination;
+    setView(next);
+    window.history.replaceState(
+      {},
+      "",
+      next === "support-requests"
+        ? supportPath()
+        : next === "support-request"
+          ? supportPath(supportRoute.requestId)
+          : "/",
+    );
     window.scrollTo({ top: 0, behavior: "instant" });
     notify(`Welcome, ${account.name}`);
   };
@@ -177,6 +245,9 @@ export default function App() {
     let cancelled = false;
     setCartLoad(null);
     void (async () => {
+      // SCRUM-116. This browser's guest support requests move to the account the same way the
+      // guest cart does. A failure only leaves them for the next sign-in.
+      if (user?.role === "Customer") void linkGuestRequests().catch(() => undefined);
       try {
         if (user) await mergeGuestCart();
         const currentCart = await fetchCart(Boolean(user));
@@ -380,7 +451,42 @@ export default function App() {
           onShop={() => navigate("shop")}
         />
       );
-    if (view === "profile") return user ? <Profile user={user} navigate={navigate} /> : null;
+    if (view === "profile")
+      return user ? (
+        <Profile
+          key={user.id}
+          user={user}
+          navigate={navigate}
+          support={support}
+          openSupportRequest={openSupportRequest}
+        />
+      ) : null;
+    if (view === "support-requests")
+      return (
+        <SupportRequests
+          key={user?.id ?? "guest"}
+          support={support}
+          signedIn={Boolean(user)}
+          open={openSupportRequest}
+          signIn={() => navigate("login")}
+          shop={() => navigate("shop")}
+        />
+      );
+    if (view === "support-request" && supportRoute.requestId !== null)
+      return (
+        <SupportRequestPage
+          // Another request or account starts a fresh page with its own stream.
+          key={`${user?.id ?? "guest"} ${supportRoute.requestId}`}
+          id={supportRoute.requestId}
+          linkToken={supportRoute.linkToken}
+          linkUsed={supportLinkUsed}
+          notice={supportNotice}
+          openRequest={openSupportRequest}
+          openList={() => navigate("support-requests")}
+          signedIn={Boolean(user)}
+          signIn={() => navigate("login")}
+        />
+      );
     if (view === "review" && user?.role === "Customer" && reviewTarget?.customerId === user.id)
       return <ReviewForm key={reviewTarget.line.id} line={reviewTarget.line} notify={notify} backToOrders={() => navigate("orders")} />;
     if (view === "review")
@@ -427,6 +533,8 @@ export default function App() {
         navigate={navigate}
         goToSection={goToSection}
         cartCount={cart.items.reduce((sum, line) => sum + line.quantity, 0)}
+        supportCount={openCount(support.conversations)}
+        onAccountMenu={support.reload}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
       />
@@ -441,6 +549,7 @@ export default function App() {
           userId={user?.id ?? null}
           name={user ? firstName(user.name) : undefined}
           openProduct={openProduct}
+          openSupportRequests={() => navigate("support-requests")}
         />
       )}
       {toast && <Toast toast={toast} onViewCart={() => navigate("cart")} />}

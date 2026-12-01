@@ -156,6 +156,26 @@ describe('OpeningHours', () => {
     );
   });
 
+  describe('the start of a day', () => {
+    it.each([
+      ['2026-12-01', 0, '2026-11-30T21:00:00.000Z'],
+      ['2026-12-01', 1, '2026-12-01T21:00:00.000Z'],
+      ['2026-12-31', 1, '2026-12-31T21:00:00.000Z'],
+    ])('%s plus %i in Istanbul', (date, later, expected) => {
+      expect(istanbul().startOfDay(date, later).toISOString()).toBe(expected);
+    });
+
+    it('follows daylight saving time', () => {
+      const berlin = new OpeningHours('1 09:00-10:00', 'Europe/Berlin');
+      expect(berlin.startOfDay('2027-03-28').toISOString()).toBe(
+        '2027-03-27T23:00:00.000Z',
+      );
+      expect(berlin.startOfDay('2027-03-28', 1).toISOString()).toBe(
+        '2027-03-28T22:00:00.000Z',
+      );
+    });
+  });
+
   // Berlin changes its clocks, Istanbul does not.
   describe('in a time zone with daylight saving time', () => {
     const berlin = new OpeningHours('1-7 09:00-18:00', 'Europe/Berlin');

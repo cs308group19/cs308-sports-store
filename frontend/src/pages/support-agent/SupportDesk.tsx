@@ -21,7 +21,7 @@ const CONNECTION = {
   polling: "Reconnecting · checking every 5 s",
 } as const;
 
-/** SCRUM-47 and SCRUM-49. The support agent's queue and chats. The History tab is part 3. */
+/** SCRUM-47, SCRUM-49 and SCRUM-116. The support agent's queue, chats and history. */
 export function SupportDesk({ notify }: { notify: (s: string) => void }) {
   const desk = useSupportDesk(notify);
   const now = useNow(15_000);
@@ -48,7 +48,7 @@ export function SupportDesk({ notify }: { notify: (s: string) => void }) {
           <Button onClick={desk.retry}>Try again</Button>
         </div>
       ) : (
-        <div className="support-desk">
+        <div className={`support-desk${desk.tab === "history" ? " is-history" : ""}`}>
           <DeskLists desk={desk} now={now} />
           <DeskChat desk={desk} />
           <CustomerPanel request={desk.detail} />

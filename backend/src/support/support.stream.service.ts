@@ -28,6 +28,7 @@ import { toEventView, toMessageView } from './support.mapper.js';
 import { requestNotFound, SupportRepository } from './support.repository.js';
 import { SupportService } from './support.service.js';
 import { StreamTickets, type TicketClaims } from './support.ticket.js';
+import { storedHashes } from './support.token.js';
 
 /** How often an open stream gets a comment line, so proxies do not drop a quiet connection. */
 export const SUPPORT_HEARTBEAT_MS = Symbol('SUPPORT_HEARTBEAT_MS');
@@ -89,14 +90,24 @@ export class SupportStreamService {
     if (!(await this.owns(claims, id))) throw requestNotFound();
 
     const changes = merge(this.bus.changes$, of(CONNECTED)).pipe(
-      concatMap((input) =>
-        this.safely(() => this.conversationEvents(id, input)),
-      ),
+      concatMap((input) => {
+        // The guest tokens stopped working, so a guest's stream ends here (null).
+        const movedAway =
+          claims.kind === 'guest' &&
+          input.kind === 'linked' &&
+          input.conversationId === id;
+        return movedAway
+          ? of(null)
+          : this.safely(() => this.conversationEvents(id, input));
+      }),
     );
     return merge(
       changes,
       interval(this.heartbeatMs).pipe(map(() => HEARTBEAT)),
-    ).pipe(takeUntil(this.bus.closed$));
+    ).pipe(
+      takeWhile((event): event is MessageEvent => event !== null),
+      takeUntil(this.bus.closed$),
+    );
   }
 
   /**
@@ -145,7 +156,9 @@ export class SupportStreamService {
     if (!record) return false;
     return claims.kind === 'customer'
       ? record.customerId === claims.userId
-      : this.tickets.matchesGuest(claims.proof, record.guestToken);
+      : storedHashes(record).some((hash) =>
+          this.tickets.matchesGuest(claims.proof, hash),
+        );
   }
 
   private async conversationEvents(
@@ -205,6 +218,16 @@ export class SupportStreamService {
     if (input.kind === 'connected') {
       // Tells the page the stream is open: load the queue now and nothing is missed.
       return { type: 'queue', data: { reason: 'connected' } };
+    }
+    if (input.kind === 'linked') {
+      return {
+        type: 'queue',
+        data: {
+          reason: 'updated',
+          conversationId: catalogueId(input.conversationId),
+          status: input.event.toStatus,
+        },
+      };
     }
     if (input.kind === 'status') {
       const { fromStatus, toStatus } = input.event;

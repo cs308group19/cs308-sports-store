@@ -10,6 +10,7 @@ export const TEST_ENV: Record<string, string> = {
   SUPABASE_SECRET_KEY: 'sb_secret_test',
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/postgres',
   FIELD_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
+  SUPPORT_LINK_SECRET: 'test-support-link-secret-of-32-chars-or-more',
 };
 
 /** Minimal stand-in for ConfigService<Env, true>. */

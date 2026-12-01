@@ -26,7 +26,7 @@ import {
 } from "../../utils/supportDesk";
 import { addAgentMessage, applyAgentDetail } from "../../utils/supportThread";
 
-export type DeskTab = "queue" | "mine";
+export type DeskTab = "queue" | "mine" | "history";
 export type DeskAction = "claim" | "release" | "resolve" | "send";
 
 const isFatal = (error: unknown) =>
@@ -54,6 +54,8 @@ export function useSupportDesk(notify: (message: string) => void) {
   /** Unsent replies, so switching chats keeps them. */
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [seen, setSeen] = useState<Seen>({});
+  /** Rises when the stream reports a change, so the history can load again. */
+  const [changes, setChanges] = useState(0);
 
   // For the stream's callbacks, which outlive renders.
   const selected = useRef<string | null>(null);
@@ -142,6 +144,7 @@ export function useSupportDesk(notify: (message: string) => void) {
         }
         // "connected" needs nothing: the channel loads right after the first event.
         if (event.reason === "connected") return;
+        setChanges((count) => count + 1);
         if (event.reason === "reopened") reopened.current.add(id);
         // Released by an agent: back in the queue, but not a new request.
         if (event.reason === "released") known.current?.add(id);
@@ -233,6 +236,7 @@ export function useSupportDesk(notify: (message: string) => void) {
     retry,
     tab,
     setTab,
+    changes,
     selectedId,
     select,
     detail,

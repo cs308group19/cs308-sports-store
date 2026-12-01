@@ -114,6 +114,22 @@ export class OpeningHours {
     };
   }
 
+  /**
+   * Midnight at the start of a calendar day (YYYY-MM-DD) in the support time zone, or of the day
+   * `later` days after it.
+   */
+  startOfDay(date: string, later = 0): Date {
+    const [year, month, day] = date.split('-').map(Number);
+    // Date.UTC carries a day past the end of the month into the next one.
+    const target = new Date(Date.UTC(year, month - 1, day + later));
+    return this.instant({
+      year: target.getUTCFullYear(),
+      month: target.getUTCMonth() + 1,
+      day: target.getUTCDate(),
+      minute: 0,
+    });
+  }
+
   /** The first opening after `now`. Every schedule opens at least once in the next seven days. */
   private nextOpening(now: Date, wall: WallTime): string | null {
     for (let ahead = 0; ahead <= 7; ahead++) {

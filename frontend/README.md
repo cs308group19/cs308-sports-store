@@ -74,9 +74,14 @@ SCRUM-47 and SCRUM-49. The API is described in [`../backend/README.md`](../backe
 | `components/assistant/supportHandoff.ts` | Which part of the panel shows, and the request it follows (`rally.support.current`) |
 | `utils/supportThread.ts` | Joins loads and stream events, in any order, without duplicates |
 | `utils/supportView.ts`, `utils/supportDesk.ts` | Wording, checks, the queue's new-request and new-message rules |
-| `pages/support-agent/` | The support desk: queue, my chats, the live chat |
+| `pages/support-agent/` | The support desk: queue, my chats, the history, the live chat |
+| `components/support/` | Also `useSupportList.ts`: the visitor's own requests, for the menu badge, the profile card and the list |
+| `pages/customer/SupportRequests.tsx`, `SupportRequestPage.tsx` | "My support requests" (`/support/requests`) and one request (`/support/requests/:id`) |
+| `utils/supportRoutes.ts` | Those addresses, including the private link of an email (`?t=`), whose token is exchanged and then removed from the address |
 
 What is typed to a person is never added to the Rally chat, so it is never sent to the assistant.
+
+After sign-in, `App.tsx` merges the guest cart and moves this browser's guest support requests with the account's email address to the account (SCRUM-116).
 
 ### Demo accounts
 

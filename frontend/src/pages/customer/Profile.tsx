@@ -1,13 +1,27 @@
 import type { SessionUser } from "../../auth/types";
 import { type View } from "../../app/navigation";
+import { SupportCard } from "../../components/support/SupportCard";
+import type { SupportList } from "../../components/support/useSupportList";
 import { Button } from "../../components/ui/Button";
+import type { SupportId } from "../../services/supportApi";
 import { profileDetails } from "./profileDetails";
 
 /**
  * SCRUM-43/65. Read-only profile of the signed-in customer. The data is the user that
  * GET /api/auth/me returned at login, so each account only ever sees its own details.
  */
-export function Profile({ user, navigate }: { user: SessionUser; navigate: (v: View) => void }) {
+export function Profile({
+  user,
+  navigate,
+  support,
+  openSupportRequest,
+}: {
+  user: SessionUser;
+  navigate: (v: View) => void;
+  /** SCRUM-116. Customers only: staff accounts have no requests of their own. */
+  support: SupportList;
+  openSupportRequest: (id: SupportId) => void;
+}) {
   const details = profileDetails(user);
   return (
     <div className="page narrow">
@@ -37,6 +51,13 @@ export function Profile({ user, navigate }: { user: SessionUser; navigate: (v: V
           View your orders
         </Button>
       </section>
+      {user.role === "Customer" && (
+        <SupportCard
+          support={support}
+          open={openSupportRequest}
+          seeAll={() => navigate("support-requests")}
+        />
+      )}
     </div>
   );
 }

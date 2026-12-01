@@ -138,6 +138,12 @@ describe('support views', () => {
       expect(waitingSince([], date(7))).toEqual(date(7));
     });
 
+    it('do not restart the wait for a line that changes nothing', () => {
+      const linked = event(12, 'waiting', 'waiting', 'customer');
+      expect(waitingSince([...history, linked], date(7))).toEqual(date(11));
+      expect(isReopened([history[0], linked])).toBe(false);
+    });
+
     it('know a reopened request', () => {
       expect(isReopened(history)).toBe(true);
       expect(isReopened(history.slice(0, 3))).toBe(false);

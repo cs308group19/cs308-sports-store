@@ -8,7 +8,13 @@
  */
 type Row = Record<string, any>;
 
-const TABLES = ['profiles', 'conversations', 'messages', 'events'] as const;
+const TABLES = [
+  'profiles',
+  'conversations',
+  'messages',
+  'events',
+  'guestTokens',
+] as const;
 type Table = (typeof TABLES)[number];
 
 /** Relation name → the table it reads and how it joins. */
@@ -47,6 +53,18 @@ const RELATIONS: Record<
     local: 'id',
     foreign: 'conversationId',
   },
+  guestTokens: {
+    table: 'guestTokens',
+    many: true,
+    local: 'id',
+    foreign: 'conversationId',
+  },
+  supportEvents: {
+    table: 'events',
+    many: true,
+    local: 'id',
+    foreign: 'actorId',
+  },
 };
 
 const DEFAULTS: Record<Table, Row> = {
@@ -62,9 +80,11 @@ const DEFAULTS: Record<Table, Row> = {
     claimedAt: null,
     closedAt: null,
     resolvedAt: null,
+    agentReplyEmailedAt: null,
   },
   messages: { senderId: null },
   events: { fromStatus: null, actorId: null, note: null },
+  guestTokens: {},
 };
 
 const compare = (a: any, b: any) =>
@@ -80,25 +100,28 @@ function matchesField(value: any, filter: any): boolean {
   if (filter === null || typeof filter !== 'object' || filter instanceof Date) {
     return value === filter;
   }
+  const insensitive = filter.mode === 'insensitive';
   return Object.entries(filter).every(([operator, expected]: [string, any]) => {
+    if (operator === 'mode') return true;
     if (operator === 'in') return expected.includes(value);
     if (operator === 'not') return value !== expected;
     if (operator === 'lte')
       return value !== null && compare(value, expected) <= 0;
+    if (operator === 'lt')
+      return value !== null && compare(value, expected) < 0;
     if (operator === 'gt')
       return value !== null && compare(value, expected) > 0;
-    throw new Error(`The fake database does not know "${operator}"`);
-  });
-}
-
-function matches(row: Row, where: Row = {}): boolean {
-  return Object.entries(where).every(([key, filter]) => {
-    if (filter === undefined) return true;
-    if (key === 'AND') return filter.every((part: Row) => matches(row, part));
-    if (!(key in row)) {
-      throw new Error(`The fake database has no column "${key}"`);
+    if (operator === 'gte')
+      return value !== null && compare(value, expected) >= 0;
+    if (operator === 'contains') {
+      // Like ILIKE with an escaped pattern: a backslash makes the next character literal.
+      const text = String(expected).replace(/\\(.)/g, '$1');
+      if (value === null) return false;
+      return insensitive
+        ? value.toLowerCase().includes(text.toLowerCase())
+        : value.includes(text);
     }
-    return matchesField(row[key], filter);
+    throw new Error(`The fake database does not know "${operator}"`);
   });
 }
 
@@ -118,6 +141,40 @@ export function createSupportDb() {
   let nextId: Record<Table, bigint> = firstIds();
   let queue: Promise<unknown> = Promise.resolve();
 
+  const related = (row: Row, name: string) => {
+    const relation = RELATIONS[name];
+    return data[relation.table].filter(
+      (other) => other[relation.foreign] === row[relation.local],
+    );
+  };
+
+  function matches(row: Row, where: Row = {}): boolean {
+    return Object.entries(where).every(([key, filter]) => {
+      if (filter === undefined) return true;
+      if (key === 'AND') {
+        return [filter].flat().every((part: Row) => matches(row, part));
+      }
+      if (key === 'OR') {
+        return filter.some((part: Row) => matches(row, part));
+      }
+      const relation = RELATIONS[key];
+      if (relation) {
+        const others = related(row, key);
+        if (relation.many) {
+          if (!('some' in filter)) {
+            throw new Error(`The fake database needs "some" for "${key}"`);
+          }
+          return others.some((other) => matches(other, filter.some));
+        }
+        return others.length > 0 && matches(others[0], filter.is ?? filter);
+      }
+      if (!(key in row)) {
+        throw new Error(`The fake database has no column "${key}"`);
+      }
+      return matchesField(row[key], filter);
+    });
+  }
+
   function project(row: Row, select?: Row): Row {
     if (!select) return { ...row };
     return Object.fromEntries(
@@ -129,14 +186,12 @@ export function createSupportDb() {
           }
           return [key, row[key]];
         }
-        const related = data[relation.table].filter(
-          (other) => other[relation.foreign] === row[relation.local],
-        );
+        const others = related(row, key);
         if (!relation.many) {
-          return [key, related[0] ? project(related[0], option.select) : null];
+          return [key, others[0] ? project(others[0], option.select) : null];
         }
         const list = ordered(
-          related.filter((other) => matches(other, option.where)),
+          others.filter((other) => matches(other, option.where)),
           option.orderBy,
         );
         return [
@@ -164,8 +219,18 @@ export function createSupportDb() {
         const row = find(args)[0];
         return row ? project(row, args.select) : null;
       },
-      findMany: async (args: Row = {}) =>
-        find(args).map((row) => project(row, args.select)),
+      findMany: async (args: Row = {}) => {
+        const from = args.skip ?? 0;
+        return find(args)
+          .slice(from, args.take === undefined ? undefined : from + args.take)
+          .map((row) => project(row, args.select));
+      },
+      count: async (args: Row = {}) => find(args).length,
+      deleteMany: async ({ where }: Row = {}) => {
+        const gone = new Set(find({ where }));
+        data[table] = data[table].filter((row) => !gone.has(row));
+        return { count: gone.size };
+      },
       create: async ({ data: values, select }: Row) => {
         const row: Row = {
           ...DEFAULTS[table],
@@ -189,6 +254,7 @@ export function createSupportDb() {
     supportConversation: model('conversations'),
     supportMessage: model('messages'),
     supportConversationEvent: model('events'),
+    supportGuestToken: model('guestTokens'),
     /** The profile row lock. Transactions already run one at a time here. */
     $queryRaw: async () => [],
   };
@@ -232,6 +298,11 @@ export function createSupportDb() {
     messagesOf(id: number | string): Row[] {
       return data.messages.filter((row) => row.conversationId === BigInt(id));
     },
+    tokensOf(id: number | string): Row[] {
+      return data.guestTokens.filter(
+        (row) => row.conversationId === BigInt(id),
+      );
+    },
     eventsOf(id: number | string): Row[] {
       return data.events.filter((row) => row.conversationId === BigInt(id));
     },
@@ -244,9 +315,21 @@ export function createSupportDb() {
 }
 
 function emptyData(): Record<Table, Row[]> {
-  return { profiles: [], conversations: [], messages: [], events: [] };
+  return {
+    profiles: [],
+    conversations: [],
+    messages: [],
+    events: [],
+    guestTokens: [],
+  };
 }
 
 function firstIds(): Record<Table, bigint> {
-  return { profiles: 1n, conversations: 1n, messages: 1n, events: 1n };
+  return {
+    profiles: 1n,
+    conversations: 1n,
+    messages: 1n,
+    events: 1n,
+    guestTokens: 1n,
+  };
 }

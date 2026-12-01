@@ -27,18 +27,35 @@ export function sameHash(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** The hash among `hashes` that opens a request storing `stored`, if there is one. */
+/** The hash among `hashes` that is one of the `stored` ones, if there is one. */
 export function matchingHash(
   hashes: readonly string[],
-  stored: string | null,
+  stored: readonly string[],
 ): string | undefined {
-  if (stored === null) return undefined;
   let match: string | undefined;
   // No early return: the time taken does not depend on which token matched.
   for (const hash of hashes) {
-    if (sameHash(hash, stored)) match = hash;
+    for (const candidate of stored) {
+      if (sameHash(hash, candidate)) match = hash;
+    }
   }
   return match;
+}
+
+/**
+ * Every hash that opens a request: the token its creator got, and one for each browser that
+ * opened the emailed link. A request that belongs to an account has none.
+ */
+export function storedHashes(record: {
+  customerId: string | null;
+  guestToken: string | null;
+  guestTokens: readonly { tokenHash: string }[];
+}): string[] {
+  if (record.customerId !== null) return [];
+  return [
+    ...(record.guestToken === null ? [] : [record.guestToken]),
+    ...record.guestTokens.map(({ tokenHash }) => tokenHash),
+  ];
 }
 
 /**

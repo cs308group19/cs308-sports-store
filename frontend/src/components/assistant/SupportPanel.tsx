@@ -1,18 +1,13 @@
 import { type Dispatch, type RefObject, useEffect, useRef, useState } from "react";
 import { type RallyTurn, startConversation, SupportError } from "../../services/supportApi";
-import {
-  cleanMessage,
-  offlineDraftNotice,
-  offlineNotice,
-  presenceLine,
-} from "../../utils/supportView";
+import { cleanMessage, offlineDraftNotice, presenceLine } from "../../utils/supportView";
+import { CloseButton, CloseQuestion, ConversationView } from "../support/ConversationView";
 import { MessageComposer } from "../support/MessageComposer";
 import { StatusChip } from "../support/StatusChip";
-import { SupportTimeline } from "../support/SupportTimeline";
+import { useConversation } from "../support/useConversation";
 import { GuestDetailsForm } from "./GuestDetailsForm";
 import { HeaderMark } from "./RallyMarks";
 import type { Handoff, HandoffEvent } from "./supportHandoff";
-import { useSupportThread } from "./useSupportThread";
 
 const OTHER_OPEN_NOTICE = "You already have an open request. Continue here.";
 
@@ -31,6 +26,8 @@ interface Shared {
   focusFields: boolean;
   /** Focused when a view has no field to focus, so the keyboard stays in the dialog. */
   panel: RefObject<HTMLDivElement | null>;
+  /** SCRUM-116. Opens the page that lists the visitor's requests. */
+  showRequests: () => void;
 }
 
 function Header({
@@ -61,11 +58,16 @@ function Header({
   );
 }
 
-function BackLink({ onBack }: { onBack: () => void }) {
+function Links({ onBack, showRequests }: { onBack: () => void; showRequests: () => void }) {
   return (
-    <button type="button" className="support-back" onClick={onBack}>
-      ← Back to Rally
-    </button>
+    <>
+      <button type="button" className="support-back" onClick={onBack}>
+        ← Back to Rally
+      </button>
+      <button type="button" className="support-all" onClick={showRequests}>
+        All requests
+      </button>
+    </>
   );
 }
 
@@ -82,6 +84,7 @@ function Compose({
   transcript,
   close,
   onUnsent,
+  showRequests,
 }: Shared & {
   isOpenNow: boolean | null;
   transcript: RallyTurn[];
@@ -122,7 +125,10 @@ function Compose({
     <>
       <Header line="A person from our team" close={close} />
       <div className="support-toolbar">
-        <BackLink onBack={() => dispatch({ type: "back", finished: false })} />
+        <Links
+          onBack={() => dispatch({ type: "back", finished: false })}
+          showRequests={showRequests}
+        />
       </div>
       <div className="support-body">
         <p className="support-intro">
@@ -166,154 +172,43 @@ function Conversation({
   panel,
   close,
   unsentReason,
+  showRequests,
 }: Shared & { close: () => void; unsentReason: string | null }) {
-  const id = handoff.requestId!;
-  const {
-    thread,
-    mode,
-    loadFailed,
-    send,
-    close: closeRequest,
-    reload,
-  } = useSupportThread(id, () => dispatch({ type: "gone" }));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(unsentReason);
-  const [confirming, setConfirming] = useState(false);
+  const conversation = useConversation(handoff.requestId!, {
+    draft,
+    setDraft,
+    onGone: () => dispatch({ type: "gone" }),
+    onSwitch: (id) => dispatch({ type: "switch", id, notice: OTHER_OPEN_NOTICE }),
+    initialError: unsentReason,
+    keepFocus: panel,
+  });
+  const { thread, closed } = conversation;
   const input = useRef<HTMLTextAreaElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const { status } = thread;
-  const closed = status === "closed";
-  const offline = offlineNotice(thread, hours);
 
   useEffect(() => {
     (focusFields ? input.current : panel.current)?.focus({ preventScroll: true });
   }, []);
 
-  // The composer and "Close request" go away once closed: keep the focus in the chat.
-  useEffect(() => {
-    if (closed && document.activeElement === document.body) {
-      panel.current?.focus({ preventScroll: true });
-    }
-  }, [closed]);
-
-  /** Runs one action and explains its failure. */
-  const attempt = async (action: () => Promise<void>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (failure) {
-      if (failure instanceof SupportError && failure.openConversationId !== undefined) {
-        dispatch({ type: "switch", id: failure.openConversationId, notice: OTHER_OPEN_NOTICE });
-        return;
-      }
-      if (failure instanceof SupportError && failure.kind === "not-found") {
-        dispatch({ type: "gone" });
-        return;
-      }
-      setError(wordsFor(failure));
-      // Refused because it changed: show how it stands now.
-      reload();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const reply = () =>
-    attempt(async () => {
-      const message = cleanMessage(draft);
-      await send(message);
-      setDraft("");
-    });
-
-  const cancelClose = () => {
-    setConfirming(false);
-    // After React has put the button back.
-    setTimeout(() => closeButton.current?.focus(), 0);
-  };
-
   return (
     <>
-      <Header line={presenceLine(thread)} here={status === "active"} close={close} />
+      <Header line={presenceLine(thread)} here={thread.status === "active"} close={close} />
       <div className="support-toolbar">
-        <BackLink onBack={() => dispatch({ type: "back", finished: closed })} />
-        {status && <StatusChip status={status} />}
-        {status && !closed && !confirming && (
-          <button
-            type="button"
-            className="support-close-request"
-            ref={closeButton}
-            onClick={() => setConfirming(true)}
-          >
-            Close request
-          </button>
-        )}
+        <Links
+          onBack={() => dispatch({ type: "back", finished: closed })}
+          showRequests={showRequests}
+        />
+        {thread.status && <StatusChip status={thread.status} />}
+        <CloseButton conversation={conversation} />
       </div>
-      {confirming && !closed && (
-        <div
-          className="support-confirm"
-          role="group"
-          aria-label="Close this request?"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            // Escape answers this question; it does not close the whole chat.
-            event.preventDefault();
-            cancelClose();
-          }}
-        >
-          <span>Close this request? You can't reopen it.</span>
-          <button
-            type="button"
-            className="support-primary"
-            disabled={busy}
-            onClick={() =>
-              void attempt(async () => {
-                await closeRequest();
-                setConfirming(false);
-              })
-            }
-          >
-            Close it
-          </button>
-          {/* The safe answer has the focus. */}
-          <button type="button" autoFocus onClick={cancelClose}>
-            Keep it open
-          </button>
-        </div>
-      )}
-      {thread.loaded ? (
-        <SupportTimeline messages={thread.messages} events={thread.events} audience="customer" />
-      ) : (
-        <p className="support-loading" role="status">
-          {loadFailed ? "Can't reach support. Trying again…" : "Loading your request…"}
-        </p>
-      )}
-      <div className="support-notes">
-        {handoff.notice && <p className="support-card">{handoff.notice}</p>}
-        {offline && (
-          <p className="support-card is-offline" role="status">
-            {offline}
-          </p>
-        )}
-        {status === "resolved" && (
-          <p className="support-card" role="status">
-            Marked as solved. Reply within 7 days to reopen it.
-          </p>
-        )}
-        {mode === "polling" && !closed && (
-          <p className="support-polling" role="status">
-            Live updates paused. Checking every few seconds.
-          </p>
-        )}
-      </div>
-      {closed ? (
-        <div className="support-closed">
-          <p role="status">This request is closed.</p>
-          {error && (
-            <p className="support-error" role="alert">
-              {error}
-            </p>
-          )}
+      <CloseQuestion conversation={conversation} />
+      <ConversationView
+        conversation={conversation}
+        hours={hours}
+        draft={draft}
+        setDraft={setDraft}
+        inputRef={input}
+        notice={handoff.notice}
+        afterClosed={
           <button
             type="button"
             className="support-primary"
@@ -321,19 +216,8 @@ function Conversation({
           >
             Start a new request
           </button>
-        </div>
-      ) : (
-        <MessageComposer
-          value={draft}
-          onChange={setDraft}
-          onSubmit={() => void reply()}
-          busy={busy}
-          label="Message to our team"
-          placeholder={status === "resolved" ? "Reply to reopen this request…" : "Write a reply…"}
-          error={error}
-          inputRef={input}
-        />
-      )}
+        }
+      />
     </>
   );
 }
@@ -350,7 +234,7 @@ export function SupportPanel({
   transcript: RallyTurn[];
   close: () => void;
 }) {
-  const { handoff, dispatch, hours, focusFields, panel } = shared;
+  const { handoff, dispatch, hours, focusFields, panel, showRequests } = shared;
   const [unsentReason, setUnsentReason] = useState<string | null>(null);
 
   useEffect(() => {
@@ -364,7 +248,10 @@ export function SupportPanel({
       <>
         <Header line="A person from our team" close={close} />
         <div className="support-toolbar">
-          <BackLink onBack={() => dispatch({ type: "back", finished: false })} />
+          <Links
+            onBack={() => dispatch({ type: "back", finished: false })}
+            showRequests={showRequests}
+          />
         </div>
         <div className="support-body">
           <p className="support-intro">Who should we reply to?</p>

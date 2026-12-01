@@ -12,7 +12,9 @@ export type SupportChange =
       requester: string;
       message: MessageRecord;
     }
-  | { kind: 'status'; conversationId: bigint; event: EventRecord };
+  | { kind: 'status'; conversationId: bigint; event: EventRecord }
+  /** SCRUM-116. The request moved to a customer's account; its guest tokens stopped working. */
+  | { kind: 'linked'; conversationId: bigint; event: EventRecord };
 
 /**
  * SCRUM-47. Carries changes to the open streams. It lives in this process, so the streams of one

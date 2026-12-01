@@ -15,6 +15,7 @@ export default defineConfig({
       SUPABASE_SECRET_KEY: 'sb_secret_test',
       DATABASE_URL: 'postgresql://user:pass@localhost:5432/postgres',
       FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      SUPPORT_LINK_SECRET: randomBytes(32).toString('base64'),
     },
   },
 });

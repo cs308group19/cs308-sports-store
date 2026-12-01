@@ -5,6 +5,8 @@ export const MESSAGE_LIMIT = 20;
 export const MESSAGE_WINDOW_MS = 60_000;
 export const GUEST_CREATE_LIMIT = 5;
 export const GUEST_CREATE_WINDOW_MS = 60 * 60_000;
+export const LINK_LIMIT = 20;
+export const LINK_WINDOW_MS = 60_000;
 
 /** At most `limit` accepted events per key in any window. Counts in memory only. */
 class SlidingWindow {
@@ -68,7 +70,16 @@ export class SupportRateLimits {
     GUEST_CREATE_WINDOW_MS,
   );
 
+  private readonly linkOpenings = new SlidingWindow(LINK_LIMIT, LINK_WINDOW_MS);
+
   constructor(@Inject(SupportClock) private readonly clock: SupportClock) {}
+
+  /** 20 emailed links a minute from one address, right or wrong. */
+  linkOpening(ip: string | undefined): void {
+    if (!this.linkOpenings.take(`ip:${ip}`, this.clock.now().getTime())) {
+      throw tooMany('Too many attempts. Please wait a minute and try again.');
+    }
+  }
 
   /** 20 messages a minute for each user, guest token or address. */
   message(key: string): void {

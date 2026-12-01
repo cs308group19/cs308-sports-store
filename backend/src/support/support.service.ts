@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  GoneException,
   HttpStatus,
   Inject,
   Injectable,
@@ -10,11 +11,14 @@ import {
 import type { AuthUser } from '../auth/auth.types.js';
 import { UserRole } from '../auth/roles.js';
 import { catalogueId } from '../common/id.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
 import type { CreateConversationDto } from './support.dto.js';
 import { OpeningHours } from './support.hours.js';
+import { GuestLinks, isLinkExpired } from './support.link.js';
+import { SupportMailer } from './support.mailer.js';
 import {
   agentDisplayName,
   type ConversationRecord,
@@ -31,6 +35,8 @@ import {
 } from './support.mapper.js';
 import { messageLimitKey, SupportRateLimits } from './support.rate-limit.js';
 import {
+  guestScope,
+  lockCustomer,
   requestNotFound,
   StaleConversation,
   SupportRepository,
@@ -47,6 +53,7 @@ import {
   generateGuestToken,
   hashGuestToken,
   matchingHash,
+  storedHashes,
 } from './support.token.js';
 import type {
   ConversationDetail,
@@ -67,9 +74,21 @@ export interface SupportCaller {
 /** How the caller proved a request is theirs. */
 type Access =
   | { actorType: 'customer'; actorId: string }
-  | { actorType: 'guest'; actorId: null; tokenHash: string };
+  | {
+      actorType: 'guest';
+      actorId: null;
+      /** The token that matched. */
+      tokenHash: string;
+      /** The same for every token of the request, so more tokens give no more messages. */
+      limitHash: string;
+    };
 
 const CLOSED_MESSAGE = 'This request is closed.';
+export const LINK_EXPIRED_MESSAGE = 'This link has expired.';
+export const LINK_MOVED_MESSAGE =
+  'This request now belongs to an account. Sign in to see it.';
+/** Tokens given by the emailed link that a request keeps. The oldest ones stop working first. */
+export const MAX_LINK_TOKENS = 20;
 
 /**
  * The signed-in customer, or null. Staff are not customers here: on these routes they have only
@@ -81,21 +100,25 @@ function customerOf(caller: SupportCaller): AuthUser | null {
 
 function accessTo(
   caller: SupportCaller,
-  record: { customerId: string | null; guestToken: string | null },
+  record: {
+    customerId: string | null;
+    guestToken: string | null;
+    guestTokens: { tokenHash: string }[];
+  },
 ): Access | null {
   const customer = customerOf(caller);
   if (customer && record.customerId === customer.id) {
     return { actorType: 'customer', actorId: customer.id };
   }
-  const tokenHash = matchingHash(caller.tokenHashes, record.guestToken);
-  return tokenHash ? { actorType: 'guest', actorId: null, tokenHash } : null;
-}
-
-/** Locks the customer's profile row, so their requests are created and reopened one at a time. */
-async function lockCustomer(tx: SupportTransaction, customerId: string) {
-  // NO KEY: rows that only refer to the profile, such as a new order, do not have to wait.
-  await tx.$queryRaw`
-    SELECT id FROM public.profiles WHERE id = ${customerId}::uuid FOR NO KEY UPDATE`;
+  const tokenHash = matchingHash(caller.tokenHashes, storedHashes(record));
+  return tokenHash
+    ? {
+        actorType: 'guest',
+        actorId: null,
+        tokenHash,
+        limitHash: record.guestToken ?? tokenHash,
+      }
+    : null;
 }
 
 /** SCRUM-47. What a customer or a guest can do with their own support requests. */
@@ -109,6 +132,8 @@ export class SupportService {
     @Inject(OpeningHours) private readonly hours: OpeningHours,
     @Inject(SupportRateLimits) private readonly limits: SupportRateLimits,
     @Inject(StreamTickets) private readonly tickets: StreamTickets,
+    @Inject(GuestLinks) private readonly links: GuestLinks,
+    @Inject(SupportMailer) private readonly mailer: SupportMailer,
   ) {}
 
   /**
@@ -133,7 +158,7 @@ export class SupportService {
     const token = customer ? null : generateGuestToken();
     const own = customer
       ? { customerId: customer.id }
-      : { guestToken: { in: caller.tokenHashes } };
+      : guestScope(caller.tokenHashes);
 
     const result = await this.requests.transaction(async (tx) => {
       if (customer) await lockCustomer(tx, customer.id);
@@ -200,7 +225,13 @@ export class SupportService {
       return { id, event };
     });
 
-    if (result.event) this.publishStatus(result.id, result.event);
+    if (result.event) {
+      this.publishStatus(result.id, result.event);
+      // Not awaited: a slow mail server must not hold up the chat. It never throws.
+      if (!customer) {
+        void this.mailer.requestReceived(result.id, body.email as string);
+      }
+    }
     const record = await this.requests.withPreview(result.id);
     return {
       created: result.event !== null,
@@ -218,7 +249,7 @@ export class SupportService {
     const customer = customerOf(caller);
     const own = customer
       ? { customerId: customer.id }
-      : { guestToken: { in: caller.tokenHashes } };
+      : guestScope(caller.tokenHashes);
     let rows: Awaited<ReturnType<typeof this.listRows>> = [];
     if (customer || caller.tokenHashes.length > 0) {
       await this.requests.closeExpired(own);
@@ -251,7 +282,7 @@ export class SupportService {
       messageLimitKey(
         access.actorType === 'customer'
           ? { userId: access.actorId }
-          : { tokenHash: access.tokenHash },
+          : { tokenHash: access.limitHash },
       ),
     );
 
@@ -375,6 +406,65 @@ export class SupportService {
     return this.detail(id);
   }
 
+  /**
+   * The emailed link of a guest request. A right signature gives this browser a token of its own,
+   * stored as a hash beside the others, and from then on it is an ordinary guest.
+   */
+  async openLink(
+    caller: SupportCaller,
+    id: bigint,
+    signature: string,
+  ): Promise<{ guestToken: string | null }> {
+    this.limits.linkOpening(caller.ip);
+    // The same answer as for a request that does not exist, so ids cannot be probed.
+    if (!this.links.verify(id, signature)) throw requestNotFound();
+    const record = await this.requests.find(id);
+    // Only guest requests have an address, and only they have links.
+    if (!record?.guestEmail) throw requestNotFound();
+    if (record.customerId !== null) {
+      if (customerOf(caller)?.id === record.customerId) {
+        return { guestToken: null };
+      }
+      throw new GoneException(LINK_MOVED_MESSAGE);
+    }
+    if (isLinkExpired(record.closedAt, this.clock.now())) {
+      throw new GoneException(LINK_EXPIRED_MESSAGE);
+    }
+    if (matchingHash(caller.tokenHashes, storedHashes(record))) {
+      return { guestToken: null };
+    }
+
+    const token = generateGuestToken();
+    await this.requests.transaction(async (tx) => {
+      const at = this.clock.now();
+      // Also locks the row: it cannot move to an account while the token is added.
+      const { count } = await tx.supportConversation.updateMany({
+        where: { id, customerId: null },
+        data: { updatedAt: at },
+      });
+      if (count === 0) throw new GoneException(LINK_MOVED_MESSAGE);
+      await tx.supportGuestToken.create({
+        data: {
+          conversationId: id,
+          tokenHash: hashGuestToken(token),
+          createdAt: at,
+        },
+      });
+      const old = await tx.supportGuestToken.findMany({
+        where: { conversationId: id },
+        orderBy: { id: 'desc' },
+        skip: MAX_LINK_TOKENS,
+        select: { id: true },
+      });
+      if (old.length > 0) {
+        await tx.supportGuestToken.deleteMany({
+          where: { id: { in: old.map((row) => row.id) } },
+        });
+      }
+    });
+    return { guestToken: token };
+  }
+
   /** A ticket for one of the caller's streams: a conversation, or the agent's own. */
   async streamTicket(
     caller: SupportCaller,
@@ -445,7 +535,11 @@ export class SupportService {
   private async requireAccess(caller: SupportCaller, id: bigint) {
     const owner = await this.prisma.supportConversation.findUnique({
       where: { id },
-      select: { customerId: true, guestToken: true },
+      select: {
+        customerId: true,
+        guestToken: true,
+        guestTokens: { select: { tokenHash: true } },
+      },
     });
     const access = owner && accessTo(caller, owner);
     if (!access) throw requestNotFound();
@@ -480,7 +574,7 @@ export class SupportService {
     }
   }
 
-  private listRows(where: { customerId?: string; guestToken?: object }) {
+  private listRows(where: Prisma.SupportConversationWhereInput) {
     return this.prisma.supportConversation.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

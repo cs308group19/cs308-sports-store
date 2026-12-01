@@ -4,6 +4,7 @@ import { type View, roleDefaults } from "../../app/navigation";
 import type { SessionUser } from "../../auth/types";
 import { useRafScroll } from "../../hooks/useRafScroll";
 import type { NavHomeSection } from "../../utils/activeHomeSection";
+import { badgeText } from "../../utils/supportList";
 import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Logo";
 
@@ -31,6 +32,8 @@ export function Header({
   navigate,
   goToSection,
   cartCount,
+  supportCount = 0,
+  onAccountMenu,
   mobileOpen,
   setMobileOpen,
 }: {
@@ -43,6 +46,10 @@ export function Header({
   navigate: (v: View) => void;
   goToSection: (section: HomeSection) => void;
   cartCount: number;
+  /** SCRUM-116. Support requests that are waiting or in progress, for the badge. */
+  supportCount?: number;
+  /** Called when a menu with the badge opens, so it can be brought up to date. */
+  onAccountMenu?: () => void;
   mobileOpen: boolean;
   setMobileOpen: (v: boolean) => void;
 }) {
@@ -53,7 +60,11 @@ export function Header({
   const variant = !customer ? "staff" : view === "home" ? "home" : "page";
   // Pages with a narrower content column pull the header in to the same margins.
   const column =
-    view === "cart" || view === "profile" ? " header--narrow" : view === "invoice" ? " header--invoice" : "";
+    view === "cart" || view === "profile" || view === "support-requests" || view === "support-request"
+      ? " header--narrow"
+      : view === "invoice"
+        ? " header--invoice"
+        : "";
   const checkoutStep = view === "checkout" ? 2 : view === "invoice" ? 3 : 0;
 
   useRafScroll(() => {
@@ -65,6 +76,10 @@ export function Header({
   });
 
   useEffect(() => setAccountOpen(false), [view, user?.id]);
+
+  useEffect(() => {
+    if (accountOpen || mobileOpen) onAccountMenu?.();
+  }, [accountOpen, mobileOpen]);
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -94,8 +109,23 @@ export function Header({
     ...(user ? [] : ([["Sign in", "login"]] as Array<[string, View]>)),
     ["My profile", "profile"],
     ["My orders", "orders"],
+    ["Support requests", "support-requests"],
     ["Wishlist", "wishlist"],
   ];
+
+  const badge = badgeText(supportCount);
+  /** A menu entry's text, with the support badge on its own entry. */
+  const linkText = (label: string, target: View) => (
+    <>
+      {label}
+      {target === "support-requests" && badge && (
+        <span className="menu-badge">
+          {badge}
+          <span className="sr-only"> open</span>
+        </span>
+      )}
+    </>
+  );
 
   return (
     <header ref={header} className={`header header--${variant}${customer ? column : ""}`}>
@@ -183,7 +213,7 @@ export function Header({
                   )}
                   {accountLinks.map(([label, target]) => (
                     <button key={target} onClick={() => go(target)}>
-                      {label}
+                      {linkText(label, target)}
                     </button>
                   ))}
                   {user && (
@@ -282,7 +312,7 @@ export function Header({
                 aria-current={view === target ? "page" : undefined}
                 onClick={() => go(target)}
               >
-                {label}
+                {linkText(label, target)}
               </button>
             ))}
           {user && (

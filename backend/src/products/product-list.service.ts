@@ -10,6 +10,7 @@ import { toProductSummary } from './product-detail.mapper.js';
 import type { ProductSummaryResponse } from './product-detail.types.js';
 import type { CategoryResponse } from './product-list.types.js';
 import { PRODUCT_SUMMARY_SELECT } from './product.select.js';
+import { escapeLike } from '../common/like.js';
 
 /** Category slugs are lowercase words joined by single hyphens, e.g. "running" or "gym-gear". */
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -75,11 +76,6 @@ export interface ProductListQuery {
   /** Lowercase words from parseSearchQuery. */
   search?: string[];
   sort?: ProductSort;
-}
-
-/** Postgres LIKE treats % and _ as wildcards and a backslash as the escape character. */
-function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
 @Injectable()

@@ -35,6 +35,10 @@ export interface Env {
   SUPPORT_SCHEDULE: string;
   /** The IANA time zone SUPPORT_SCHEDULE is written in. */
   SUPPORT_TIMEZONE: string;
+  /** Signs the private links in support emails. Long lived: changing it breaks sent links. */
+  SUPPORT_LINK_SECRET: string;
+  /** Where customers open the store, for links in emails. No trailing slash. */
+  APP_URL: string;
 }
 
 function optional(raw: Record<string, unknown>, name: keyof Env) {
@@ -58,6 +62,33 @@ function parseTrustProxy(value: string | undefined): boolean | number | string {
   }
   if (/^\d+$/.test(value)) return Number(value);
   return value;
+}
+
+/** The address of the store's pages. Links in emails are this plus a path. */
+function parseAppUrl(value: string | undefined): string {
+  const text = value ?? 'http://localhost:5173';
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    throw invalidAppUrl();
+  }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw invalidAppUrl();
+  }
+  return text.replace(/\/+$/, '');
+}
+
+function invalidAppUrl() {
+  return new Error(
+    'APP_URL must be the http(s) address of the store, for example https://shop.example.com',
+  );
 }
 
 function required(raw: Record<string, unknown>, name: keyof Env): string {
@@ -105,6 +136,14 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     throw new Error('Set both SMTP_USER and SMTP_PASS, or neither of them.');
   }
 
+  const supportLinkSecret = required(raw, 'SUPPORT_LINK_SECRET');
+  if (supportLinkSecret.length < 32) {
+    throw new Error(
+      'SUPPORT_LINK_SECRET must be at least 32 characters (generate one with: openssl rand -base64 32)',
+    );
+  }
+  const appUrl = parseAppUrl(optional(raw, 'APP_URL'));
+
   const supportSchedule = optional(raw, 'SUPPORT_SCHEDULE') ?? DEFAULT_SCHEDULE;
   parseSchedule(supportSchedule);
   const supportTimeZone = optional(raw, 'SUPPORT_TIMEZONE') ?? DEFAULT_TIMEZONE;
@@ -139,5 +178,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     SUPPORT_HOURS: optional(raw, 'SUPPORT_HOURS') ?? 'weekdays 09:00–18:00',
     SUPPORT_SCHEDULE: supportSchedule,
     SUPPORT_TIMEZONE: supportTimeZone,
+    SUPPORT_LINK_SECRET: supportLinkSecret,
+    APP_URL: appUrl,
   };
 }

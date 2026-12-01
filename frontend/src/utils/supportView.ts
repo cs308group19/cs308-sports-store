@@ -59,10 +59,17 @@ export function offlineNotice(
 
 export type Audience = "customer" | "agent";
 
+/** The backend's note for a guest request that moved to an account (SCRUM-116). */
+export const LINKED_NOTE = "Linked to your account";
+
 /** One line of the history, without its time. */
 export function eventLine(event: SupportEvent, audience: Audience): string {
-  // Part 3 writes its own lines, such as "Linked to your account", as notes.
-  if (event.note) return event.note;
+  // Changes that are not a new status are written as notes, worded for the customer.
+  if (event.note) {
+    return audience === "agent" && event.note === LINKED_NOTE
+      ? "Linked to the customer's account"
+      : event.note;
+  }
   const mine = audience === "customer";
   const agent = event.actorName ?? "An agent";
   const requester = mine ? "you" : (event.actorName ?? "the customer");

@@ -26,6 +26,7 @@ const GUEST = randomUUID();
 let app, prisma, privateKey, customer, category;
 const invoiceEmailFailures = new Set();
 const invoiceEmails = [];
+const supportEmails = [];
 /** Product ids by name, filled by the catalogue test. */
 const ids = {};
 
@@ -114,6 +115,7 @@ before(async () => {
     SUPABASE_URL: 'https://test-project.supabase.co',
     SUPABASE_SECRET_KEY: 'sb_secret_test',
     FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    SUPPORT_LINK_SECRET: randomBytes(32).toString('base64'),
     CORS_ORIGIN: 'http://localhost:5173',
   });
   const [
@@ -131,7 +133,7 @@ before(async () => {
     import('../dist/auth/jwks.js'),
     import('../dist/prisma/prisma.service.js'),
     import('../dist/supabase/supabase-admin.service.js'),
-    import('../dist/invoices/mail.transport.js'),
+    import('../dist/mail/mail.transport.js'),
   ]);
   const keys = await generateKeyPair('ES256');
   privateKey = keys.privateKey;
@@ -155,11 +157,28 @@ before(async () => {
           await sql('DELETE FROM auth.users WHERE id = $1', [id]);
           return { error: null };
         },
+        async getUserById(id) {
+          const row = await one(
+            'SELECT email FROM public.profiles WHERE id = $1',
+            [id],
+          );
+          return {
+            data: {
+              user: { id, email: row?.email, email_confirmed_at: '2026-11-01' },
+            },
+            error: null,
+          };
+        },
       },
     })
     .overrideProvider(MAIL_TRANSPORT)
     .useValue({
       async sendMail(message) {
+        // Support emails have no attachment.
+        if (!message.attachments) {
+          supportEmails.push(message);
+          return;
+        }
         const invoice = await one(
           'SELECT email_status FROM public.invoices WHERE invoice_number = $1',
           [message.attachments[0].filename.replace(/\.pdf$/, '')],
@@ -2161,4 +2180,295 @@ void test('the queue and the live streams work on real rows', async () => {
   } finally {
     abort.abort();
   }
+});
+
+// SCRUM-116. Guest emails, the private link, linking on sign-in and the history.
+// Guest requests are inserted directly where possible: the API allows five new
+// ones an hour from one address.
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+
+async function insertGuestRequest(email, name = 'Database Guest') {
+  const token = randomBytes(32).toString('base64url');
+  const { id } = await one(
+    `INSERT INTO public.support_conversations
+       (guest_token, guest_name, guest_email)
+     VALUES ($1, $2, $3) RETURNING id`,
+    [sha256(token), name, email],
+  );
+  await sql(
+    `INSERT INTO public.support_conversation_events
+       (conversation_id, to_status, actor_type) VALUES ($1, 'waiting', 'guest')`,
+    [id],
+  );
+  return { id: Number(id), token };
+}
+
+const emailOf = async (user) =>
+  (await one('SELECT email FROM public.profiles WHERE id = $1', [user.id]))
+    .email;
+
+const linkSignature = async (id) => {
+  const { GuestLinks } = await import('../dist/support/support.link.js');
+  return app.get(GuestLinks).sign(BigInt(id));
+};
+const openLink = async (id, who = {}) =>
+  support('post', `support/conversations/${id}/link`, who, {
+    token: await linkSignature(id),
+  });
+const linkAccount = (who, ...tokens) =>
+  support('post', 'me/support/link', {
+    authorization: who.authorization,
+    token: tokens.join(','),
+  });
+const tokenRows = async (id) =>
+  Number(
+    (
+      await one(
+        'SELECT count(*) FROM public.support_guest_tokens WHERE conversation_id = $1',
+        [id],
+      )
+    ).count,
+  );
+const linkedEvents = async (id) =>
+  Number(
+    (
+      await one(
+        `SELECT count(*) FROM public.support_conversation_events
+         WHERE conversation_id = $1 AND note = 'Linked to your account'`,
+        [id],
+      )
+    ).count,
+  );
+const emailsAbout = (id) =>
+  supportEmails.filter((message) => message.subject.endsWith(`#${id}`));
+
+void test('the emailed link gives a second token that real queries honour', async () => {
+  const created = await support(
+    'post',
+    'support/conversations',
+    {},
+    { message: 'help', name: 'Guest', email: 'link@example.invalid' },
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { id } = created.body.conversation;
+  const first = { token: created.body.guestToken };
+  assert.equal(emailsAbout(id).length, 1);
+  assert.equal(emailsAbout(id)[0].subject, `We got your request #${id}`);
+  assert.ok(emailsAbout(id)[0].text.includes(await linkSignature(id)));
+
+  const opened = await openLink(id);
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  const second = { token: opened.body.guestToken };
+  assert.equal(
+    (
+      await one(
+        'SELECT token_hash FROM public.support_guest_tokens WHERE conversation_id = $1',
+        [id],
+      )
+    ).token_hash,
+    sha256(second.token),
+  );
+  for (const who of [first, second]) {
+    assert.equal((await supportRead(who, id)).status, 200);
+    const list = await support('get', 'support/conversations', who);
+    assert.deepEqual(
+      list.body.conversations.map((row) => row.id),
+      [id],
+    );
+  }
+  assert.equal((await supportReply(second, id)).status, 201);
+
+  await assert.rejects(
+    sql(
+      `INSERT INTO public.support_guest_tokens (conversation_id, token_hash)
+       VALUES ($1, $2)`,
+      [id, sha256(second.token)],
+    ),
+    { code: '23505' },
+  );
+
+  // Closed 30 days ago or more recently: it opens; any longer ago: it does not.
+  await supportClose(first, id);
+  const closedAgo = (ms) =>
+    sql(
+      'UPDATE public.support_conversations SET closed_at = $2 WHERE id = $1',
+      [id, new Date(Date.now() - ms)],
+    );
+  await closedAgo(30 * 24 * 60 * 60 * 1000 - 60_000);
+  assert.equal((await openLink(id)).status, 200);
+  await closedAgo(30 * 24 * 60 * 60 * 1000 + 1000);
+  assert.equal((await openLink(id)).status, 410);
+
+  await sql('DELETE FROM public.support_conversations WHERE id = $1', [id]);
+  assert.equal(await tokenRows(id), 0);
+});
+
+void test('two agent replies at once send the guest one email', async () => {
+  const agent = await supportUser('support_agent');
+  const guest = await insertGuestRequest('replies@example.invalid');
+  assert.equal((await agentDoes(agent, 'claim', guest.id)).status, 200);
+
+  const answers = await whileRowIsLocked(
+    'support_conversations',
+    guest.id,
+    () => [
+      agentDoes(agent, 'messages', guest.id, { message: 'one' }),
+      agentDoes(agent, 'messages', guest.id, { message: 'two' }),
+    ],
+  );
+
+  assert.deepEqual(statuses(answers), [201, 201]);
+  await delay(100);
+  assert.equal(emailsAbout(guest.id).length, 1);
+  assert.ok(
+    (await supportRow(guest.id)).agent_reply_emailed_at instanceof Date,
+  );
+
+  const sentAgo = (ms) =>
+    sql(
+      `UPDATE public.support_conversations SET agent_reply_emailed_at = $2
+       WHERE id = $1`,
+      [guest.id, new Date(Date.now() - ms)],
+    );
+  await sentAgo(14 * 60_000);
+  await agentDoes(agent, 'messages', guest.id, { message: 'three' });
+  assert.equal(emailsAbout(guest.id).length, 1);
+  await sentAgo(15 * 60_000 + 1000);
+  await agentDoes(agent, 'messages', guest.id, { message: 'four' });
+  assert.equal(emailsAbout(guest.id).length, 2);
+});
+
+void test('two sign-ins at once move each matching guest request once', async () => {
+  const customer = await supportUser();
+  const email = await emailOf(customer);
+  const one_ = await insertGuestRequest(email);
+  const two = await insertGuestRequest(email);
+  const foreign = await insertGuestRequest('not-mine@example.invalid');
+  assert.equal((await openLink(one_.id)).status, 200);
+  const tokens = [one_.token, two.token, foreign.token];
+
+  const answers = await whileRowIsLocked('profiles', customer.id, () => [
+    linkAccount(customer, ...tokens),
+    linkAccount(customer, ...tokens),
+  ]);
+
+  assert.deepEqual(statuses(answers), [200, 200]);
+  assert.equal(answers[0].body.linked + answers[1].body.linked, 2);
+  for (const { id } of [one_, two]) {
+    const row = await supportRow(id);
+    assert.equal(row.customer_id, customer.id);
+    assert.equal(row.guest_token, null);
+    assert.equal(await tokenRows(id), 0);
+    assert.equal(await linkedEvents(id), 1);
+    await assertHistoryIsAChain(id);
+  }
+  assert.equal((await supportRow(foreign.id)).customer_id, null);
+  assert.equal((await supportRead({ token: one_.token }, one_.id)).status, 404);
+  assert.equal((await openLink(one_.id)).status, 410);
+});
+
+void test('linking and creating at once lose nothing', async () => {
+  const customer = await supportUser();
+  const guest = await insertGuestRequest(await emailOf(customer));
+
+  const [linked, created] = await whileRowIsLocked(
+    'profiles',
+    customer.id,
+    () => [linkAccount(customer, guest.token), supportCreate(customer, 'new')],
+  );
+
+  assert.equal(linked.status, 200);
+  assert.equal(linked.body.linked, 1);
+  const { count } = await one(
+    'SELECT count(*) FROM public.support_conversations WHERE customer_id = $1',
+    [customer.id],
+  );
+  // Linked first: creating finds it and returns it. Created first: both remain.
+  if (created.status === 200) {
+    assert.equal(created.body.conversation.id, guest.id);
+    assert.equal(count, '1');
+  } else {
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(count, '2');
+  }
+});
+
+void test('opening the link while the account takes the request leaves no guest token', async () => {
+  const customer = await supportUser();
+  const guest = await insertGuestRequest(await emailOf(customer));
+
+  const [linked, opened] = await whileRowIsLocked(
+    'support_conversations',
+    guest.id,
+    () => [linkAccount(customer, guest.token), openLink(guest.id)],
+  );
+
+  assert.equal(linked.body.linked, 1);
+  assert.ok([200, 410].includes(opened.status), String(opened.status));
+  assert.equal(await tokenRows(guest.id), 0);
+  if (opened.body.guestToken) {
+    const stale = { token: opened.body.guestToken };
+    assert.equal((await supportRead(stale, guest.id)).status, 404);
+  }
+});
+
+void test('the history filters and searches real rows', async () => {
+  const agent = await supportUser('support_agent');
+  const other = await supportUser('support_agent');
+  const percent = await insertGuestRequest(
+    'history-a@example.invalid',
+    'Zed 100% Sure',
+  );
+  const under = await insertGuestRequest(
+    'history_b@example.invalid',
+    'Zed 100x Sure',
+  );
+  const customer = await supportUser();
+  await sql('UPDATE public.profiles SET full_name = $2 WHERE id = $1', [
+    customer.id,
+    'Zed Customer',
+  ]);
+  const mine = await openRequest(customer);
+  await agentDoes(agent, 'claim', mine);
+  await agentDoes(agent, 'release', mine);
+  await agentDoes(other, 'claim', mine);
+  await sql(
+    `UPDATE public.support_conversations SET created_at = '2026-01-15T21:30:00Z'
+     WHERE id = $1`,
+    [percent.id],
+  );
+
+  const history = async (query) => {
+    const res = await support(
+      'get',
+      `staff/support/conversations?${query}`,
+      agent,
+    );
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    return res.body;
+  };
+  const found = async (query) =>
+    (await history(query)).conversations.map((row) => row.id);
+
+  assert.deepEqual(await found('q=zed'), [mine, under.id, percent.id]);
+  // % and _ are ordinary characters.
+  assert.deepEqual(await found(`q=${encodeURIComponent('100%')}`), [
+    percent.id,
+  ]);
+  assert.deepEqual(await found('q=history_b'), [under.id]);
+  assert.deepEqual(await found('q=HISTORY-A@EXAMPLE'), [percent.id]);
+  assert.deepEqual(await found(`q=${await emailOf(customer)}`), [mine]);
+  // 21:30 UTC on 15 January is 16 January in Istanbul.
+  assert.deepEqual(await found('q=zed&from=2026-01-16&to=2026-01-16'), [
+    percent.id,
+  ]);
+  assert.deepEqual(await found('q=zed&to=2026-01-15'), []);
+  for (const who of [agent, other]) {
+    assert.deepEqual(await found(`q=zed&agentId=${who.id}`), [mine]);
+  }
+  assert.deepEqual(await found('q=zed&status=active'), [mine]);
+  const page = await history('q=zed&page=2');
+  assert.deepEqual([page.total, page.conversations.length], [3, 0]);
+  const agents = await support('get', 'staff/support/agents', agent);
+  assert.ok(agents.body.some((row) => row.id === other.id));
 });

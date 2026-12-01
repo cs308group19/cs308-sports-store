@@ -124,3 +124,31 @@ export interface StreamTicket {
   ticket: string;
   expiresInSeconds: number;
 }
+
+/** One row of the agents' history (SCRUM-116). */
+export interface HistoryEntry {
+  id: SupportId;
+  status: ConversationStatus;
+  customerType: 'customer' | 'guest';
+  customerName: string;
+  customerEmail: string | null;
+  preview: string;
+  /** Full name of whoever has it, or last had it. */
+  agentName: string | null;
+  createdAt: string;
+  lastMessageAt: string;
+}
+
+export interface HistoryPage {
+  /** Newest first. */
+  conversations: HistoryEntry[];
+  /** How many match the filters, over all pages. */
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface SupportAgent {
+  id: string;
+  name: string;
+}
