@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { missingEnv } from "./config/env";
 import { SetupMessage } from "./config/SetupMessage";
 import { syncTabVisibility } from "./utils/tabVisibility";
+import "./styles/fonts.css";
 import "./styles/global.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
