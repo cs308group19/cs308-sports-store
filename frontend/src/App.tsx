@@ -124,7 +124,9 @@ export default function App() {
     setReviewTarget((target) => target?.customerId === user?.id ? target : null);
   }, [user?.id]);
 
-  const navigate = (next: View, invoice: CheckoutInvoice | null = null, smooth = true) => {
+  // SCRUM-118. A new page starts at the top at once. Scrolling up slowly while the new page draws
+  // showed the bottom of a short page for a moment, and the footer jumped about.
+  const navigate = (next: View, invoice: CheckoutInvoice | null = null, _smooth = true) => {
     // SCRUM-118. "Added to your cart" belongs to the page it was said on: on a phone it would sit
     // over the Log in button of the next page. "View cart" itself comes through here too.
     setToast((current) => (current && "added" in current ? null : current));
@@ -139,7 +141,7 @@ export default function App() {
       setView("login");
       if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
       setMobileOpen(false);
-      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
       return;
     }
     if (staffViews.has(next) && (!user || user.role === "Customer")) {
@@ -148,7 +150,7 @@ export default function App() {
       setView("login");
       if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
       setMobileOpen(false);
-      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
       return;
     }
     if (next === "login") {
@@ -175,7 +177,7 @@ export default function App() {
             : "/",
     );
     setMobileOpen(false);
-    window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   /** Scrolls to a section of the home page, opening the home page first when needed. */
@@ -199,7 +201,7 @@ export default function App() {
     setView("support-request");
     window.history.pushState({}, "", supportPath(id));
     setMobileOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   /** The emailed link was used (or cannot work): its token leaves the address bar. */
