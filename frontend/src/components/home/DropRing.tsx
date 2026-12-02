@@ -75,7 +75,14 @@ export function DropRing({
                         aria-label={`${product.name}, ${shortMoney(product.price)}`}
                         onClick={() => openProduct(product)}
                       >
-                        <img src={product.image} alt="" width="170" height="170" draggable={false} />
+                        <img
+                          src={product.image}
+                          alt=""
+                          width="170"
+                          height="170"
+                          loading="lazy"
+                          draggable={false}
+                        />
                         <span className="ring-brand">{brandOf(product.name) ?? product.category}</span>
                         <span className="ring-line">
                           <b>{product.name}</b>

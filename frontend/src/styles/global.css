@@ -2116,8 +2116,7 @@ td {
   padding: 10px 20px 10px 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--r-md);
-  background: rgba(12, 20, 27, 0.7);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 20, 27, 0.8);
   color: #fff;
   text-align: left;
   opacity: calc(1 - var(--sink, 0) * 0.85);
@@ -2156,8 +2155,7 @@ td {
   left: 0;
   overflow: hidden;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(2, 7, 10, 0.55);
-  backdrop-filter: blur(8px);
+  background: rgba(2, 7, 10, 0.7);
 }
 .ticker-run {
   display: flex;
@@ -2637,8 +2635,7 @@ td {
   left: 14px;
   padding: 6px 12px;
   border-radius: var(--r-pill);
-  background: rgba(2, 7, 10, 0.6);
-  backdrop-filter: blur(8px);
+  background: rgba(2, 7, 10, 0.75);
   font-size: 12px;
   font-weight: 600;
 }
@@ -2755,8 +2752,7 @@ footer {
   padding: 10px 18px 10px 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--r-pill);
-  background: rgba(12, 20, 27, 0.94);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 20, 27, 0.96);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   color: #fff;
   font-size: 14px;
@@ -3506,8 +3502,9 @@ html[data-tab-hidden="true"] *::after {
 .app--shop .form-card {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 26px;
-  background: rgba(12, 20, 27, 0.85);
-  backdrop-filter: blur(12px);
+  /* SCRUM-118. No backdrop blur on cards and lists: it is redrawn for every card on every scroll
+     frame. The background is a little more solid instead. */
+  background: rgba(12, 20, 27, 0.9);
 }
 
 /* Cart */
