@@ -283,10 +283,11 @@ The address alone is not enough, because registration marks every address as con
 ```bash
 npm run seed:demo                                   # one demo account per role (safe to re-run)
 npm run seed:catalogue                              # demo categories and products (adds missing rows only)
+npm run seed:demo-data                              # Casey's orders in every delivery status, a sold-out product, a comment waiting for approval (local database only)
 npm run user:set-role -- someone@example.com sales_manager
 ```
 
-Roles: `customer`, `product_manager`, `sales_manager`, `support_agent`. `set-role` is the only way to create staff; there is no HTTP endpoint for it. `seed:demo` and `seed:catalogue` refuse to run when `NODE_ENV=production`. `seed:catalogue` never changes a product that already exists, so re-running it keeps stock and manager edits.
+Roles: `customer`, `product_manager`, `sales_manager`, `support_agent`. `set-role` is the only way to create staff; there is no HTTP endpoint for it. `seed:demo` and `seed:catalogue` refuse to run when `NODE_ENV=production`. `seed:catalogue` never changes a product that already exists, so re-running it keeps stock and manager edits. `seed:demo-data` (SCRUM-118) must run after those two, refuses any database that is not on this machine, and adds nothing the second time. It makes the customer `casey@rally.store` / `Rally1234` with three orders (processing, in transit, delivered), an approved and a pending comment on the delivered order, and keeps `AD-FLTR-GRY` at stock 0. To start the demo over, drop the local database and run the three seeds again.
 
 | Role | Email | Password |
 |---|---|---|
@@ -324,6 +325,6 @@ backend/
 │   ├── deliveries/             product manager delivery list and status updates (SCRUM-34)
 │   ├── common/crypto/          AES-256-GCM field encryption
 │   ├── prisma/, supabase/      shared services
-│   └── scripts/                seed:demo, seed:catalogue and user:set-role
+│   └── scripts/                seed:demo, seed:catalogue, seed:demo-data and user:set-role
 └── test/                       e2e tests and test helpers
 ```
