@@ -30,9 +30,12 @@ export function Orders({
 }) {
   const [orders, setOrders] = useState<OrderHistoryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setError(null);
+    setOrders(null);
     fetchOrderHistory()
       .then((list) => {
         if (active) setOrders(list);
@@ -43,7 +46,7 @@ export function Orders({
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <div className="page orders-page">
@@ -54,7 +57,12 @@ export function Orders({
         </button>
       </div>
 
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div className="empty" role="alert">
+          <p>{error}</p>
+          <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+        </div>
+      )}
       {!error && orders === null && (
         <div className="order-list">
           <span className="sr-only" role="status">

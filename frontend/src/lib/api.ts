@@ -2,6 +2,33 @@ import { supabase } from "./supabase";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "/api";
 
+/** SCRUM-118. A request that gets no answer ends after this long, so no page waits for ever. */
+export const REQUEST_TIMEOUT_MS = 15_000;
+/** A file (an invoice PDF) may take longer to build and send. */
+export const FILE_TIMEOUT_MS = 45_000;
+export const TIMEOUT_MESSAGE = "The server is taking too long to answer. Please try again.";
+export const OFFLINE_MESSAGE = "Cannot reach the server. Please try again in a moment.";
+
+/**
+ * Runs `run` with a signal that aborts after `timeoutMs`. The clock covers the whole answer,
+ * including reading its body. A timeout becomes an ApiError with status 0.
+ */
+async function withTimeout<T>(
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await run(controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted) throw new ApiError(0, TIMEOUT_MESSAGE);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -41,24 +68,32 @@ export async function apiFetchFile(path: string): Promise<{ blob: Blob; filename
   const { data } = await supabase.auth.getSession();
   if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
 
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}${path}`, { headers });
-  } catch {
-    throw new ApiError(0, "Cannot reach the server. Please try again in a moment.");
-  }
+  return withTimeout(FILE_TIMEOUT_MS, async (signal) => {
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}${path}`, { headers, signal });
+    } catch {
+      throw new ApiError(0, OFFLINE_MESSAGE);
+    }
 
-  if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
-  return {
-    blob: await response.blob(),
-    filename: filenameFromDisposition(response.headers.get("Content-Disposition")),
-  };
+    if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
+    return {
+      blob: await response.blob(),
+      filename: filenameFromDisposition(response.headers.get("Content-Disposition")),
+    };
+  });
 }
 
 /** Calls the backend. Sends the signed-in user's access token unless `auth` is false. */
 export async function apiFetch<T>(
   path: string,
-  options: { method?: string; body?: unknown; auth?: boolean; headers?: Record<string, string> } = {},
+  options: {
+    method?: string;
+    body?: unknown;
+    auth?: boolean;
+    headers?: Record<string, string>;
+    timeoutMs?: number;
+  } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { ...options.headers };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -67,17 +102,20 @@ export async function apiFetch<T>(
     if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
   }
 
-  let response: Response;
-  try {
-    response = await fetch(`${API_URL}${path}`, {
-      method: options.method ?? "GET",
-      headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    });
-  } catch {
-    throw new ApiError(0, "Cannot reach the server. Please try again in a moment.");
-  }
+  return withTimeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS, async (signal) => {
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}${path}`, {
+        method: options.method ?? "GET",
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal,
+      });
+    } catch {
+      throw new ApiError(0, OFFLINE_MESSAGE);
+    }
 
-  if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
-  return (await response.json()) as T;
+    if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
+    return (await response.json()) as T;
+  });
 }

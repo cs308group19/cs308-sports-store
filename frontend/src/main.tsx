@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { missingEnv } from "./config/env";
 import { SetupMessage } from "./config/SetupMessage";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { syncTabVisibility } from "./utils/tabVisibility";
 import "./styles/fonts.css";
 import "./styles/global.css";
@@ -27,9 +28,12 @@ if (missing.length > 0) {
     ([{ default: App }, { AuthProvider }]) => {
       root.render(
         <React.StrictMode>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
+          {/* The last safety net: if the app itself cannot draw, say so instead of showing nothing. */}
+          <ErrorBoundary>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </ErrorBoundary>
         </React.StrictMode>,
       );
     },

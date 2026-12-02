@@ -11,6 +11,7 @@ import type { SessionUser } from "./auth/types";
 import { Footer } from "./components/layout/Footer";
 import { Header, type HomeSection } from "./components/layout/Header";
 import { Button } from "./components/ui/Button";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { Skeleton } from "./components/ui/Skeleton";
 import { Toast, type ToastContent } from "./components/ui/Toast";
 import { AuthPage } from "./pages/auth/AuthPage";
@@ -519,7 +520,12 @@ export default function App() {
     return <SupportDesk notify={notify} />;
   })();
 
-  if (loading) return <div className="app app--shop" aria-busy="true" />;
+  if (loading)
+    return (
+      <div className="app app--shop app--booting" aria-busy="true">
+        <span className="spinner" role="status" aria-label="Loading" />
+      </div>
+    );
 
   return (
     <div className={`app ${staffViews.has(view) ? "app--staff" : "app--shop"}`}>
@@ -539,18 +545,26 @@ export default function App() {
         setMobileOpen={setMobileOpen}
       />
       {/* Every shop page except the home page sits on two soft glows. */}
-      <main className={view !== "home" && !staffViews.has(view) ? "glow-page" : undefined}>{screen}</main>
+      <main className={view !== "home" && !staffViews.has(view) ? "glow-page" : undefined}>
+        {/* SCRUM-118. A page that fails to draw shows a message with "Try again"; the header, the
+            footer and the chat stay. Opening another page starts it over. */}
+        <ErrorBoundary resetKey={`${view}:${supportRoute.requestId ?? ""}:${user?.id ?? ""}`}>
+          {screen}
+        </ErrorBoundary>
+      </main>
       {role === "Customer" && (
         <Footer navigate={navigate} openCategory={openCategory} goToSection={goToSection} signedIn={Boolean(user)} />
       )}
       {/* Rally is for shoppers: staff pages and staff accounts have no chat bubble. */}
       {role === "Customer" && !staffViews.has(view) && (
-        <RallyAssistant
-          userId={user?.id ?? null}
-          name={user ? firstName(user.name) : undefined}
-          openProduct={openProduct}
-          openSupportRequests={() => navigate("support-requests")}
-        />
+        <ErrorBoundary what="chat">
+          <RallyAssistant
+            userId={user?.id ?? null}
+            name={user ? firstName(user.name) : undefined}
+            openProduct={openProduct}
+            openSupportRequests={() => navigate("support-requests")}
+          />
+        </ErrorBoundary>
       )}
       {toast && <Toast toast={toast} onViewCart={() => navigate("cart")} />}
     </div>

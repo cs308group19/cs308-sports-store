@@ -5767,3 +5767,39 @@ html[data-tab-hidden="true"] *::after {
   padding: 2px 6px;
   border-radius: 4px;
 }
+
+/* ---------- A page or the chat that failed to draw (components/ui/ErrorBoundary.tsx, SCRUM-118) ---------- */
+.boundary-page {
+  padding-top: 120px;
+  padding-bottom: 120px;
+}
+.boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+.boundary-chat {
+  position: fixed;
+  z-index: 50;
+  right: 28px;
+  bottom: 28px;
+  display: grid;
+  gap: 10px;
+  max-width: min(320px, calc(100vw - 56px));
+  padding: 16px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  background: rgba(11, 22, 32, 0.96);
+  color: #fff;
+}
+.boundary-chat p {
+  margin: 0;
+}
+
+/* While the saved session is checked: a spinner, never a blank screen (SCRUM-118). */
+.app--booting {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+}
