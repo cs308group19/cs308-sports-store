@@ -3228,9 +3228,12 @@ html[data-tab-hidden="true"] *::after {
   font-weight: 700;
 }
 .result-count {
+  /* A fixed height, so the grid below does not move when the count replaces its placeholder. */
+  min-height: 20px;
   margin-bottom: 16px;
   color: var(--muted);
   font-size: 13px;
+  line-height: 20px;
 }
 
 /* Product page */
@@ -5799,4 +5802,11 @@ html[data-tab-hidden="true"] *::after {
   display: grid;
   min-height: 100vh;
   place-items: center;
+}
+
+/* SCRUM-118. A shop page is always at least one screen tall, so the footer stays below the fold
+   while a page is still loading and does not jump up and down when its content arrives. */
+.app--shop > main {
+  min-height: 100vh;
+  min-height: 100svh;
 }

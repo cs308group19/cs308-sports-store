@@ -125,6 +125,9 @@ export default function App() {
   }, [user?.id]);
 
   const navigate = (next: View, invoice: CheckoutInvoice | null = null, smooth = true) => {
+    // SCRUM-118. "Added to your cart" belongs to the page it was said on: on a phone it would sit
+    // over the Log in button of the next page. "View cart" itself comes through here too.
+    setToast((current) => (current && "added" in current ? null : current));
     setCheckoutInvoice(invoice);
     setHomeSection(null);
     selectSection(null);
