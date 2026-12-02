@@ -62,6 +62,19 @@ frontend/
 - Log in and sign up are real: Supabase Auth keeps the session, and the backend decides the role. Everything else is still sample data.
 - Everyone who signs up is a **customer**. Staff roles are assigned by the backend (`npm run user:set-role`), never from the browser.
 
+## Speed and failures (SCRUM-118)
+
+| What | Where | Rule |
+|---|---|---|
+| A page that cannot draw | `components/ui/ErrorBoundary.tsx`, used in `App.tsx` and `main.tsx` | A message with "Try again" and "Home page" instead of a blank screen. It resets when another page opens. The Rally chat has its own boundary, so a chat failure never takes the page down |
+| A request that never answers | `lib/api.ts` | 15 s for a request, 45 s for a file, then an error a visitor can read. The sign-in check at start-up gives up waiting after 8 s and opens the store as for a guest (`auth/AuthProvider.tsx`) |
+| Looping animations | `hooks/useWhileVisible.ts`, `utils/tabVisibility.ts`, the end of `styles/global.css` | A section with animations gets `data-offscreen="true"` while it is scrolled away, and the page gets `data-tab-hidden="true"` while the tab is hidden: every animation inside pauses. Reduced motion still switches them off |
+| The travelling balls (logo, Rally bubble, intro) | `utils/ballMotion.ts` | Transform keyframes along the path, not SVG `<animateMotion>`, which kept the main thread busy sixty times a second. The balls pause with the rules above |
+| Backdrop blur | `styles/global.css` | Only on the header bar and the open Rally panel. Cards, lists, chips and the toast use a plain semi-transparent background |
+| Fonts | `public/fonts`, `styles/fonts.css`, `public/fonts/README.md` | Served by the site itself (Inter, Inter Tight, Anton, Italiana, JetBrains Mono; latin and latin-ext), so the first paint never waits on fonts.googleapis.com and the store works without the internet |
+| Images | everywhere an `<img>` is used | Every image has `width` and `height`; everything below the first screen has `loading="lazy"` |
+| Page changes | `App.tsx`, `styles/global.css` | A new page starts at the top at once, and a shop page is at least one screen tall, so the footer never jumps while a page loads |
+
 ## Live support
 
 SCRUM-47 and SCRUM-49. The API is described in [`../backend/README.md`](../backend/README.md#live-support).
