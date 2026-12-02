@@ -276,10 +276,15 @@ describe('AssistantService', () => {
     };
 
     it.each(['GEMINI_API_KEY', 'GEMINI_MODEL'])(
-      'answers 503 without calling anything when %s is missing',
+      'answers that Rally is offline, as a normal reply, without calling anything when %s is missing',
       async (name) => {
         const { service } = setup({ [name]: '' });
-        await offline(service);
+        await expect(service.chat([user('hi')], guest)).resolves.toEqual({
+          reply: OFFLINE_MESSAGE,
+          products: [],
+          contact,
+          offline: true,
+        });
         expect(fetchMock).not.toHaveBeenCalled();
       },
     );

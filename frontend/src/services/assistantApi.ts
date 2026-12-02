@@ -130,7 +130,7 @@ export async function sendChat(
 
   if (status === 429) throw new AssistantError("busy");
   if (status === 400 || status === 413) throw new AssistantError("invalid");
-  if (status !== 200 || !isRecord(body) || typeof body.reply !== "string") {
+  if (status !== 200 || !isRecord(body) || typeof body.reply !== "string" || body.offline === true) {
     const contact = isRecord(body) && isContact(body.contact) ? body.contact : undefined;
     throw new AssistantError("offline", contact);
   }
