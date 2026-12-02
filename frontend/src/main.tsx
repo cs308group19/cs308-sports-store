@@ -2,9 +2,14 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { missingEnv } from "./config/env";
 import { SetupMessage } from "./config/SetupMessage";
+import { syncTabVisibility } from "./utils/tabVisibility";
 import "./styles/global.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
+
+// SCRUM-118. While the tab is hidden, every animation pauses.
+document.addEventListener("visibilitychange", () => syncTabVisibility());
+syncTabVisibility();
 
 // SCRUM-67. Check the settings before loading the app: lib/supabase throws while it loads when
 // they are missing, which used to leave a blank page. The app is imported only after the check.

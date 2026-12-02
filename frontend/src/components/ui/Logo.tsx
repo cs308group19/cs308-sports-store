@@ -1,4 +1,6 @@
-import { useId } from "react";
+import { useCallback, useId } from "react";
+import { prefersReducedMotion } from "../../hooks/useMediaQuery";
+import { moveAlong } from "../../utils/ballMotion";
 
 export const RIBBON =
   "M30 60 C30 15, 95 15, 120 60 C145 105, 210 105, 210 60 C210 15, 145 15, 120 60 C95 105, 30 105, 30 60";
@@ -17,6 +19,12 @@ function Ribbon({
 }) {
   const gradient = `loop-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const stroke = `url(#${gradient})`;
+  // The same function every render, or the ball would start again whenever the page re-draws.
+  const startBall = useCallback(
+    (element: SVGCircleElement | null) =>
+      element ? moveAlong(element, RIBBON, ballSeconds, prefersReducedMotion()) : undefined,
+    [ballSeconds],
+  );
   return (
     <>
       <defs>
@@ -30,9 +38,12 @@ function Ribbon({
       <path d={CROSSING} fill="none" stroke={backdrop} strokeWidth="24" strokeLinecap="butt" />
       <path d={CROSSING} fill="none" stroke={stroke} strokeWidth="16" strokeLinecap="round" />
       {ball && (
-        <circle className="logo-ball" r="8" fill="#ffffff">
-          <animateMotion dur={`${ballSeconds}s`} repeatCount="indefinite" path={RIBBON} />
-        </circle>
+        <circle
+          className="logo-ball"
+          r="8"
+          fill="#ffffff"
+          ref={startBall}
+        />
       )}
     </>
   );

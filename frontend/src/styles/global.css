@@ -2050,9 +2050,9 @@ td {
   height: 100%;
 }
 .rally-trail {
-  stroke-dasharray: 260 2958;
-  filter: drop-shadow(0 0 8px var(--accent));
-  animation: rallydash 7s linear infinite;
+  /* SCRUM-118. Dots moved with transform, not a dash redrawn every frame (see RallyIntro.tsx). A
+     blur on the group would be redrawn every frame too, so the dots have none. */
+  pointer-events: none;
 }
 .rally-ball {
   filter: drop-shadow(0 0 14px var(--hot));
@@ -2790,6 +2790,18 @@ footer {
 }
 .cart-count {
   animation: pop 0.45s ease-out;
+}
+
+/* SCRUM-118. Looping animations stop while their section is scrolled away (useWhileVisible) and
+   while the tab is hidden (main.tsx). Nobody can see them, and they still cost paint time. */
+[data-offscreen="true"],
+[data-offscreen="true"] *,
+[data-offscreen="true"] *::before,
+[data-offscreen="true"] *::after,
+html[data-tab-hidden="true"] *,
+html[data-tab-hidden="true"] *::before,
+html[data-tab-hidden="true"] *::after {
+  animation-play-state: paused !important;
 }
 
 @keyframes drift1 {
@@ -4746,9 +4758,22 @@ footer {
     bottom 0.55s var(--ease-out),
     background 0.4s;
 }
-/* The breathing glow is on the container: inside it, overflow: hidden would cut it off. */
+/* The closed bubble breathes (transform only). SCRUM-118. Its ring used to be a box-shadow that grew
+   and faded, which repainted every frame; it is now a pseudo-element moved with transform and
+   opacity. overflow: clip lets the ring show a little outside the bubble. */
 .rally:not(.is-open) {
   animation: rally-breathe 3s ease-in-out infinite;
+  overflow: clip;
+  overflow-clip-margin: 16px;
+}
+.rally:not(.is-open)::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border: 6px solid rgba(56, 182, 240, 0.35);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: rally-pulse 3s ease-in-out infinite;
 }
 .rally.is-open {
   width: 400px;
@@ -5027,15 +5052,20 @@ footer {
   0%,
   100% {
     transform: scale(1);
-    box-shadow:
-      0 30px 80px rgba(0, 0, 0, 0.55),
-      0 0 0 0 rgba(56, 182, 240, 0.35);
   }
   50% {
     transform: scale(1.05);
-    box-shadow:
-      0 30px 80px rgba(0, 0, 0, 0.55),
-      0 0 0 12px rgba(56, 182, 240, 0);
+  }
+}
+@keyframes rally-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0;
   }
 }
 @keyframes rally-fade {
@@ -5107,7 +5137,8 @@ footer {
 }
 @media (prefers-reduced-motion: reduce) {
   .rally,
-  .rally:not(.is-open) {
+  .rally:not(.is-open),
+  .rally:not(.is-open)::before {
     animation: none;
     transition: none;
   }
