@@ -91,11 +91,11 @@ export function fakeStore(
     );
   return {
     category: {
-      findUnique: vi.fn(({ where }: { where: { slug: string } }) =>
-        Promise.resolve(
-          categories.find((row) => row.slug === where.slug) ?? null,
-        ),
-      ),
+      // Every category here is active; archived ones (SCRUM-36) are not part of these tests.
+      findUnique: vi.fn(({ where }: { where: { slug: string } }) => {
+        const row = categories.find((category) => category.slug === where.slug);
+        return Promise.resolve(row ? { ...row, isActive: true } : null);
+      }),
       findMany: vi.fn(() => Promise.resolve(categories)),
     },
     product: {

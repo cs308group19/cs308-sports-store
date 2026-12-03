@@ -63,13 +63,13 @@ describe('ProductListService', () => {
     });
 
     it('filters by category slug', async () => {
-      category.findUnique.mockResolvedValue({ id: 1n });
+      category.findUnique.mockResolvedValue({ isActive: true });
       product.findMany.mockResolvedValue([]);
       await service.listProducts({ categorySlug: 'basketball' });
 
       expect(category.findUnique).toHaveBeenCalledWith({
         where: { slug: 'basketball' },
-        select: { id: true },
+        select: { isActive: true },
       });
       expect(product.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -79,11 +79,19 @@ describe('ProductListService', () => {
     });
 
     it('returns an empty list for a category with no products', async () => {
-      category.findUnique.mockResolvedValue({ id: 1n });
+      category.findUnique.mockResolvedValue({ isActive: true });
       product.findMany.mockResolvedValue([]);
       await expect(
         service.listProducts({ categorySlug: 'gym' }),
       ).resolves.toEqual([]);
+    });
+
+    it('throws 404 for an archived category, as if it never existed (SCRUM-36)', async () => {
+      category.findUnique.mockResolvedValue({ isActive: false });
+      await expect(
+        service.listProducts({ categorySlug: 'curling' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(product.findMany).not.toHaveBeenCalled();
     });
 
     it('throws 404 for a category that does not exist', async () => {
@@ -128,7 +136,7 @@ describe('ProductListService', () => {
     });
 
     it('combines a search with a category filter', async () => {
-      category.findUnique.mockResolvedValue({ id: 1n });
+      category.findUnique.mockResolvedValue({ isActive: true });
       product.findMany.mockResolvedValue([]);
       await service.listProducts({ categorySlug: 'running', search: ['pro'] });
 
@@ -222,7 +230,7 @@ describe('ProductListService', () => {
     });
 
     it('applies the sort together with a search and a category', async () => {
-      category.findUnique.mockResolvedValue({ id: 1n });
+      category.findUnique.mockResolvedValue({ isActive: true });
       const list = await service.listProducts({
         categorySlug: 'running',
         search: ['pro'],
@@ -258,7 +266,7 @@ describe('ProductListService', () => {
   });
 
   describe('listCategories', () => {
-    it('returns categories in display order with visible product counts', async () => {
+    it('returns active categories in display order with visible product counts', async () => {
       category.findMany.mockResolvedValue([
         { id: 2n, name: 'Running', slug: 'running', _count: { products: 4 } },
         { id: 5n, name: 'Gym', slug: 'gym', _count: { products: 0 } },
@@ -266,6 +274,7 @@ describe('ProductListService', () => {
       const list = await service.listCategories();
 
       expect(category.findMany).toHaveBeenCalledWith({
+        where: { isActive: true },
         orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
         select: {
           id: true,
