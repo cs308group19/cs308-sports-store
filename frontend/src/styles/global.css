@@ -1058,6 +1058,55 @@ td {
   background: #e6eefb;
   color: #1f5fbf;
 }
+.status.gray {
+  background: #eef0f2;
+  color: #5b6470;
+}
+.stock-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.stock-control > b {
+  min-width: 2ch;
+}
+.status.amber {
+  background: #fff4d6;
+  color: #8a5a00;
+}
+.danger-link:disabled {
+  color: #b8bcc2;
+  cursor: not-allowed;
+}
+/* SCRUM-36: the add-product form uses the four-column grid .inline-form describes. */
+.inline-form.product-form {
+  display: grid;
+}
+.product-form label {
+  display: grid;
+  gap: 6px;
+}
+.product-form input,
+.product-form select,
+.product-form textarea {
+  width: 100%;
+}
+.product-form .form-errors {
+  grid-column: 1 / -1;
+}
+.catalogue-section-title {
+  margin: 36px 0 14px;
+  font-size: 22px;
+  text-transform: uppercase;
+}
+.form-errors {
+  margin: 0;
+  padding: 10px 14px 10px 28px;
+  border-radius: 8px;
+  background: #fbeaea;
+  color: #b73737;
+  font-size: 12px;
+}
 .orange-status {
   color: #a93a16;
   background: #ffede7;
