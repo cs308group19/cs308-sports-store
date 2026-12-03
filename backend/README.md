@@ -73,6 +73,26 @@ Only product managers can use them (customers, sales managers and support agents
 - The order row is locked (`SELECT ... FOR UPDATE`) at the start of the update, so two managers working on the same order take turns: one delivery cannot move twice, and an order whose two items are delivered at the same moment still ends up `delivered`. The delivery update is also conditional on the status that was read.
 - Checkout creates the rows: one delivery per order item, status `processing`.
 
+## Products, categories and stock (product managers)
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/staff/products` | Every product, archived ones included (`isActive: false`), with its cost and stock. Active products first, then by name. |
+| `POST /api/staff/products` | Adds a product. Required: `sku` (the product ID), `name`, `model`, `serialNumber`, `description`, `categoryId`, `stock`, `price`, `warrantyStatus` (`active`, `expired` or `not_applicable`), `distributor`. Optional: `cost`, `warrantyTerm` (default `24 months`), `imageUrl`. |
+| `PATCH /api/staff/products/:id/stock` `{ "change": -3 }` | Adds `change` to the stock; a negative change takes stock away. Returns the product. |
+| `DELETE /api/staff/products/:id` | Archives the product: it leaves the shop, carts and the product page, but the row stays for orders, reviews and invoices. |
+| `GET /api/staff/categories` | Every category, archived ones included, with its number of active products. |
+| `POST /api/staff/categories` `{ "name": "Cycling", "description": "…" }` | Adds a category at the end of the shop's list. The slug is made from the name. |
+| `DELETE /api/staff/categories/:id` | Archives the category: it leaves `GET /api/categories`, and `GET /api/products?category=` answers 404 for it. |
+
+Only product managers can use them (customers, sales managers and support agents get 403, guests 401).
+
+- Nothing is deleted. Archiving a product or category twice changes nothing.
+- Stock never goes below 0. The check and the change are one `UPDATE … WHERE stock_quantity >= n`, so two managers taking stock away at the same moment cannot overdraw it; the table's check constraint backs this up. A change that would go below 0 is **409** and says how many are left. A change of 0 or a non-integer is **400**.
+- Prices and costs are non-negative with at most two decimals. A product ID or serial number that is already used is **409**.
+- A category can be archived only when it has no active products (**409** otherwise), and a new product cannot go into an archived category (**409**). Archiving locks the category row `FOR UPDATE` and adding a product locks it `FOR SHARE`, so a product cannot slip into a category while it is being archived.
+- Category names are unique regardless of letter case, and two names that give the same slug (`Gym-Fitness`, `Gym Fitness`) clash too (**409**).
+
 ## Live support
 
 A request is `waiting`, `active` (In progress), `resolved` or `closed`. Every change is a conditional update (`... WHERE status = <expected>`) plus one row in `support_conversation_events`, in one transaction. The rules are in `src/support/support.rules.ts`.

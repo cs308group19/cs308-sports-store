@@ -18,6 +18,7 @@ import { MailModule } from './mail/mail.module.js';
 import { OrderHistoryModule } from './orders/order-history.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProductDetailModule } from './products/product-detail.module.js';
+import { CatalogueAdminModule } from './catalogue-admin/catalogue-admin.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { StaffController } from './staff/staff.controller.js';
 import { SupabaseModule } from './supabase/supabase.module.js';
@@ -35,6 +36,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     AuthModule,
     ProductDetailModule,
+    CatalogueAdminModule,
     CartModule,
     InvoicesModule,
     CheckoutModule,
