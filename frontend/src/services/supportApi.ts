@@ -3,7 +3,9 @@
  * support"): the customer and guest side, the support agent side, and the stream addresses.
  */
 import { supabase } from "../lib/supabase";
+import { ALLOWED_TYPES, type FileCategory } from "../utils/supportFiles";
 import { supportTokens } from "./supportTokens";
+import { postForm, uploadForm } from "./supportUpload";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "/api";
 
@@ -11,11 +13,22 @@ const API_URL = import.meta.env.VITE_API_URL ?? "/api";
 export const SUPPORT_TIMEOUT_MS = 10_000;
 /** Longer for writes: giving up early invites sending the same message twice. */
 export const SEND_TIMEOUT_MS = 20_000;
+/** A 25 MB video on a slow connection. */
+export const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 
 export type SupportId = number | string;
 export type SupportStatus = "waiting" | "active" | "resolved" | "closed";
 export type SenderType = "customer" | "guest" | "agent" | "context";
 export type ActorType = "customer" | "guest" | "agent" | "system";
+
+/** A file of a message (SCRUM-48). `fetchAttachment` gets its bytes. */
+export interface SupportAttachment {
+  id: SupportId;
+  fileName: string;
+  mimeType: string;
+  category: FileCategory;
+  sizeBytes: number;
+}
 
 export interface SupportMessage {
   id: SupportId;
@@ -24,6 +37,7 @@ export interface SupportMessage {
   senderName: string | null;
   body: string;
   createdAt: string;
+  attachments: SupportAttachment[];
 }
 
 export interface SupportEvent {
@@ -131,6 +145,33 @@ export interface AgentPostedMessage {
   conversation: SupportConversation;
 }
 
+/** The account behind a customer's request, next to the agent's chat (SCRUM-50). */
+export interface CustomerDetails {
+  name: string;
+  email: string;
+  memberSince: string;
+  cart: {
+    items: {
+      productId: string;
+      name: string;
+      quantity: number;
+      price: number;
+      lineTotal: number;
+    }[];
+    total: number;
+  };
+  /** The newest five, with their delivery status. */
+  orders: {
+    id: SupportId;
+    orderNumber: string;
+    placedAt: string;
+    status: "processing" | "in_transit" | "delivered" | "cancelled";
+    total: number;
+    items: { name: string; quantity: number }[];
+  }[];
+  wishlist: { productId: SupportId; name: string; price: number; inStock: boolean }[];
+}
+
 /** One row of the agents' history (SCRUM-116). */
 export interface HistoryEntry {
   id: SupportId;
@@ -206,7 +247,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function failureOf(status: number, body: unknown): SupportError {
+/** `uploading`: a refusal then names the file and the reason, for the person to read. */
+function failureOf(status: number, body: unknown, uploading = false): SupportError {
   const fields = isRecord(body) ? body : {};
   const message = typeof fields.message === "string" ? fields.message : undefined;
   const kind: SupportFailure =
@@ -230,15 +272,25 @@ function failureOf(status: number, body: unknown): SupportError {
   const open = fields.openConversationId;
   return new SupportError(
     kind,
-    SERVER_WORDED.has(kind) ? message : undefined,
+    SERVER_WORDED.has(kind) || (uploading && kind === "invalid") ? message : undefined,
     typeof open === "number" || typeof open === "string" ? open : undefined,
   );
+}
+
+/** Files to send with a message, and who to tell how far they are. */
+export interface Upload {
+  files: readonly File[];
+  onProgress?: (fraction: number | null) => void;
 }
 
 interface Sent {
   method?: "GET" | "POST";
   body?: unknown;
   timeoutMs?: number;
+  /** Sent as multipart/form-data in place of `body`. */
+  upload?: Upload & { message: string };
+  /** A good answer is a file, not JSON. */
+  download?: boolean;
 }
 
 interface Answer {
@@ -247,6 +299,14 @@ interface Answer {
 }
 
 async function send(path: string, sent: Sent, headers: Record<string, string>): Promise<Answer> {
+  if (sent.upload) {
+    const { message, files, onProgress = () => undefined } = sent.upload;
+    try {
+      return await postForm(`${API_URL}${path}`, uploadForm(message, files), headers, onProgress);
+    } catch {
+      throw new SupportError("offline");
+    }
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), sent.timeoutMs ?? SUPPORT_TIMEOUT_MS);
   try {
@@ -259,7 +319,11 @@ async function send(path: string, sent: Sent, headers: Record<string, string>): 
       body: sent.body === undefined ? undefined : JSON.stringify(sent.body),
       signal: controller.signal,
     });
-    const body: unknown = await response.json().catch(() => null);
+    // A file cut off on the way is a failed download, not an empty file.
+    const body: unknown =
+      sent.download && response.ok
+        ? await response.blob()
+        : await response.json().catch(() => null);
     return { status: response.status, body };
   } catch {
     throw new SupportError("offline");
@@ -321,8 +385,14 @@ async function authorised(
 }
 
 /** `shape` rejects an answer the app could not use, such as a proxy's HTML page. */
-function read<T>(answer: Answer, shape: (body: Record<string, unknown>) => boolean): T {
-  if (answer.status < 200 || answer.status > 299) throw failureOf(answer.status, answer.body);
+function read<T>(
+  answer: Answer,
+  shape: (body: Record<string, unknown>) => boolean,
+  uploading = false,
+): T {
+  if (answer.status < 200 || answer.status > 299) {
+    throw failureOf(answer.status, answer.body, uploading);
+  }
   if (!isRecord(answer.body) || !shape(answer.body)) throw new SupportError("server");
   return answer.body as T;
 }
@@ -412,13 +482,21 @@ export async function getConversation(id: SupportId): Promise<ConversationDetail
   return read(await asVisitor(conversationPath(id)), hasThread);
 }
 
-export async function sendMessage(id: SupportId, message: string): Promise<PostedMessage> {
-  const answer = await asVisitor(`${conversationPath(id)}/messages`, {
-    method: "POST",
-    body: { message },
-    timeoutMs: SEND_TIMEOUT_MS,
-  });
-  return changed(read<PostedMessage>(answer, hasMessage));
+/** A message as JSON, or as a form when files go with it. */
+function messageRequest(message: string, upload?: Upload): Sent {
+  return upload?.files.length
+    ? { method: "POST", upload: { ...upload, message } }
+    : { method: "POST", body: { message }, timeoutMs: SEND_TIMEOUT_MS };
+}
+
+export async function sendMessage(
+  id: SupportId,
+  message: string,
+  upload?: Upload,
+): Promise<PostedMessage> {
+  const request = messageRequest(message, upload);
+  const answer = await asVisitor(`${conversationPath(id)}/messages`, request);
+  return changed(read<PostedMessage>(answer, hasMessage, request.upload !== undefined));
 }
 
 export async function closeConversation(id: SupportId): Promise<ConversationDetail> {
@@ -540,15 +618,51 @@ export const resolveConversation = (id: SupportId) => agentAction(id, "resolve")
 export async function sendAgentMessage(
   id: SupportId,
   message: string,
+  upload?: Upload,
 ): Promise<AgentPostedMessage> {
+  const request = messageRequest(message, upload);
   return read(
-    await asAgent(`${staffPath(id)}/messages`, {
-      method: "POST",
-      body: { message },
-      timeoutMs: SEND_TIMEOUT_MS,
-    }),
+    await asAgent(`${staffPath(id)}/messages`, request),
     hasMessage,
+    request.upload !== undefined,
   );
+}
+
+/** SCRUM-50. Only for a signed-in customer's request: a guest's answers "not-found". */
+export async function fetchCustomerDetails(id: SupportId): Promise<CustomerDetails> {
+  return read(
+    await asAgent(`${staffPath(id)}/customer`),
+    (body) =>
+      isRecord(body.cart) &&
+      Array.isArray(body.cart.items) &&
+      Array.isArray(body.orders) &&
+      Array.isArray(body.wishlist),
+  );
+}
+
+// ---------- Files ----------
+
+/**
+ * SCRUM-48. The bytes of an attached file. The route needs the session or the support token,
+ * which an <img> or a link cannot send. The type is the server's, if it is one we allow.
+ */
+export async function fetchAttachment(
+  file: Pick<SupportAttachment, "id" | "mimeType">,
+  audience: "customer" | "agent",
+): Promise<Blob> {
+  const answer = await authorised(
+    `/support/attachments/${encodeURIComponent(String(file.id))}`,
+    { download: true, timeoutMs: DOWNLOAD_TIMEOUT_MS },
+    // An expired session is treated as a visitor's here, so an agent's answers 404 too.
+    {
+      tokens: audience === "customer",
+      looksExpired: (status) => status === 404,
+    },
+  );
+  if (answer.status !== 200) throw failureOf(answer.status, answer.body);
+  if (!(answer.body instanceof Blob)) throw new SupportError("server");
+  const type = ALLOWED_TYPES.has(file.mimeType) ? file.mimeType : "application/octet-stream";
+  return new Blob([answer.body], { type });
 }
 
 export async function agentTicket(): Promise<string> {

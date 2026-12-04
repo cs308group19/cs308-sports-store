@@ -35,6 +35,9 @@ export function useConversation(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   const [confirming, setConfirming] = useState(false);
+  /** Chosen but not sent. Kept here, so they can only go to this request. */
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState<{ progress: number | null } | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const closed = thread.status === "closed";
 
@@ -77,10 +80,25 @@ export function useConversation(
     closed,
     confirming,
     closeButton,
+    files,
+    /** A refusal was about the files as they were, so changing them clears it. */
+    setFiles: (next: File[]) => {
+      setFiles(next);
+      setError(null);
+    },
+    uploading,
     reply: () =>
       attempt(async () => {
-        await send(cleanMessage(draft));
+        const upload = files.length
+          ? { files, onProgress: (progress: number | null) => setUploading({ progress }) }
+          : undefined;
+        try {
+          await send(cleanMessage(draft), upload);
+        } finally {
+          setUploading(null);
+        }
         setDraft("");
+        setFiles([]);
       }),
     askToClose: () => setConfirming(true),
     keepOpen: () => {

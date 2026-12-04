@@ -380,6 +380,7 @@ describe('Support agents (e2e)', () => {
           senderName: 'Sam Support',
           body: 'On it.',
           createdAt: '2026-12-01T09:01:00.000Z',
+          attachments: [],
         },
         conversation: expect.objectContaining({
           status: 'active',

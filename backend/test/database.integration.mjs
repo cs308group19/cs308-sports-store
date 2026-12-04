@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -23,7 +25,7 @@ const SEARCH_MIGRATION = '20261122160038_product_search_indexes.sql';
 const POPULARITY_MIGRATION = '20261126194500_reset_popularity_to_sales.sql';
 const GUEST = randomUUID();
 
-let app, prisma, privateKey, customer, category;
+let app, prisma, privateKey, customer, category, uploadsFolder;
 const invoiceEmailFailures = new Set();
 const invoiceEmails = [];
 const supportEmails = [];
@@ -109,8 +111,10 @@ before(async () => {
     await sql(await readFile(new URL(file, migrationDir), 'utf8'));
   }
 
+  uploadsFolder = await mkdtemp(join(tmpdir(), 'rally-database-uploads-'));
   Object.assign(process.env, {
     NODE_ENV: 'test',
+    SUPPORT_UPLOAD_DIR: uploadsFolder,
     DATABASE_URL: connectionString,
     SUPABASE_URL: 'https://test-project.supabase.co',
     SUPABASE_SECRET_KEY: 'sb_secret_test',
@@ -200,6 +204,7 @@ before(async () => {
 after(async () => {
   if (app) await app.close();
   await db.end();
+  if (uploadsFolder) await rm(uploadsFolder, { recursive: true, force: true });
 });
 
 void test('registration and a signed JWT reach /me through the real UUID profile', async () => {
@@ -2471,4 +2476,226 @@ void test('the history filters and searches real rows', async () => {
   assert.deepEqual([page.total, page.conversations.length], [3, 0]);
   const agents = await support('get', 'staff/support/agents', agent);
   assert.ok(agents.body.some((row) => row.id === other.id));
+});
+
+// SCRUM-48 and SCRUM-50. Attached files and the customer details, against real tables.
+const MB = 1024 * 1024;
+
+/** A file of `size` bytes that starts like the real thing. */
+function testFile(start, size = start.length) {
+  const file = Buffer.alloc(size);
+  Buffer.from(start, 'latin1').copy(file);
+  return file;
+}
+const testJpeg = (size) => testFile('\xff\xd8\xff\xe0JFIF', size);
+const testPdf = () => testFile('%PDF-1.7\n');
+const testMp4 = (size) => testFile('\0\0\0\x20ftypisom\0\0\x02\0', size);
+
+function uploadFiles(path, who, files) {
+  const req = server()
+    .post(`/api/${path}`)
+    .set('Authorization', who.authorization)
+    .field('message', 'See the files');
+  for (const [name, data] of files) req.attach('files', data, name);
+  return req.then((response) => response);
+}
+
+const attachmentRows = async (id) =>
+  (
+    await sql(
+      `SELECT a.id, a.file_name, a.mime_type, a.media_category, a.size_bytes,
+              a.storage_path
+       FROM public.support_attachments a
+       JOIN public.support_messages m ON m.id = a.message_id
+       WHERE m.conversation_id = $1 ORDER BY a.id`,
+      [id],
+    )
+  ).rows;
+
+const downloadFile = (who, id) =>
+  server()
+    .get(`/api/support/attachments/${id}`)
+    .set('Authorization', who.authorization)
+    .buffer(true)
+    .parse((res, done) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => done(null, Buffer.concat(chunks)));
+    })
+    .then((response) => response);
+
+void test('attached files are real rows at the size limits, and come back byte for byte', async () => {
+  const customer = await supportUser();
+  const stranger = await supportUser();
+  const agent = await supportUser('support_agent');
+  const id = await openRequest(customer);
+  await agentDoes(agent, 'claim', id);
+  const files = [
+    ['dekont şubat.jpg', testJpeg(10 * MB)],
+    ['receipt.pdf', testPdf()],
+    // Exactly the largest size the table's constraint allows.
+    ['swing.mp4', testMp4(25 * MB)],
+  ];
+
+  const sent = await uploadFiles(
+    `support/conversations/${id}/messages`,
+    customer,
+    files,
+  );
+  const replied = await uploadFiles(
+    `staff/support/conversations/${id}/messages`,
+    agent,
+    [['guide.pdf', testPdf()]],
+  );
+
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  assert.equal(replied.status, 201, JSON.stringify(replied.body));
+  const rows = await attachmentRows(id);
+  assert.deepEqual(
+    rows.map((row) => [
+      row.file_name,
+      row.mime_type,
+      row.media_category,
+      Number(row.size_bytes),
+    ]),
+    [
+      ['dekont şubat.jpg', 'image/jpeg', 'image', 10 * MB],
+      ['receipt.pdf', 'application/pdf', 'pdf', files[1][1].length],
+      ['swing.mp4', 'video/mp4', 'video', 25 * MB],
+      ['guide.pdf', 'application/pdf', 'pdf', testPdf().length],
+    ],
+  );
+  for (const [index, [, data]] of files.entries()) {
+    const stored = await readFile(
+      join(uploadsFolder, rows[index].storage_path),
+    );
+    assert.ok(stored.equals(data));
+    const mine = await downloadFile(customer, rows[index].id);
+    assert.equal(mine.status, 200);
+    assert.ok(mine.body.equals(data));
+    assert.equal((await downloadFile(stranger, rows[index].id)).status, 404);
+  }
+  assert.equal((await downloadFile(agent, rows[0].id)).status, 200);
+  const view = await supportRead(customer, id);
+  assert.deepEqual(
+    view.body.messages.map((message) => message.attachments.length),
+    [0, 3, 1],
+  );
+
+  await sql('DELETE FROM public.support_conversations WHERE id = $1', [id]);
+  assert.equal(
+    (
+      await sql(
+        'SELECT 1 FROM public.support_attachments WHERE id = ANY($1::bigint[])',
+        [rows.map((row) => row.id)],
+      )
+    ).rowCount,
+    0,
+  );
+});
+
+void test('an upload that races the request closing keeps a file only with its message', async () => {
+  const customer = await supportUser();
+  const agent = await supportUser('support_agent');
+  const id = await openRequest(customer);
+  await agentDoes(agent, 'claim', id);
+  const before = (await readdir(uploadsFolder)).length;
+
+  const [uploaded, closed] = await whileRowIsLocked(
+    'support_conversations',
+    id,
+    () => [
+      uploadFiles(`staff/support/conversations/${id}/messages`, agent, [
+        ['guide.pdf', testPdf()],
+      ]),
+      supportClose(customer, id),
+    ],
+  );
+
+  assert.ok([201, 409].includes(uploaded.status), String(uploaded.status));
+  assert.equal(closed.status, 200, JSON.stringify(closed.body));
+  const rows = await attachmentRows(id);
+  assert.equal(rows.length, uploaded.status === 201 ? 1 : 0);
+  assert.equal((await readdir(uploadsFolder)).length, before + rows.length);
+});
+
+void test('the customer details come from the real cart, orders and wishlist', async () => {
+  const buyer = await checkoutCustomer();
+  const other = await checkoutCustomer();
+  const agent = await supportUser('support_agent');
+  const bought = await checkoutProduct('Details bought product', {
+    stock_quantity: 20,
+  });
+  const carted = await checkoutProduct('Details cart product', {
+    price: '50.00',
+    discount_rate: '10',
+  });
+  const wanted = await checkoutProduct('Details wished product', {
+    stock_quantity: 0,
+  });
+  const retired = await checkoutProduct('Details retired product');
+  const orders = [];
+  for (let i = 0; i < 6; i++) {
+    orders.push((await purchaseReviewItems(buyer, [bought])).order);
+  }
+  await cartAdd(buyer, carted, 2);
+  await cartAdd(other, bought);
+  await sql(
+    `INSERT INTO public.wishlist_items (user_id, product_id, created_at)
+     VALUES ($1, $2, now() - interval '1 day'), ($1, $3, now()), ($4, $5, now())`,
+    [buyer.id, wanted, retired, other.id, carted],
+  );
+  await sql('UPDATE public.products SET is_active = false WHERE id = $1', [
+    retired,
+  ]);
+  const id = await openRequest(buyer);
+
+  const res = await support(
+    'get',
+    `staff/support/conversations/${id}/customer`,
+    agent,
+  );
+
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.email, buyer.email);
+  assert.equal(res.body.name, 'Checkout Customer');
+  assert.ok(!Number.isNaN(Date.parse(res.body.memberSince)));
+  assert.deepEqual(res.body.cart, {
+    items: [
+      {
+        productId: String(carted),
+        name: 'Details cart product',
+        quantity: 2,
+        price: 45,
+        lineTotal: 90,
+      },
+    ],
+    total: 90,
+  });
+  assert.deepEqual(
+    res.body.orders.map((order) => order.id),
+    orders
+      .slice(1)
+      .reverse()
+      .map((order) => Number(order.orderId)),
+  );
+  assert.deepEqual(res.body.orders[0].items, [
+    { name: 'Details bought product', quantity: 1 },
+  ]);
+  assert.equal(res.body.orders[0].status, 'processing');
+  assert.deepEqual(res.body.wishlist, [
+    {
+      productId: Number(wanted),
+      name: 'Details wished product',
+      price: 20,
+      inStock: false,
+    },
+  ]);
+  assert.ok(!/address|Istanbul|invoice|card/i.test(JSON.stringify(res.body)));
+  const forBuyer = await support(
+    'get',
+    `staff/support/conversations/${id}/customer`,
+    buyer,
+  );
+  assert.equal(forBuyer.status, 403);
 });

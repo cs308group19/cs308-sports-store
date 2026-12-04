@@ -10,8 +10,11 @@ import {
   Param,
   Post,
   Res,
+  StreamableFile,
+  UploadedFiles,
   UseFilters,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, OptionalAuth } from '../auth/decorators.js';
@@ -23,22 +26,14 @@ import {
   SupportMessageDto,
 } from './support.dto.js';
 import { SupportErrorFilter } from './support.error.filter.js';
-import { type SupportCaller, SupportService } from './support.service.js';
-import { readTokenHashes, SUPPORT_TOKEN_HEADER } from './support.token.js';
+import type { UploadedPart } from './support.files.js';
+import { callerOf, conversationIdParam } from './support.request.js';
+import { SupportService } from './support.service.js';
+import { SUPPORT_TOKEN_HEADER } from './support.token.js';
+import { AcceptsFiles, CustomerUploadGuard } from './support.upload.js';
 
 const NO_STORE = 'private, no-store';
-
-function callerOf(
-  user: AuthUser | undefined,
-  tokens: string | undefined,
-  ip: string,
-): SupportCaller {
-  return { user, tokenHashes: readTokenHashes(tokens), ip };
-}
-
-export function conversationIdParam(raw: string): bigint {
-  return parseId(raw, 'conversation id');
-}
+export const DOWNLOADS_A_MINUTE = 300;
 
 /**
  * SCRUM-47. Live support for customers and guests. A customer is known by their session; a guest
@@ -94,20 +89,52 @@ export class SupportController {
     );
   }
 
+  /** JSON `{ message }`, or multipart with the same and up to three `files` (SCRUM-48). */
   @Post('conversations/:id/messages')
   @Header('Cache-Control', NO_STORE)
+  @AcceptsFiles(CustomerUploadGuard)
   addMessage(
     @CurrentUser() user: AuthUser | undefined,
     @Headers(SUPPORT_TOKEN_HEADER) tokens: string | undefined,
     @Ip() ip: string,
     @Param('id') id: string,
     @Body() body: SupportMessageDto,
+    @UploadedFiles() files?: UploadedPart[],
   ) {
     return this.support.addMessage(
       callerOf(user, tokens, ip),
       conversationIdParam(id),
       body.message,
+      files,
     );
+  }
+
+  /**
+   * SCRUM-48. An attached file, for the owner of its request and for support agents. Anyone else
+   * gets the same 404 as for a file that does not exist.
+   */
+  // A chat loads each of its pictures, so this takes more than the usual 100 a minute.
+  @Throttle({ default: { limit: DOWNLOADS_A_MINUTE, ttl: 60_000 } })
+  @Get('attachments/:id')
+  async download(
+    @CurrentUser() user: AuthUser | undefined,
+    @Headers(SUPPORT_TOKEN_HEADER) tokens: string | undefined,
+    @Ip() ip: string,
+    @Param('id') id: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.support.download(
+      callerOf(user, tokens, ip),
+      parseId(id, 'attachment id'),
+    );
+    // Writes Content-Disposition with the name, whatever characters it has.
+    res.attachment(file.fileName);
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Cache-Control', NO_STORE);
+    // The stored type and nothing guessed from the bytes; no scripts if it is opened.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    return new StreamableFile(file.stream, { length: file.size });
   }
 
   @Post('conversations/:id/close')

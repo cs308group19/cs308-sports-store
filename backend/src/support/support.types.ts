@@ -1,4 +1,6 @@
 import type { ConversationStatus } from '../generated/prisma/enums.js';
+import type { OrderHistoryStatus } from '../orders/order-history.types.js';
+import type { MediaCategory } from './support.files.js';
 import type { OpeningState } from './support.hours.js';
 import type { SupportActor } from './support.rules.js';
 
@@ -7,6 +9,15 @@ export type SupportId = number | string;
 
 export type SenderType = 'customer' | 'guest' | 'agent' | 'context';
 
+/** SCRUM-48. A file of a message. Its bytes come from GET /api/support/attachments/:id. */
+export interface SupportAttachmentView {
+  id: SupportId;
+  fileName: string;
+  mimeType: string;
+  category: MediaCategory;
+  sizeBytes: number;
+}
+
 export interface SupportMessageView {
   id: SupportId;
   senderType: SenderType;
@@ -14,6 +25,7 @@ export interface SupportMessageView {
   senderName: string | null;
   body: string;
   createdAt: string;
+  attachments: SupportAttachmentView[];
 }
 
 export interface SupportEventView {
@@ -151,4 +163,37 @@ export interface HistoryPage {
 export interface SupportAgent {
   id: string;
   name: string;
+}
+
+/** SCRUM-50. A signed-in customer's account, as an agent sees it next to the chat. */
+export interface CustomerDetails {
+  name: string;
+  email: string;
+  memberSince: string;
+  cart: {
+    items: {
+      productId: string;
+      name: string;
+      quantity: number;
+      /** What one costs now, after the product's discount. */
+      price: number;
+      lineTotal: number;
+    }[];
+    total: number;
+  };
+  /** The newest five. `status` is the delivery status. */
+  orders: {
+    id: number | string;
+    orderNumber: string;
+    placedAt: string;
+    status: OrderHistoryStatus;
+    total: number;
+    items: { name: string; quantity: number }[];
+  }[];
+  wishlist: {
+    productId: number | string;
+    name: string;
+    price: number;
+    inStock: boolean;
+  }[];
 }

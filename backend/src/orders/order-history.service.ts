@@ -40,11 +40,18 @@ const orderHistorySelect = (userId: string) => ({
 export class OrderHistoryService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  /** Only the orders of `userId`. Another customer's orders are never returned. */
-  async listForUser(userId: string): Promise<OrderHistoryItem[]> {
+  /**
+   * Only the orders of `userId`. Another customer's orders are never returned. With `latest`,
+   * only that many of the newest.
+   */
+  async listForUser(
+    userId: string,
+    latest?: number,
+  ): Promise<OrderHistoryItem[]> {
     const rows = await this.prisma.order.findMany({
       where: { userId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      ...(latest === undefined ? {} : { take: latest }),
       select: orderHistorySelect(userId),
     });
     return rows.map(toOrderHistoryItem);

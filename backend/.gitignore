@@ -8,3 +8,5 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 src/generated/
+# Files attached to support messages (SUPPORT_UPLOAD_DIR).
+var/

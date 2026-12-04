@@ -2,6 +2,7 @@ import type { ReactNode, RefObject } from "react";
 import { offlineNotice } from "../../utils/supportView";
 import { MessageComposer } from "./MessageComposer";
 import { SupportTimeline } from "./SupportTimeline";
+import { useAttachments, useFileDrop } from "./useAttachments";
 import type { ConversationState } from "./useConversation";
 
 /** "Close request", shown while the request can still be closed. */
@@ -71,9 +72,18 @@ export function ConversationView({
   const { thread, mode, loadFailed, busy, error, closed, reply } = conversation;
   const { status } = thread;
   const offline = offlineNotice(thread, hours);
+  const attachments = useAttachments(
+    // The caller mounts this again for another request.
+    "request",
+    conversation.files,
+    conversation.setFiles,
+    conversation.uploading,
+  );
+  const drop = useFileDrop(attachments.add, thread.status !== null && !closed && !busy);
 
   return (
-    <>
+    // No box of its own (display: contents): it only hears what is dragged over the chat.
+    <div className="support-drop" {...drop.handlers}>
       {thread.loaded ? (
         <SupportTimeline messages={thread.messages} events={thread.events} audience="customer" />
       ) : (
@@ -119,8 +129,10 @@ export function ConversationView({
           placeholder={status === "resolved" ? "Reply to reopen this request…" : "Write a reply…"}
           error={error}
           inputRef={inputRef}
+          attachments={attachments}
+          dragging={drop.dragging}
         />
       )}
-    </>
+    </div>
   );
 }

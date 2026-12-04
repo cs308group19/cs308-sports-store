@@ -8,6 +8,7 @@ import {
   sendMessage,
   SupportError,
   type SupportId,
+  type Upload,
 } from "../../services/supportApi";
 import {
   applyDetail,
@@ -64,8 +65,8 @@ export function useSupportThread(id: SupportId, onGone: () => void) {
   }, [id, load, update]);
 
   /** Throws a SupportError when the message was not saved. */
-  const send = async (text: string) => {
-    const posted = await sendMessage(id, text);
+  const send = async (text: string, upload?: Upload) => {
+    const posted = await sendMessage(id, text, upload);
     update((current) => applyMessage(current, posted.message));
     // A reply can reopen the request; the stream says so too, polling only every 5 seconds.
     void load().catch(() => undefined);
