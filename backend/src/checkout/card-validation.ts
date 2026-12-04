@@ -6,6 +6,7 @@ const expiryMonth = new Intl.DateTimeFormat('en-GB', {
 
 export function isCardNumber(value: unknown): boolean {
   if (typeof value !== 'string' || !/^\d{13,19}$/.test(value)) return false;
+  if (/^(\d)\1+$/.test(value)) return false;
 
   let sum = 0;
   for (let index = value.length - 1; index >= 0; index--) {

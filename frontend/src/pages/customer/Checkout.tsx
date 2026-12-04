@@ -250,7 +250,7 @@ export function Checkout({
             Back to cart
           </button>
           <small className="secure-note">
-            Test card 4242 4242 4242 4242 is approved, any other number is declined.
+            Use fictional card details for this simulation. For example, 4242 4242 4242 4242.
           </small>
         </aside>
       </form>
