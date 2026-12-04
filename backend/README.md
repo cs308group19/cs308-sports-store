@@ -273,7 +273,7 @@ The address alone is not enough, because registration marks every address as con
 - **Input:** 1 to 20 messages, `role` is `user` or `assistant`, each `content` 1 to 2000 characters after trimming, the last one from the user. Anything else is `400`; a body over 128 kB is `413`.
 - **Reply:** `products` holds up to 4 `{ id, name, brand, price, oldPrice?, stock, image, model }`: the products the tools returned *and* the reply names. `image` is the uploaded photo or `null`; the frontend then shows its catalogue photo for `model`. `contact` is present when the reply gives the support phone or email.
 - **Tools** (Gemini function calling, read only, at most 4 rounds per message): `search_products`, `get_product`, `my_orders` and `store_info`. They use the same services as the shop and order history pages. `my_orders` takes the customer from the session only and answers `signedIn: false` to guests and staff.
-- **Offline:** without `GEMINI_API_KEY` and `GEMINI_MODEL`, or when Gemini fails or takes more than 15 seconds for a call (30 for the whole reply), the answer is `503` with the contact details.
+- **Offline:** without `GEMINI_API_KEY` and `GEMINI_MODEL` the answer is a normal `200` with `offline: true`, the offline note as `reply` and the contact details (a missing key is not a failure, so the browser logs no error). When Gemini fails or takes more than 15 seconds for a call (30 for the whole reply), the answer is `503` with the contact details.
 - **Limit:** 20 messages a minute per signed-in user, or per IP address for guests (`429`), counted in memory. The general limit of 100 requests a minute per IP also applies.
 - **Privacy:** the server stores no conversation. Messages, and the tool results they lead to (for a signed-in customer: order numbers, dates, items, prices and status, but no name, email or address), are sent to Google to produce the reply. Google may use free-tier requests to improve its products, so type no personal data into a demo with a free key.
 - The instructions Rally follows are in `src/assistant/assistant.prompt.ts`.
@@ -283,10 +283,11 @@ The address alone is not enough, because registration marks every address as con
 ```bash
 npm run seed:demo                                   # one demo account per role (safe to re-run)
 npm run seed:catalogue                              # demo categories and products (adds missing rows only)
+npm run seed:demo-data                              # Casey's orders in every delivery status, a sold-out product, a comment waiting for approval (local database only)
 npm run user:set-role -- someone@example.com sales_manager
 ```
 
-Roles: `customer`, `product_manager`, `sales_manager`, `support_agent`. `set-role` is the only way to create staff; there is no HTTP endpoint for it. `seed:demo` and `seed:catalogue` refuse to run when `NODE_ENV=production`. `seed:catalogue` never changes a product that already exists, so re-running it keeps stock and manager edits.
+Roles: `customer`, `product_manager`, `sales_manager`, `support_agent`. `set-role` is the only way to create staff; there is no HTTP endpoint for it. `seed:demo` and `seed:catalogue` refuse to run when `NODE_ENV=production`. `seed:catalogue` never changes a product that already exists, so re-running it keeps stock and manager edits. `seed:demo-data` (SCRUM-118) must run after those two, refuses any database that is not on this machine, and adds nothing the second time. It makes the customer `casey@rally.store` / `Rally1234` with three orders (processing, in transit, delivered), an approved and a pending comment on the delivered order, and keeps `AD-FLTR-GRY` at stock 0. To start the demo over, drop the local database and run the three seeds again.
 
 | Role | Email | Password |
 |---|---|---|
@@ -324,6 +325,6 @@ backend/
 │   ├── deliveries/             product manager delivery list and status updates (SCRUM-34)
 │   ├── common/crypto/          AES-256-GCM field encryption
 │   ├── prisma/, supabase/      shared services
-│   └── scripts/                seed:demo, seed:catalogue and user:set-role
+│   └── scripts/                seed:demo, seed:catalogue, seed:demo-data and user:set-role
 └── test/                       e2e tests and test helpers
 ```

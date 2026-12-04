@@ -2472,3 +2472,169 @@ void test('the history filters and searches real rows', async () => {
   const agents = await support('get', 'staff/support/agents', agent);
   assert.ok(agents.body.some((row) => row.id === other.id));
 });
+
+// SCRUM-118. The demo seed on the real tables: orders in every delivery status through the real
+// checkout, a comment waiting for approval, a sold-out product, and nothing new the second time.
+void test('the demo seed fills a database once and changes nothing the second time', async () => {
+  const [
+    demo,
+    { CartService },
+    { CartViewService },
+    { CheckoutService },
+    { DeliveriesService },
+    { ReviewsService },
+  ] = await Promise.all([
+    import('../dist/scripts/demo-data.js'),
+    import('../dist/cart/cart.service.js'),
+    import('../dist/cart/cart.view.js'),
+    import('../dist/checkout/checkout.service.js'),
+    import('../dist/deliveries/deliveries.service.js'),
+    import('../dist/reviews/reviews.service.js'),
+  ]);
+
+  const managerId = await insertStaff(
+    'product_manager',
+    demo.PRODUCT_MANAGER_EMAIL,
+  );
+  const casey = randomUUID();
+  await sql('INSERT INTO auth.users (id) VALUES ($1)', [casey]);
+  await sql(
+    `INSERT INTO public.profiles (id, email, full_name, role)
+     VALUES ($1, $2, $3, 'customer')`,
+    [casey, demo.HISTORY_CUSTOMER.email, demo.HISTORY_CUSTOMER.fullName],
+  );
+  const { id: demoCategory } = await one(
+    `INSERT INTO public.categories (name, slug, display_order)
+     VALUES ('Demo seed', 'demo-seed', 99) RETURNING id`,
+  );
+  const models = [
+    ...new Set([
+      ...demo.DEMO_ORDERS.flatMap((order) => order.models),
+      demo.SOLD_OUT_MODEL,
+    ]),
+  ];
+  for (const model of models) {
+    await sql(
+      `INSERT INTO public.products
+         (sku, name, model, serial_number, description, category_id,
+          stock_quantity, price, discount_rate, popularity, distributor)
+       VALUES ($1, $2, $3, $4, 'Demo seed product', $5, $6, 60, 0, 0, 'Test distributor')`,
+      [
+        `SEED-${model}`,
+        `Seed ${model}`,
+        model,
+        `SN-${model}`,
+        demoCategory,
+        model === demo.SOLD_OUT_MODEL ? 0 : 10,
+      ],
+    );
+  }
+
+  const tools = {
+    prisma,
+    carts: app.get(CartService, { strict: false }),
+    cartView: app.get(CartViewService, { strict: false }),
+    checkout: app.get(CheckoutService, { strict: false }),
+    deliveries: app.get(DeliveriesService, { strict: false }),
+    reviews: app.get(ReviewsService, { strict: false }),
+  };
+  const state = async () => ({
+    orders: (
+      await sql(
+        'SELECT status, delivery_fee, total_amount FROM public.orders WHERE user_id = $1 ORDER BY id',
+        [casey],
+      )
+    ).rows,
+    deliveries: (
+      await sql(
+        `SELECT d.status FROM public.deliveries d WHERE d.customer_id = $1 ORDER BY d.id`,
+        [casey],
+      )
+    ).rows.map((row) => row.status),
+    reviews: (
+      await sql(
+        `SELECT comment_status, rating FROM public.reviews WHERE user_id = $1 ORDER BY id`,
+        [casey],
+      )
+    ).rows,
+    invoices: (
+      await one(
+        'SELECT count(*)::int AS n FROM public.invoices WHERE user_id = $1',
+        [casey],
+      )
+    ).n,
+    payments: (
+      await one(
+        `SELECT count(*)::int AS n FROM public.payments p JOIN public.orders o ON o.id = p.order_id WHERE o.user_id = $1`,
+        [casey],
+      )
+    ).n,
+    stock: (
+      await sql(
+        'SELECT model, stock_quantity FROM public.products WHERE category_id = $1 ORDER BY model',
+        [demoCategory],
+      )
+    ).rows,
+    cart: (
+      await one(
+        `SELECT count(*)::int AS n FROM public.cart_items ci JOIN public.carts c ON c.id = ci.cart_id WHERE c.user_id = $1`,
+        [casey],
+      )
+    ).n,
+  });
+
+  const first = await demo.seedDemoData(tools, casey);
+  assert.deepEqual(first, {
+    ordersCreated: 3,
+    ordersAlreadyThere: false,
+    soldOut: demo.SOLD_OUT_MODEL,
+  });
+  const afterFirst = await state();
+  assert.deepEqual(
+    afterFirst.orders
+      .map((row) => row.status)
+      .sort((a, b) => a.localeCompare(b)),
+    ['delivered', 'in_transit', 'processing'],
+  );
+  // One delivery row per product: 1 + 2 + 2, in every status.
+  assert.deepEqual(
+    [...afterFirst.deliveries].sort((a, b) => a.localeCompare(b)),
+    ['delivered', 'delivered', 'in_transit', 'in_transit', 'processing'],
+  );
+  assert.deepEqual(
+    afterFirst.reviews.map((row) => row.comment_status),
+    ['approved', 'pending'],
+  );
+  assert.deepEqual(
+    [afterFirst.invoices, afterFirst.payments, afterFirst.cart],
+    [3, 3, 0],
+  );
+  assert.equal(
+    afterFirst.stock.find((row) => row.model === demo.SOLD_OUT_MODEL)
+      .stock_quantity,
+    0,
+  );
+  assert.equal(
+    afterFirst.stock.find((row) => row.model === 'NK-AF1-WHT').stock_quantity,
+    9,
+  );
+  const pending = await one(
+    `SELECT comment FROM public.reviews WHERE user_id = $1 AND comment_status = 'pending'`,
+    [casey],
+  );
+  assert.match(pending.comment, /darker than in the photo/);
+  assert.equal(
+    (
+      await one(
+        `SELECT moderated_by FROM public.reviews WHERE user_id = $1 AND comment_status = 'approved'`,
+        [casey],
+      )
+    ).moderated_by,
+    managerId,
+  );
+
+  const second = await demo.seedDemoData(tools, casey);
+  assert.equal(second.ordersAlreadyThere, true);
+  assert.equal(second.ordersCreated, 0);
+  assert.deepEqual(await state(), afterFirst);
+});

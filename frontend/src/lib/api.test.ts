@@ -46,6 +46,7 @@ describe("apiFetchFile", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("/api/me/invoices/7/pdf", {
       headers: { Authorization: "Bearer token-123" },
+      signal: expect.any(AbortSignal),
     });
     expect(file.filename).toBe("INV-2026-000007.pdf");
     expect(await file.blob.text()).toBe("%PDF-1.3");
@@ -60,7 +61,10 @@ describe("apiFetchFile", () => {
     getSession.mockResolvedValue({ data: { session: null } });
     fetchMock.mockResolvedValue(new Response("x", { status: 200 }));
     await apiFetchFile("/me/invoices/7/pdf");
-    expect(fetchMock).toHaveBeenCalledWith("/api/me/invoices/7/pdf", { headers: {} });
+    expect(fetchMock).toHaveBeenCalledWith("/api/me/invoices/7/pdf", {
+      headers: {},
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it("turns a 404 into an ApiError with the server's message", async () => {

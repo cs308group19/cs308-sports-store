@@ -14,6 +14,7 @@ import { RallyIntro } from "../../components/home/RallyIntro";
 import { Trending } from "../../components/home/Trending";
 import type { HomeSection } from "../../components/layout/Header";
 import { Button } from "../../components/ui/Button";
+import { useWhileVisible } from "../../hooks/useWhileVisible";
 import { scrollToSection } from "../../utils/scrollToSection";
 
 /** SCRUM-13. Categories and product rows come from the API (most popular first). */
@@ -41,6 +42,7 @@ export function Home({
   const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [attempt, setAttempt] = useState(0);
+  const whileVisible = useWhileVisible();
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +98,7 @@ export function Home({
       )}
       <GearCards />
       <JournalSection openCategory={openCategory} />
-      <section id="sale" tabIndex={-1} className="sale-band">
+      <section id="sale" tabIndex={-1} className="sale-band" ref={whileVisible}>
         <div className="sale-glow" />
         <h2>
           Up to 30% off.

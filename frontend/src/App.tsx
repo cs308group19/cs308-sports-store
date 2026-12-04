@@ -11,6 +11,7 @@ import type { SessionUser } from "./auth/types";
 import { Footer } from "./components/layout/Footer";
 import { Header, type HomeSection } from "./components/layout/Header";
 import { Button } from "./components/ui/Button";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { Skeleton } from "./components/ui/Skeleton";
 import { Toast, type ToastContent } from "./components/ui/Toast";
 import { AuthPage } from "./pages/auth/AuthPage";
@@ -123,7 +124,12 @@ export default function App() {
     setReviewTarget((target) => target?.customerId === user?.id ? target : null);
   }, [user?.id]);
 
-  const navigate = (next: View, invoice: CheckoutInvoice | null = null, smooth = true) => {
+  // SCRUM-118. A new page starts at the top at once. Scrolling up slowly while the new page draws
+  // showed the bottom of a short page for a moment, and the footer jumped about.
+  const navigate = (next: View, invoice: CheckoutInvoice | null = null, _smooth = true) => {
+    // SCRUM-118. "Added to your cart" belongs to the page it was said on: on a phone it would sit
+    // over the Log in button of the next page. "View cart" itself comes through here too.
+    setToast((current) => (current && "added" in current ? null : current));
     setCheckoutInvoice(invoice);
     setHomeSection(null);
     selectSection(null);
@@ -135,7 +141,7 @@ export default function App() {
       setView("login");
       if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
       setMobileOpen(false);
-      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
       return;
     }
     if (staffViews.has(next) && (!user || user.role === "Customer")) {
@@ -144,7 +150,7 @@ export default function App() {
       setView("login");
       if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
       setMobileOpen(false);
-      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
       return;
     }
     if (next === "login") {
@@ -171,7 +177,7 @@ export default function App() {
             : "/",
     );
     setMobileOpen(false);
-    window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   /** Scrolls to a section of the home page, opening the home page first when needed. */
@@ -195,7 +201,7 @@ export default function App() {
     setView("support-request");
     window.history.pushState({}, "", supportPath(id));
     setMobileOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   /** The emailed link was used (or cannot work): its token leaves the address bar. */
@@ -519,7 +525,12 @@ export default function App() {
     return <SupportDesk notify={notify} />;
   })();
 
-  if (loading) return <div className="app app--shop" aria-busy="true" />;
+  if (loading)
+    return (
+      <div className="app app--shop app--booting" aria-busy="true">
+        <span className="spinner" role="status" aria-label="Loading" />
+      </div>
+    );
 
   return (
     <div className={`app ${staffViews.has(view) ? "app--staff" : "app--shop"}`}>
@@ -539,18 +550,26 @@ export default function App() {
         setMobileOpen={setMobileOpen}
       />
       {/* Every shop page except the home page sits on two soft glows. */}
-      <main className={view !== "home" && !staffViews.has(view) ? "glow-page" : undefined}>{screen}</main>
+      <main className={view !== "home" && !staffViews.has(view) ? "glow-page" : undefined}>
+        {/* SCRUM-118. A page that fails to draw shows a message with "Try again"; the header, the
+            footer and the chat stay. Opening another page starts it over. */}
+        <ErrorBoundary resetKey={`${view}:${supportRoute.requestId ?? ""}:${user?.id ?? ""}`}>
+          {screen}
+        </ErrorBoundary>
+      </main>
       {role === "Customer" && (
         <Footer navigate={navigate} openCategory={openCategory} goToSection={goToSection} signedIn={Boolean(user)} />
       )}
       {/* Rally is for shoppers: staff pages and staff accounts have no chat bubble. */}
       {role === "Customer" && !staffViews.has(view) && (
-        <RallyAssistant
-          userId={user?.id ?? null}
-          name={user ? firstName(user.name) : undefined}
-          openProduct={openProduct}
-          openSupportRequests={() => navigate("support-requests")}
-        />
+        <ErrorBoundary what="chat">
+          <RallyAssistant
+            userId={user?.id ?? null}
+            name={user ? firstName(user.name) : undefined}
+            openProduct={openProduct}
+            openSupportRequests={() => navigate("support-requests")}
+          />
+        </ErrorBoundary>
       )}
       {toast && <Toast toast={toast} onViewCart={() => navigate("cart")} />}
     </div>

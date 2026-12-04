@@ -1,13 +1,20 @@
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 import type { Product } from "../../types/models";
 import { prefersReducedMotion } from "../../hooks/useMediaQuery";
 import { useRafScroll } from "../../hooks/useRafScroll";
+import { useWhileVisible } from "../../hooks/useWhileVisible";
 import { shortMoney } from "../../utils/format";
+import { moveAlong } from "../../utils/ballMotion";
 import { clamp } from "../../utils/motion";
 import { scrollToSection } from "../../utils/scrollToSection";
 
 /** One rally: the ball goes right, bounces, and comes back. */
 const RALLY_PATH = "M80 430 Q 400 80 700 690 Q 880 380 1360 420 Q 1040 60 760 690 Q 560 380 80 430";
+
+const RALLY_SECONDS = 7;
+/** The tail is about 260 units of the 3218 long path: 48 dots, 5 or 6 units apart. */
+const TRAIL_DOTS = 48;
+const TRAIL_STEP_SECONDS = (RALLY_SECONDS * 260) / 3218 / TRAIL_DOTS;
 
 const TICKER = ["NIKE", "ADIDAS", "PUMA", "VANS", "CONVERSE", "ASICS", "NEW BALANCE", "SPALDING", "EVERY BRAND · EVERY GAME"];
 
@@ -36,7 +43,37 @@ export function RallyIntro({
   drop: Product | undefined;
   openProduct: (p: Product) => void;
 }) {
-  const section = useRef<HTMLElement>(null);
+  const section = useRef<HTMLElement | null>(null);
+  const whileVisible = useWhileVisible();
+  // The tail behind the ball: small dots, each a few milliseconds behind the one before.
+  const startTrail = useCallback((group: SVGGElement | null) => {
+    if (!group || prefersReducedMotion()) return undefined;
+    const stops = Array.from({ length: TRAIL_DOTS }, (_, index) => {
+      const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      const fade = 1 - index / TRAIL_DOTS;
+      dot.setAttribute("r", (1.2 + 1.8 * fade).toFixed(2));
+      dot.setAttribute("fill", "#38B6F0");
+      dot.setAttribute("opacity", (0.15 + 0.85 * fade).toFixed(2));
+      group.append(dot);
+      return moveAlong(dot, RALLY_PATH, RALLY_SECONDS, false, (index + 1) * TRAIL_STEP_SECONDS);
+    });
+    return () => {
+      for (const stop of stops) stop();
+      group.replaceChildren();
+    };
+  }, []);
+  const startBall = useCallback(
+    (element: SVGCircleElement | null) =>
+      element ? moveAlong(element, RALLY_PATH, RALLY_SECONDS, prefersReducedMotion()) : undefined,
+    [],
+  );
+  const attach = useCallback(
+    (element: HTMLElement | null) => {
+      section.current = element;
+      return whileVisible(element);
+    },
+    [whileVisible],
+  );
 
   useRafScroll(() => {
     const element = section.current;
@@ -47,7 +84,7 @@ export function RallyIntro({
   });
 
   return (
-    <section className="intro" ref={section}>
+    <section className="intro" ref={attach}>
       <div className="intro-glow blue" />
       <div className="intro-glow orange" />
       <div className="intro-lines" />
@@ -64,10 +101,13 @@ export function RallyIntro({
       </svg>
       <svg className="intro-rally" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="none">
         <path d={RALLY_PATH} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="2" strokeDasharray="2 10" />
-        <path className="rally-trail" d={RALLY_PATH} fill="none" stroke="#38B6F0" strokeWidth="3" strokeLinecap="round" />
-        <circle className="rally-ball" r="11" fill="#FC734D">
-          <animateMotion dur="7s" repeatCount="indefinite" path={RALLY_PATH} />
-        </circle>
+        <g className="rally-trail" ref={startTrail} />
+        <circle
+          className="rally-ball"
+          r="11"
+          fill="#FC734D"
+          ref={startBall}
+        />
       </svg>
 
       <div className="intro-content">

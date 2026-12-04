@@ -75,6 +75,13 @@ describe("sendChat", () => {
     await expect(sendChat(turns)).resolves.toEqual({ reply: "ok", products: [product], contact });
   });
 
+  it("reports offline, with the contact details, when the backend answers 200 and says Rally is offline", async () => {
+    fetchMock.mockResolvedValue(
+      json({ reply: "Rally is offline right now.", products: [], contact, offline: true }),
+    );
+    await expect(failure(sendChat(turns))).resolves.toMatchObject({ kind: "offline", contact });
+  });
+
   it("reports offline with the contact details the backend sent with a 503", async () => {
     fetchMock.mockResolvedValue(json({ statusCode: 503, contact }, 503));
     await expect(failure(sendChat(turns))).resolves.toMatchObject({ kind: "offline", contact });

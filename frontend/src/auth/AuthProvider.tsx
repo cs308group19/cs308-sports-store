@@ -41,6 +41,13 @@ export class AccountCreatedError extends Error {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/**
+ * SCRUM-118. How long the page waits for the saved session to be checked. If the sign-in service
+ * does not answer, the store opens as for a guest instead of showing nothing; the check goes on in
+ * the background and signs the person in when it finishes.
+ */
+export const SESSION_CHECK_LIMIT_MS = 8_000;
+
 async function fetchCurrentUser(): Promise<SessionUser> {
   const me = await apiFetch<MeResponse>("/auth/me");
   return {
@@ -104,6 +111,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void syncWithStoredSession().finally(() => {
       if (!cancelled) setLoading(false);
     });
+    const giveUpWaiting = setTimeout(() => {
+      if (!cancelled) setLoading(false);
+    }, SESSION_CHECK_LIMIT_MS);
 
     // Only synchronous work here: calling Supabase from this callback can deadlock, so the
     // profile is loaded in a later task.
@@ -118,6 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       cancelled = true;
+      clearTimeout(giveUpWaiting);
       listener.subscription.unsubscribe();
     };
   }, [applyUser]);

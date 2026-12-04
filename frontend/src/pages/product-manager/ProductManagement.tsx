@@ -124,7 +124,7 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
               <tr key={p.id}>
                 <td>
                   <div className="table-product">
-                    <img src={p.image} alt="" />
+                    <img src={p.image} alt="" width="44" height="44" loading="lazy" />
                     <div>
                       <b>{p.name}</b>
                       <small>{p.model}</small>

@@ -197,7 +197,7 @@ export function Checkout({
           <h2>Your order</h2>
           {cart.items.map((line) => (
             <div className="summary-line" key={line.productId}>
-              <img src={cartLineImage(line)} alt="" width="64" height="64" />
+              <img src={cartLineImage(line)} alt="" width="64" height="64" loading="lazy" />
               <span>
                 <b>{line.name}</b>
                 <small>Qty {line.quantity}</small>

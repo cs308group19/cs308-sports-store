@@ -93,7 +93,9 @@ export class AssistantService {
     messages: ChatMessageDto[],
     context: ToolContext,
   ): Promise<AssistantReply> {
-    if (!this.gemini.configured) throw this.offline();
+    // Without a key Rally is simply not available: a normal answer, not a failed request, so the
+    // browser does not log an error every time someone opens the chat on a machine without one.
+    if (!this.gemini.configured) return this.notAvailable();
 
     const system = systemPrompt({ signedIn: context.customerId !== null });
     const contents = toContents(messages);
@@ -189,6 +191,15 @@ export class AssistantService {
       reply,
       products: mentionedProducts(reply, found),
       ...(mentionsContact(reply, contact) ? { contact } : {}),
+    };
+  }
+
+  private notAvailable(): AssistantReply {
+    return {
+      reply: OFFLINE_MESSAGE,
+      products: [],
+      contact: this.contact(),
+      offline: true,
     };
   }
 

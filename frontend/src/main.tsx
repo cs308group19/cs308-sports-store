@@ -2,9 +2,16 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { missingEnv } from "./config/env";
 import { SetupMessage } from "./config/SetupMessage";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { syncTabVisibility } from "./utils/tabVisibility";
+import "./styles/fonts.css";
 import "./styles/global.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
+
+// SCRUM-118. While the tab is hidden, every animation pauses.
+document.addEventListener("visibilitychange", () => syncTabVisibility());
+syncTabVisibility();
 
 // SCRUM-67. Check the settings before loading the app: lib/supabase throws while it loads when
 // they are missing, which used to leave a blank page. The app is imported only after the check.
@@ -21,9 +28,12 @@ if (missing.length > 0) {
     ([{ default: App }, { AuthProvider }]) => {
       root.render(
         <React.StrictMode>
-          <AuthProvider>
-            <App />
-          </AuthProvider>
+          {/* The last safety net: if the app itself cannot draw, say so instead of showing nothing. */}
+          <ErrorBoundary>
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </ErrorBoundary>
         </React.StrictMode>,
       );
     },

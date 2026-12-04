@@ -45,6 +45,7 @@ export function ProductDetail({
 }) {
   const [product, setProduct] = useState<Product>(initial);
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
   const prevInitial = useRef(initial);
   const [zoomed, setZoomed] = useState(false);
   const photo = useRef<HTMLButtonElement>(null);
@@ -73,7 +74,7 @@ export function ProductDetail({
     return () => {
       cancelled = true;
     };
-  }, [initial, refreshKey]);
+  }, [initial, refreshKey, attempt]);
 
   if (state.status === "not-found") {
     return (
@@ -261,13 +262,13 @@ export function ProductDetail({
           action="Write a review"
           onAction={() => navigate("orders")}
         />
-        <ReviewList state={state} />
+        <ReviewList state={state} retry={() => setAttempt((n) => n + 1)} />
       </section>
     </div>
   );
 }
 
-function ReviewList({ state }: { state: LoadState }) {
+function ReviewList({ state, retry }: { state: LoadState; retry: () => void }) {
   if (state.status === "loading")
     return (
       <div className="review-cards">
@@ -278,7 +279,13 @@ function ReviewList({ state }: { state: LoadState }) {
         <Skeleton className="review-skeleton" />
       </div>
     );
-  if (state.status !== "ready") return <p className="empty">Reviews could not be loaded.</p>;
+  if (state.status !== "ready")
+    return (
+      <div className="empty" role="alert">
+        <p>Reviews could not be loaded.</p>
+        <Button onClick={retry}>Try again</Button>
+      </div>
+    );
   if (state.comments.length === 0)
     return <p className="empty">No approved comments yet. Customers can review after delivery.</p>;
 

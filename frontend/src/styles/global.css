@@ -2050,9 +2050,9 @@ td {
   height: 100%;
 }
 .rally-trail {
-  stroke-dasharray: 260 2958;
-  filter: drop-shadow(0 0 8px var(--accent));
-  animation: rallydash 7s linear infinite;
+  /* SCRUM-118. Dots moved with transform, not a dash redrawn every frame (see RallyIntro.tsx). A
+     blur on the group would be redrawn every frame too, so the dots have none. */
+  pointer-events: none;
 }
 .rally-ball {
   filter: drop-shadow(0 0 14px var(--hot));
@@ -2116,8 +2116,7 @@ td {
   padding: 10px 20px 10px 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--r-md);
-  background: rgba(12, 20, 27, 0.7);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 20, 27, 0.8);
   color: #fff;
   text-align: left;
   opacity: calc(1 - var(--sink, 0) * 0.85);
@@ -2156,8 +2155,7 @@ td {
   left: 0;
   overflow: hidden;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(2, 7, 10, 0.55);
-  backdrop-filter: blur(8px);
+  background: rgba(2, 7, 10, 0.7);
 }
 .ticker-run {
   display: flex;
@@ -2637,8 +2635,7 @@ td {
   left: 14px;
   padding: 6px 12px;
   border-radius: var(--r-pill);
-  background: rgba(2, 7, 10, 0.6);
-  backdrop-filter: blur(8px);
+  background: rgba(2, 7, 10, 0.75);
   font-size: 12px;
   font-weight: 600;
 }
@@ -2755,8 +2752,7 @@ footer {
   padding: 10px 18px 10px 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--r-pill);
-  background: rgba(12, 20, 27, 0.94);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 20, 27, 0.96);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   color: #fff;
   font-size: 14px;
@@ -2790,6 +2786,18 @@ footer {
 }
 .cart-count {
   animation: pop 0.45s ease-out;
+}
+
+/* SCRUM-118. Looping animations stop while their section is scrolled away (useWhileVisible) and
+   while the tab is hidden (main.tsx). Nobody can see them, and they still cost paint time. */
+[data-offscreen="true"],
+[data-offscreen="true"] *,
+[data-offscreen="true"] *::before,
+[data-offscreen="true"] *::after,
+html[data-tab-hidden="true"] *,
+html[data-tab-hidden="true"] *::before,
+html[data-tab-hidden="true"] *::after {
+  animation-play-state: paused !important;
 }
 
 @keyframes drift1 {
@@ -3220,9 +3228,12 @@ footer {
   font-weight: 700;
 }
 .result-count {
+  /* A fixed height, so the grid below does not move when the count replaces its placeholder. */
+  min-height: 20px;
   margin-bottom: 16px;
   color: var(--muted);
   font-size: 13px;
+  line-height: 20px;
 }
 
 /* Product page */
@@ -3494,8 +3505,9 @@ footer {
 .app--shop .form-card {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 26px;
-  background: rgba(12, 20, 27, 0.85);
-  backdrop-filter: blur(12px);
+  /* SCRUM-118. No backdrop blur on cards and lists: it is redrawn for every card on every scroll
+     frame. The background is a little more solid instead. */
+  background: rgba(12, 20, 27, 0.9);
 }
 
 /* Cart */
@@ -4746,9 +4758,22 @@ footer {
     bottom 0.55s var(--ease-out),
     background 0.4s;
 }
-/* The breathing glow is on the container: inside it, overflow: hidden would cut it off. */
+/* The closed bubble breathes (transform only). SCRUM-118. Its ring used to be a box-shadow that grew
+   and faded, which repainted every frame; it is now a pseudo-element moved with transform and
+   opacity. overflow: clip lets the ring show a little outside the bubble. */
 .rally:not(.is-open) {
   animation: rally-breathe 3s ease-in-out infinite;
+  overflow: clip;
+  overflow-clip-margin: 16px;
+}
+.rally:not(.is-open)::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border: 6px solid rgba(56, 182, 240, 0.35);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: rally-pulse 3s ease-in-out infinite;
 }
 .rally.is-open {
   width: 400px;
@@ -5027,15 +5052,20 @@ footer {
   0%,
   100% {
     transform: scale(1);
-    box-shadow:
-      0 30px 80px rgba(0, 0, 0, 0.55),
-      0 0 0 0 rgba(56, 182, 240, 0.35);
   }
   50% {
     transform: scale(1.05);
-    box-shadow:
-      0 30px 80px rgba(0, 0, 0, 0.55),
-      0 0 0 12px rgba(56, 182, 240, 0);
+  }
+}
+@keyframes rally-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0;
   }
 }
 @keyframes rally-fade {
@@ -5107,7 +5137,8 @@ footer {
 }
 @media (prefers-reduced-motion: reduce) {
   .rally,
-  .rally:not(.is-open) {
+  .rally:not(.is-open),
+  .rally:not(.is-open)::before {
     animation: none;
     transition: none;
   }
@@ -5735,4 +5766,47 @@ footer {
   background: var(--soft);
   padding: 2px 6px;
   border-radius: 4px;
+}
+
+/* ---------- A page or the chat that failed to draw (components/ui/ErrorBoundary.tsx, SCRUM-118) ---------- */
+.boundary-page {
+  padding-top: 120px;
+  padding-bottom: 120px;
+}
+.boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+.boundary-chat {
+  position: fixed;
+  z-index: 50;
+  right: 28px;
+  bottom: 28px;
+  display: grid;
+  gap: 10px;
+  max-width: min(320px, calc(100vw - 56px));
+  padding: 16px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  background: rgba(11, 22, 32, 0.96);
+  color: #fff;
+}
+.boundary-chat p {
+  margin: 0;
+}
+
+/* While the saved session is checked: a spinner, never a blank screen (SCRUM-118). */
+.app--booting {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+}
+
+/* SCRUM-118. A shop page is always at least one screen tall, so the footer stays below the fold
+   while a page is still loading and does not jump up and down when its content arrives. */
+.app--shop > main {
+  min-height: 100vh;
+  min-height: 100svh;
 }
