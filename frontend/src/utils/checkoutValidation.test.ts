@@ -22,6 +22,7 @@ describe("checkout form validation", () => {
     { deliveryAddress: "" },
     { cardholderName: "4242" },
     { cardNumber: "4242 4242 4242 4243" },
+    { cardNumber: "0000 0000 0000 0000" },
     { expiry: "13/27" },
     { expiry: "12/26" },
     { cvv: "97310" },

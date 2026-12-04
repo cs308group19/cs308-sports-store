@@ -1,16 +1,9 @@
-import { HttpException, HttpStatus } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../auth/auth.types.js';
 import type { InvoicesService } from '../invoices/invoices.service.js';
 import { CheckoutController } from './checkout.controller.js';
 import type { CheckoutDto } from './checkout.dto.js';
 import type { CheckoutService } from './checkout.service.js';
-
-/**
- * SCRUM-62 (regression tests for checkout). The mock bank decides before anything is written: a
- * declined card answers 402 without calling the order service, and an approved card passes only
- * the brand and last four digits on.
- */
 
 const checkout = { placeOrder: vi.fn() };
 const invoices = { sendInvoiceEmail: vi.fn() };
@@ -42,46 +35,33 @@ beforeEach(() => {
   invoices.sendInvoiceEmail.mockResolvedValue(undefined);
 });
 
-describe('CheckoutController.placeOrder, declined payment', () => {
-  it.each([
-    ['the demo decline card', '4000000000000002'],
-    ['another valid card number', '4012888888881881'],
-  ])('answers 402 for %s and writes nothing', async (_case, cardNumber) => {
-    const error = await controller
-      .placeOrder(user, body(cardNumber))
-      .catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(HttpException);
-    expect((error as HttpException).getStatus()).toBe(
-      HttpStatus.PAYMENT_REQUIRED,
-    );
-    expect((error as HttpException).getResponse()).toEqual({
-      statusCode: 402,
-      message: 'Payment was declined.',
-      error: 'Payment Required',
-    });
-    expect(checkout.placeOrder).not.toHaveBeenCalled();
-    expect(invoices.sendInvoiceEmail).not.toHaveBeenCalled();
-  });
-});
-
 describe('CheckoutController.placeOrder, approved payment', () => {
-  it('places the order with the delivery details and only the card brand and last four digits', async () => {
-    await controller.placeOrder(user, body());
+  it.each([
+    ['Visa', '4242424242424242', '4242'],
+    ['Mastercard', '2223000048400011', '0011'],
+    ['Amex', '378282246310005', '0005'],
+    ['Card', '6011111111111117', '1117'],
+  ])(
+    'passes on only the %s label and the last four card digits',
+    async (cardBrand, cardNumber, cardLast4) => {
+      const input = body(cardNumber);
+      await controller.placeOrder(user, input);
 
-    expect(checkout.placeOrder).toHaveBeenCalledWith(
-      user.id,
-      {
-        deliveryRecipient: 'Deniz Yılmaz',
-        deliveryAddress: '123 Fast Lane, Istanbul',
-      },
-      { cardBrand: 'Visa', cardLast4: '4242' },
-      body().reviewedCart,
-    );
-    const passedOn = JSON.stringify(checkout.placeOrder.mock.calls);
-    expect(passedOn).not.toContain('4242424242424242');
-    expect(passedOn).not.toContain('9731');
-  });
+      expect(checkout.placeOrder).toHaveBeenCalledWith(
+        user.id,
+        {
+          deliveryRecipient: 'Deniz Yılmaz',
+          deliveryAddress: '123 Fast Lane, Istanbul',
+        },
+        { cardBrand, cardLast4 },
+        input.reviewedCart,
+      );
+      const passedOn = JSON.stringify(checkout.placeOrder.mock.calls);
+      expect(passedOn).not.toContain(cardNumber);
+      expect(passedOn).not.toContain(input.cvv);
+      expect(passedOn).not.toContain(input.expiry);
+    },
+  );
 
   it('returns the order ids and sends the invoice email for that invoice', async () => {
     await expect(controller.placeOrder(user, body())).resolves.toEqual(ORDER);

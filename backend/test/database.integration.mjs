@@ -793,7 +793,7 @@ void test('the last item sold makes the product out of stock on the page and in 
   assert.equal(item.stock, 0);
 });
 
-void test('declined checkout changes no records, product stock or cart items', async () => {
+void test('checkout with an invalid card changes no records, product stock or cart items', async () => {
   const account = await checkoutCustomer();
   const product = await checkoutProduct('Checkout decline product');
   await cartAdd(account, product, 2);
@@ -806,8 +806,8 @@ void test('declined checkout changes no records, product stock or cart items', a
   const mailCount = invoiceEmails.length;
 
   await checkout(account, await reviewedCartFor(account), {
-    cardNumber: '4000 0000 0000 0002',
-  }).expect(402);
+    cardNumber: '4242 4242 4242 4243',
+  }).expect(400);
 
   assert.deepEqual(await checkoutCounts(account), counts);
   assert.deepEqual(await productStock(product), stock);

@@ -1,18 +1,11 @@
-import {
-  Body,
-  Controller,
-  HttpException,
-  HttpStatus,
-  Inject,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, Inject, Post } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Roles } from '../auth/decorators.js';
 import { UserRole } from '../auth/roles.js';
 import { InvoicesService } from '../invoices/invoices.service.js';
 import { CheckoutDto } from './checkout.dto.js';
 import { CheckoutService, type CheckoutResponse } from './checkout.service.js';
-import { authorizeMockPayment } from './mock-bank.js';
+import { mockPaymentCardDetails } from './mock-bank.js';
 
 @Roles(UserRole.customer)
 @Controller('me/checkout')
@@ -27,25 +20,13 @@ export class CheckoutController {
     @CurrentUser() user: AuthUser,
     @Body() body: CheckoutDto,
   ): Promise<CheckoutResponse> {
-    const card = authorizeMockPayment(body.cardNumber);
-    if (!card) {
-      throw new HttpException(
-        {
-          statusCode: HttpStatus.PAYMENT_REQUIRED,
-          message: 'Payment was declined.',
-          error: 'Payment Required',
-        },
-        HttpStatus.PAYMENT_REQUIRED,
-      );
-    }
-
     const order = await this.checkout.placeOrder(
       user.id,
       {
         deliveryRecipient: body.deliveryRecipient,
         deliveryAddress: body.deliveryAddress,
       },
-      card,
+      mockPaymentCardDetails(body.cardNumber),
       body.reviewedCart,
     );
     void this.invoices.sendInvoiceEmail(order.invoiceId);
