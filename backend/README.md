@@ -256,7 +256,7 @@ The link opens that one request. Nothing lists requests by email address.
 1. `X-Support-Token` has a token that opens it (this browser created it, or opened its emailed link), and
 2. its email address is the account's address, confirmed in Supabase Auth.
 
-The address alone is not enough, because registration marks every address as confirmed without proving it (`email_confirm: true`). Anyone could otherwise register with another person's address and read their conversations. A moved request gets `customer_id`, loses all guest tokens and its emailed link, and gets the history line "Linked to your account" (the status and the place in the queue stay). A customer can end up with two open requests this way; creating then returns the newest.
+The address alone is not enough. Public sign-up confirms an address only after its owner clicks **Confirm email** in the emailed link, but the seed scripts still mark their accounts as confirmed without proof (`email_confirm: true`), so the token is required as well. A moved request gets `customer_id`, loses all guest tokens and its emailed link, and gets the history line "Linked to your account" (the status and the place in the queue stay). A customer can end up with two open requests this way; creating then returns the newest.
 
 ### Limits and privacy
 
