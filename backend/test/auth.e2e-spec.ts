@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { JWKS } from '../src/auth/jwks.js';
 import { FieldEncryptionService } from '../src/common/crypto/field-encryption.service.js';
+import { MAIL_TRANSPORT } from '../src/mail/mail.transport.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js';
 
@@ -26,7 +27,9 @@ describe('Authentication and role protection (e2e)', () => {
     onModuleDestroy: () => undefined,
   };
   const createUser = vi.fn();
+  const generateLink = vi.fn();
   const deleteUser = vi.fn();
+  const sendMail = vi.fn();
   let encryption: InstanceType<typeof FieldEncryptionService>;
 
   const bearer = async (id: string) => `Bearer ${await jwt.sign({ sub: id })}`;
@@ -39,7 +42,9 @@ describe('Authentication and role protection (e2e)', () => {
       .overrideProvider(PrismaService)
       .useValue(prisma)
       .overrideProvider(SupabaseAdminService)
-      .useValue({ auth: { createUser, deleteUser } })
+      .useValue({ auth: { createUser, generateLink, deleteUser } })
+      .overrideProvider(MAIL_TRANSPORT)
+      .useValue({ sendMail })
       .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
@@ -54,7 +59,9 @@ describe('Authentication and role protection (e2e)', () => {
   beforeEach(() => {
     profiles.clear();
     createUser.mockReset();
+    generateLink.mockReset();
     deleteUser.mockReset();
+    sendMail.mockReset();
     prisma.profile.create.mockClear();
     profiles.set(
       'customer-1',
@@ -226,9 +233,16 @@ describe('Authentication and role protection (e2e)', () => {
       password: 'Rally1234',
     };
 
-    it('creates a customer and returns no secrets', async () => {
+    it('creates an unconfirmed customer and sends the token only by email', async () => {
       createUser.mockResolvedValue({
         data: { user: { id: 'new-user' } },
+        error: null,
+      });
+      generateLink.mockResolvedValue({
+        data: {
+          user: { id: 'new-user' },
+          properties: { hashed_token: 'new-user-token' },
+        },
         error: null,
       });
 
@@ -242,6 +256,19 @@ describe('Authentication and role protection (e2e)', () => {
         email: 'alex@example.com',
         role: 'customer',
       });
+      expect(createUser).toHaveBeenCalledWith({
+        email: 'alex@example.com',
+        email_confirm: false,
+        password: body.password,
+      });
+      expect(sendMail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: { address: 'alex@example.com', name: '' },
+          text: expect.stringContaining(
+            '/auth/confirm#confirm-email=new-user-token',
+          ),
+        }),
+      );
       const stored = prisma.profile.create.mock.calls[0][0].data as Record<
         string,
         unknown

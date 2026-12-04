@@ -21,4 +21,9 @@ describe("signInErrorMessage", () => {
     ).toBe("Too many requests");
     expect(signInErrorMessage({ message: "Network error" })).toBe("Network error");
   });
+
+  it("directs unconfirmed users to the link sent during sign-up", () => {
+    expect(signInErrorMessage({ code: "email_not_confirmed", message: "Email not confirmed" }))
+      .toBe("Open the confirmation link in your email before logging in.");
+  });
 });

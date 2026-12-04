@@ -13,7 +13,7 @@ NestJS API for the CS308 online store (Team 19). It verifies Supabase logins, en
 
 ## How authentication works
 
-1. **Register** (`POST /api/auth/register`): the body is validated (name, tax ID, email, address, password rules). The backend creates the Supabase auth user with the secret key, then writes the `profiles` row. If the profile cannot be written, the auth user is deleted again. Every new account is a **customer**. A request that contains a `role` field is rejected.
+1. **Register** (`POST /api/auth/register`): the backend validates the request and creates an unconfirmed Supabase user and a **customer** profile. It then emails a one-time Supabase signup link through the store's SMTP server. The address becomes confirmed when the recipient opens the link and clicks **Confirm email**. If profile creation or email sending fails, the backend rolls back the account so the customer can retry. The endpoint rejects any request that supplies a `role`.
 2. **Log in**: the browser calls Supabase `signInWithPassword` directly. Passwords never touch this API, and Supabase stores them hashed.
 3. **Every other request**: `SupabaseJwtGuard` checks the token's signature against the project's public keys (JWKS), plus issuer, audience and expiry. It then loads the user's row from `profiles`. The **role is read from the database on every request**, so a role change applies immediately; the `user_role` claim inside the token is only a hint for the UI.
 4. **Roles**: `@Roles(UserRole.sales_manager)` on a route lets only that role in (403 otherwise). Routes without it need any signed-in user. `@Public()` opens a route to guests (used by `/auth/register` and `/health`).
@@ -45,7 +45,7 @@ npm run start:dev      # http://localhost:3000/api
 | `SUPPORT_TIMEZONE` | Optional. The IANA time zone of that schedule. Default `Europe/Istanbul` |
 | `SUPPORT_LINK_SECRET` | **Required.** At least 32 characters (`openssl rand -base64 32`). Signs the private link in support emails. Use the same value wherever the API runs; changing it breaks links already sent |
 | `APP_URL` | Optional locally (default `http://localhost:5173`), **set it in production**: the address of the store's pages, used for links in emails |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional. Where the invoice email goes. The default is a local [Mailpit](https://mailpit.axllent.org) (`localhost:1025`, no login, read the mail at http://localhost:8025). For [Ethereal](https://ethereal.email) put its test account here. Set `SMTP_USER` and `SMTP_PASS` together or not at all. Never commit a real password |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | SMTP settings for signup, invoice, and support emails. The default is a local [Mailpit](https://mailpit.axllent.org) (`localhost:1025`, no login, read the mail at http://localhost:8025). For [Ethereal](https://ethereal.email) put its test account here. Set both `SMTP_USER` and `SMTP_PASS` when authenticating. Never commit a real password |
 
 ### One-time Supabase dashboard settings
 
@@ -53,6 +53,8 @@ npm run start:dev      # http://localhost:3000/api
 2. Authentication → Password: minimum length 8, required characters "lowercase, uppercase letters and digits".
 3. Authentication → Hooks → **Custom Access Token** → choose `public.custom_access_token_hook`.
 4. Project Settings → **JWT Keys**: the project must sign tokens with **JWT signing keys** (asymmetric, published as a JWKS), which new projects do by default. An older project that still uses the **legacy JWT secret** signs with HS256, and every login fails with 401 "Invalid or expired token" (the API logs a warning saying so). Migrate the project to signing keys, or, as a stopgap, put the legacy secret in `SUPABASE_JWT_SECRET`.
+
+To try a customer signup locally, start Mailpit and the frontend. Register with a test address, find the confirmation email at http://localhost:8025, and open its link. Click **Confirm email** to activate the account and enter the store.
 
 ### Database
 
@@ -254,7 +256,7 @@ The link opens that one request. Nothing lists requests by email address.
 1. `X-Support-Token` has a token that opens it (this browser created it, or opened its emailed link), and
 2. its email address is the account's address, confirmed in Supabase Auth.
 
-The address alone is not enough, because registration marks every address as confirmed without proving it (`email_confirm: true`). Anyone could otherwise register with another person's address and read their conversations. A moved request gets `customer_id`, loses all guest tokens and its emailed link, and gets the history line "Linked to your account" (the status and the place in the queue stay). A customer can end up with two open requests this way; creating then returns the newest.
+The address alone is not enough. Public sign-up confirms an address only after its owner clicks **Confirm email** in the emailed link, but the seed scripts still mark their accounts as confirmed without proof (`email_confirm: true`), so the token is required as well. A moved request gets `customer_id`, loses all guest tokens and its emailed link, and gets the history line "Linked to your account" (the status and the place in the queue stay). A customer can end up with two open requests this way; creating then returns the newest.
 
 ### Limits and privacy
 

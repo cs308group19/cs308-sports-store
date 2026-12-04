@@ -16,12 +16,20 @@ syncTabVisibility();
 // SCRUM-67. Check the settings before loading the app: lib/supabase throws while it loads when
 // they are missing, which used to leave a blank page. The app is imported only after the check.
 const missing = missingEnv(import.meta.env);
+const confirmationToken =
+  window.location.pathname === "/auth/confirm"
+    ? new URLSearchParams(window.location.hash.slice(1)).get("confirm-email") ?? ""
+    : null;
 
 if (missing.length > 0) {
   console.error(
     `Missing frontend settings: ${missing.join(", ")}. Copy frontend/.env.example to frontend/.env.`,
   );
   root.render(<SetupMessage missing={missing} />);
+} else if (confirmationToken !== null) {
+  void import("./pages/auth/ConfirmEmailPage").then(({ ConfirmEmailPage }) => {
+    root.render(<ConfirmEmailPage tokenHash={confirmationToken} />);
+  });
 } else {
   // Not top-level await: the default Vite build target does not support it.
   void Promise.all([import("./App"), import("./auth/AuthProvider")]).then(

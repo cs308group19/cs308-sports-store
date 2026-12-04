@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { demoAccounts } from "../../auth/demoAccounts";
 import { passwordProblem } from "../../auth/passwordPolicy";
 import type { SessionUser } from "../../auth/types";
-import { AccountCreatedError, useAuth } from "../../auth/AuthProvider";
+import { useAuth } from "../../auth/AuthProvider";
+import { normalizeEmail } from "../../auth/signIn";
 import { Button } from "../../components/ui/Button";
 import { Icon } from "../../components/ui/Icon";
 import { Logo } from "../../components/ui/Logo";
@@ -28,6 +29,7 @@ export function AuthPage({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState("");
 
   const switchTab = (next: "login" | "signup") => {
     setTab(next);
@@ -62,19 +64,21 @@ export function AuthPage({
     }
     setSubmitting(true);
     setError("");
+    const email = normalizeEmail(String(data.get("email")));
     try {
-      const account = await register({
+      await register({
         fullName: String(data.get("fullName")),
         taxId: String(data.get("taxId")),
-        email: String(data.get("email")),
+        email,
         homeAddress: String(data.get("address")),
         password,
       });
-      onAuthenticated(account);
+      setRegisteredEmail(email);
+      setShowPassword(false);
+      switchTab("login");
     } catch (failure) {
-      // The account exists now, so submitting the signup form again would only answer 409.
-      if (failure instanceof AccountCreatedError) setTab("login");
       setError(describeError(failure));
+    } finally {
       setSubmitting(false);
     }
   };
@@ -97,25 +101,45 @@ export function AuthPage({
           ← Back to store
         </button>
         <div className="auth-tabs" role="tablist" aria-label="Authentication">
-          <button className={tab === "login" ? "active" : ""} onClick={() => switchTab("login")}>
+          <button
+            className={tab === "login" ? "active" : ""}
+            disabled={submitting}
+            onClick={() => switchTab("login")}
+          >
             Log in
           </button>
-          <button className={tab === "signup" ? "active" : ""} onClick={() => switchTab("signup")}>
+          <button
+            className={tab === "signup" ? "active" : ""}
+            disabled={submitting}
+            onClick={() => switchTab("signup")}
+          >
             Sign up
           </button>
         </div>
 
         {tab === "login" ? (
-          <form className="form-card auth-form" onSubmit={login}>
+          <form key="login" className="form-card auth-form" onSubmit={login}>
             <span className="eyebrow">Member access</span>
             <h1>Welcome back</h1>
             <p>
               Log in to check out, track orders, and manage your RALLY account. Store team members
               are taken to their dashboard.
             </p>
+            {registeredEmail && (
+              <p role="status">
+                Check your inbox at {registeredEmail}. Open the confirmation link to activate your
+                account.
+              </p>
+            )}
             <label>
               Email
-              <input name="email" required type="email" placeholder="you@example.com" />
+              <input
+                name="email"
+                required
+                type="email"
+                defaultValue={registeredEmail}
+                placeholder="you@example.com"
+              />
             </label>
             <label>
               Password
@@ -141,18 +165,17 @@ export function AuthPage({
             </Button>
             <div className="form-switch">
               New to RALLY?{" "}
-              <button type="button" onClick={() => switchTab("signup")}>
+              <button type="button" disabled={submitting} onClick={() => switchTab("signup")}>
                 Sign up
               </button>
             </div>
           </form>
         ) : (
-          <form className="form-card auth-form" onSubmit={signup}>
+          <form key="signup" className="form-card auth-form" onSubmit={signup}>
             <span className="eyebrow">Start your journey</span>
             <h1>Create account</h1>
             <p>
-              Everyone starts as a customer. Store team roles are assigned by an administrator after
-              sign-up.
+              We’ll send a link to confirm your email address and activate your account.
             </p>
             <label>
               Full name
@@ -219,7 +242,7 @@ export function AuthPage({
             </Button>
             <div className="form-switch">
               Already have an account?{" "}
-              <button type="button" onClick={() => switchTab("login")}>
+              <button type="button" disabled={submitting} onClick={() => switchTab("login")}>
                 Log in
               </button>
             </div>

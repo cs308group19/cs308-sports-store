@@ -8,5 +8,8 @@ export function normalizeEmail(email: string): string {
  * password get the same message, so the form never reveals which emails have an account.
  */
 export function signInErrorMessage(error: { code?: string; message: string }): string {
+  if (error.code === "email_not_confirmed") {
+    return "Open the confirmation link in your email before logging in.";
+  }
   return error.code === "invalid_credentials" ? "Wrong email or password." : error.message;
 }
