@@ -211,7 +211,12 @@ describe('SupportLinkingService.link (SCRUM-60)', () => {
   });
 
   it('tells the open streams about each moved request once the transaction is done', async () => {
-    const { service, bus } = setup();
+    const { service, requests, tx, bus } = setup();
+    requests.transaction.mockImplementationOnce(async (work) => {
+      const moved = await work(tx);
+      expect(bus.publish).not.toHaveBeenCalled();
+      return moved;
+    });
 
     await service.link(CUSTOMER, TOKENS);
 
@@ -221,11 +226,16 @@ describe('SupportLinkingService.link (SCRUM-60)', () => {
     ]);
   });
 
-  it('publishes nothing when the transaction fails', async () => {
-    const { service, requests, bus } = setup();
-    requests.transaction.mockRejectedValueOnce(new Error('deadlock'));
+  it('publishes nothing when the transaction fails to commit', async () => {
+    const { service, requests, tx, bus } = setup();
+    requests.transaction.mockImplementationOnce(async (work) => {
+      await work(tx);
+      throw new Error('commit failed');
+    });
 
-    await expect(service.link(CUSTOMER, TOKENS)).rejects.toThrow('deadlock');
+    await expect(service.link(CUSTOMER, TOKENS)).rejects.toThrow(
+      'commit failed',
+    );
     expect(bus.publish).not.toHaveBeenCalled();
   });
 });
