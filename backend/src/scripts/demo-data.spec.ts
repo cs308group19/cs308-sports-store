@@ -2,13 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assertLocalDatabase,
   DEMO_ORDERS,
+  DEMO_SALES,
   HISTORY_CUSTOMER,
   reviewedCartOf,
+  SALES_BUYERS,
   seedDemoData,
+  seedDemoSales,
   SOLD_OUT_MODEL,
   type DemoDataTools,
 } from './demo-data.js';
 import { DEMO_ACCOUNTS } from './demo-accounts.js';
+import { SEED_PRODUCTS } from './catalogue-seed.data.js';
 
 describe('assertLocalDatabase', () => {
   it.each([
@@ -202,5 +206,238 @@ describe('seedDemoData', () => {
     const { fake, tools: t } = tools(0);
     fake.prisma.profile.findUnique.mockResolvedValue(null);
     await expect(seedDemoData(t, 'customer-1')).rejects.toThrow(/seed:demo/);
+  });
+});
+
+const BUYER_IDS = {
+  'riley@rally.store': 'riley-1',
+  'morgan@rally.store': 'morgan-1',
+  'sam@rally.store': 'sam-1',
+};
+
+/** Fakes the tools with a catalogue that has the real stock, and sells the way checkout does. */
+function salesTools(buyersWithOrders: readonly string[] = []) {
+  const stock = new Map(SEED_PRODUCTS.map((p) => [p.model, p.stock]));
+  const popularity = new Map<string, number>();
+  const modelOf = new Map<string, string>();
+  const baskets = new Map<string, string[]>();
+  const orders: { buyer: string; models: string[] }[] = [];
+  const delivered: bigint[] = [];
+  const dated: { id: bigint; createdAt: Date }[] = [];
+  const ordered = new Set(buyersWithOrders);
+  let orderId = 500;
+
+  const sell = (models: readonly string[]) => {
+    for (const model of models) {
+      stock.set(model, stock.get(model)! - 1);
+      popularity.set(model, (popularity.get(model) ?? 0) + 1);
+    }
+  };
+  // What Casey's three orders already sold, through the same checkout.
+  sell(DEMO_ORDERS.flatMap((order) => order.models));
+
+  const fake = {
+    prisma: {
+      product: {
+        findFirst: vi.fn(({ where }: { where: { model: string } }) => {
+          const id = String(
+            SEED_PRODUCTS.findIndex((p) => p.model === where.model) + 1,
+          );
+          modelOf.set(id, where.model);
+          return Promise.resolve({ id: BigInt(id) });
+        }),
+      },
+      order: {
+        count: vi.fn(({ where }: { where: { userId: string } }) =>
+          Promise.resolve(ordered.has(where.userId) ? 3 : 0),
+        ),
+        update: vi.fn(
+          ({
+            where,
+            data,
+          }: {
+            where: { id: bigint };
+            data: { createdAt: Date };
+          }) => {
+            dated.push({ id: where.id, createdAt: data.createdAt });
+            return Promise.resolve({});
+          },
+        ),
+      },
+      delivery: { findMany: vi.fn().mockResolvedValue([{ id: 1n }]) },
+    },
+    carts: {
+      addItem: vi.fn((owner: string, id: string) => {
+        baskets.set(owner, [...(baskets.get(owner) ?? []), modelOf.get(id)!]);
+        return Promise.resolve([]);
+      }),
+    },
+    cartView: {
+      view: vi.fn((owner: string) =>
+        Promise.resolve({
+          items: (baskets.get(owner) ?? []).map((model) => ({
+            productId: model,
+            quantity: 1,
+            lineTotal: 50,
+          })),
+        }),
+      ),
+    },
+    checkout: {
+      placeOrder: vi.fn((buyer: string) => {
+        const models = baskets.get(`user:${buyer}`) ?? [];
+        baskets.delete(`user:${buyer}`);
+        sell(models);
+        orders.push({ buyer, models });
+        return Promise.resolve({ orderId: String(++orderId) });
+      }),
+    },
+    deliveries: {
+      updateStatus: vi.fn((_id: bigint, status: string) => {
+        if (status === 'delivered') delivered.push(BigInt(orderId));
+        return Promise.resolve({});
+      }),
+    },
+  };
+  return {
+    fake,
+    stock,
+    popularity,
+    orders,
+    delivered,
+    dated,
+    tools: fake as unknown as DemoDataTools,
+  };
+}
+
+describe('the sales of the extra buyers', () => {
+  it('has three buyers apart from the other demo accounts', () => {
+    const others = [...DEMO_ACCOUNTS, HISTORY_CUSTOMER].map((a) => a.email);
+    expect(SALES_BUYERS.map((b) => b.email)).toEqual(Object.keys(BUYER_IDS));
+    for (const buyer of SALES_BUYERS) {
+      expect(others).not.toContain(buyer.email);
+      expect(buyer.password).toBe('Rally1234');
+    }
+  });
+
+  it('are 10 to 14 orders over about 12 products, 4 to 21 days old', () => {
+    expect(DEMO_SALES.length).toBeGreaterThanOrEqual(10);
+    expect(DEMO_SALES.length).toBeLessThanOrEqual(14);
+    expect(new Set(DEMO_SALES.flatMap((s) => s.models)).size).toBe(12);
+    for (const sale of DEMO_SALES) {
+      expect(new Set(sale.models).size).toBe(sale.models.length);
+      expect(sale.hoursAgo).toBeGreaterThanOrEqual(96);
+      expect(sale.hoursAgo).toBeLessThanOrEqual(504);
+      expect(Object.keys(BUYER_IDS)).toContain(sale.buyer);
+    }
+  });
+
+  it('place each order once, deliver it and date it', async () => {
+    const { fake, orders, dated, tools: t } = salesTools();
+    const result = await seedDemoSales(t, BUYER_IDS);
+
+    expect(result).toEqual({
+      ordersCreated: DEMO_SALES.length,
+      buyersSkipped: 0,
+    });
+    expect(fake.checkout.placeOrder).toHaveBeenCalledTimes(DEMO_SALES.length);
+    for (const buyer of Object.values(BUYER_IDS)) {
+      const mine = DEMO_SALES.filter(
+        (s) => BUYER_IDS[s.buyer as keyof typeof BUYER_IDS] === buyer,
+      );
+      expect(
+        orders.filter((o) => o.buyer === buyer).map((o) => o.models),
+      ).toEqual(mine.map((s) => s.models));
+    }
+    // Two steps (in transit, delivered) for the one delivery of each order.
+    expect(fake.deliveries.updateStatus).toHaveBeenCalledTimes(
+      DEMO_SALES.length * 2,
+    );
+    expect(fake.deliveries.updateStatus.mock.calls.at(-1)?.[1]).toBe(
+      'delivered',
+    );
+    expect(dated).toHaveLength(DEMO_SALES.length);
+    for (const { createdAt } of dated) {
+      expect(Date.now() - createdAt.getTime()).toBeGreaterThanOrEqual(
+        96 * 3_600_000 - 1000,
+      );
+    }
+  });
+
+  it('give the products these units sold, most popular first', async () => {
+    const { popularity, tools: t } = salesTools();
+    await seedDemoSales(t, BUYER_IDS);
+
+    const top = [...popularity.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+    expect(top).toEqual([
+      ['PM-BTL-RED', 7],
+      ['NK-AF1-WHT', 6],
+      ['AD-3STR-BLK', 5],
+      ['GY-MAT-SET2', 4],
+      ['NK-EGOLI-WHT', 3],
+      ['AD-CAP-BLU', 2],
+    ]);
+    // Everything else sold stays at one unit.
+    expect(
+      [...popularity.entries()].filter(([, units]) => units === 1),
+    ).toHaveLength(popularity.size - 6);
+    // Never by writing the number: the fake products have no popularity update to call.
+    expect(Object.keys(salesTools().fake.prisma.product)).toEqual([
+      'findFirst',
+    ]);
+  });
+
+  it('leaves the protected demo things as they are', async () => {
+    const { stock, popularity, tools: t } = salesTools();
+    await seedDemoSales(t, BUYER_IDS);
+    const bought = DEMO_SALES.flatMap((s) => s.models);
+
+    expect(bought).not.toContain(SOLD_OUT_MODEL);
+    expect(bought).not.toContain('PM-LIGA-GLD');
+    expect(popularity.has(SOLD_OUT_MODEL)).toBe(false);
+    expect(stock.get(SOLD_OUT_MODEL)).toBe(0);
+    expect(stock.get('PM-LIGA-GLD')).toBe(0);
+    // Jamie is not a buyer here, and Casey's own orders are not repeated.
+    expect(SALES_BUYERS.map((b) => b.email)).not.toContain('jamie@rally.store');
+    expect(SALES_BUYERS.map((b) => b.email)).not.toContain(
+      HISTORY_CUSTOMER.email,
+    );
+    // No other product runs out because of these orders.
+    for (const [model, left] of stock) {
+      if (model !== SOLD_OUT_MODEL && model !== 'PM-LIGA-GLD') {
+        expect(left, model).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('add nothing the second time', async () => {
+    const { fake, tools: t } = salesTools(Object.values(BUYER_IDS));
+    const result = await seedDemoSales(t, BUYER_IDS);
+
+    expect(result).toEqual({ ordersCreated: 0, buyersSkipped: 3 });
+    expect(fake.checkout.placeOrder).not.toHaveBeenCalled();
+    expect(fake.carts.addItem).not.toHaveBeenCalled();
+    expect(fake.deliveries.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('fill in only the buyer who has no orders yet', async () => {
+    const { orders, tools: t } = salesTools(['riley-1', 'sam-1']);
+    const result = await seedDemoSales(t, BUYER_IDS);
+
+    expect(result.buyersSkipped).toBe(2);
+    expect(new Set(orders.map((o) => o.buyer))).toEqual(new Set(['morgan-1']));
+  });
+
+  it('say what to run first when a buyer account is missing', async () => {
+    const { tools: t } = salesTools();
+    await expect(seedDemoSales(t, {})).rejects.toThrow(/riley@rally.store/);
+  });
+
+  it('say what to run first when the catalogue is missing', async () => {
+    const { fake, tools: t } = salesTools();
+    fake.prisma.product.findFirst.mockResolvedValue(null as never);
+    await expect(seedDemoSales(t, BUYER_IDS)).rejects.toThrow(/seed:catalogue/);
   });
 });

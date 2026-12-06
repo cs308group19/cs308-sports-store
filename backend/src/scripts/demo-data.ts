@@ -17,6 +17,10 @@ import type { DemoAccount } from './demo-accounts.js';
  *
  *   npm run seed:demo && npm run seed:catalogue && npm run seed:demo-data
  *
+ * SCRUM-120. A fresh database has popularity 0 almost everywhere, so "sort by popularity" would look
+ * random. Three more buyers have past orders that go through the same cart, checkout and delivery
+ * steps, so each product's popularity (the units sold) comes only from real purchases.
+ *
  * Safe to run again: orders and comments are only made while they are missing.
  */
 
@@ -81,6 +85,101 @@ export const DEMO_ORDERS: readonly DemoOrder[] = [
   },
 ];
 
+/** Buyers whose past orders give the catalogue its popularity order. */
+export const SALES_BUYERS: readonly DemoAccount[] = [
+  {
+    email: 'riley@rally.store',
+    password: 'Rally1234',
+    fullName: 'Riley Brooks',
+    role: UserRole.customer,
+    taxId: 'TR-308-61-204',
+    homeAddress: '9 Moda Street, Kadıköy, Istanbul 34710',
+  },
+  {
+    email: 'morgan@rally.store',
+    password: 'Rally1234',
+    fullName: 'Morgan Ellis',
+    role: UserRole.customer,
+    taxId: 'TR-308-62-315',
+    homeAddress: '22 Bagdat Avenue, Maltepe, Istanbul 34844',
+  },
+  {
+    email: 'sam@rally.store',
+    password: 'Rally1234',
+    fullName: 'Sam Parker',
+    role: UserRole.customer,
+    taxId: 'TR-308-63-426',
+    homeAddress: '5 Cumhuriyet Street, Şişli, Istanbul 34380',
+  },
+];
+
+export interface DemoSale {
+  /** One of the SALES_BUYERS. */
+  buyer: string;
+  /** One unit of each, so the units sold of a product is the number of orders that list it. */
+  models: readonly string[];
+  hoursAgo: number;
+}
+
+/**
+ * With Casey's five items (one unit each of NK-AF1-WHT, VN-SLIP-BLK, NK-SCK3-MIX, PM-SUED-RED
+ * and GY-GLV-BLK), the units sold end as: PM-BTL-RED 7, NK-AF1-WHT 6, AD-3STR-BLK 5,
+ * GY-MAT-SET2 4, NK-EGOLI-WHT 3, AD-CAP-BLU 2 and 1 for the rest. All are delivered,
+ * four to twenty-one days old, and none is the sold-out product.
+ */
+export const DEMO_SALES: readonly DemoSale[] = [
+  {
+    buyer: 'morgan@rally.store',
+    models: ['PM-BTL-RED', 'NK-AF1-WHT', 'AD-3STR-BLK', 'GY-MAT-SET2'],
+    hoursAgo: 504,
+  },
+  {
+    buyer: 'sam@rally.store',
+    models: ['PM-BTL-RED', 'AD-3STR-BLK', 'NK-EGOLI-WHT'],
+    hoursAgo: 456,
+  },
+  {
+    buyer: 'riley@rally.store',
+    models: ['PM-BTL-RED', 'NK-AF1-WHT', 'AD-CAP-BLU', 'AD-F50-ORG'],
+    hoursAgo: 360,
+  },
+  {
+    buyer: 'morgan@rally.store',
+    models: ['NK-AF1-WHT', 'GY-MAT-SET2', 'VN-OSKL-MRN'],
+    hoursAgo: 312,
+  },
+  {
+    buyer: 'sam@rally.store',
+    models: ['PM-BTL-RED', 'AD-3STR-BLK', 'NK-EGOLI-WHT', 'SP-HLGT-RED'],
+    hoursAgo: 264,
+  },
+  {
+    buyer: 'riley@rally.store',
+    models: ['PM-BTL-RED', 'NK-AF1-WHT', 'GY-MAT-SET2', 'AS-GELC-WPK'],
+    hoursAgo: 216,
+  },
+  {
+    buyer: 'morgan@rally.store',
+    models: ['AD-3STR-BLK', 'NK-EGOLI-WHT', 'CV-CTAS-NVY'],
+    hoursAgo: 168,
+  },
+  {
+    buyer: 'sam@rally.store',
+    models: ['PM-BTL-RED', 'AD-CAP-BLU'],
+    hoursAgo: 144,
+  },
+  {
+    buyer: 'riley@rally.store',
+    models: ['NK-AF1-WHT', 'AD-3STR-BLK', 'GY-MAT-SET2'],
+    hoursAgo: 120,
+  },
+  {
+    buyer: 'morgan@rally.store',
+    models: ['PM-BTL-RED', 'NB-MR310-GPR'],
+    hoursAgo: 96,
+  },
+];
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 /**
@@ -138,12 +237,71 @@ export interface DemoDataResult {
   soldOut: string;
 }
 
+export interface DemoSalesResult {
+  ordersCreated: number;
+  /** Buyers that already had orders, so nothing was added for them. */
+  buyersSkipped: number;
+}
+
 /** The steps a delivery is moved through to end in each status. */
 const STEPS: Record<DemoOrder['status'], readonly OrderStatus[]> = {
   processing: [],
   in_transit: [OrderStatus.in_transit],
   delivered: [OrderStatus.in_transit, OrderStatus.delivered],
 };
+
+async function fillCart(
+  tools: DemoDataTools,
+  owner: string,
+  models: readonly string[],
+) {
+  for (const model of models) {
+    const product = await tools.prisma.product.findFirst({
+      where: { model, isActive: true },
+      select: { id: true },
+    });
+    if (!product) {
+      throw new Error(
+        `The product ${model} is missing. Run npm run seed:catalogue first.`,
+      );
+    }
+    await tools.carts.addItem(owner, product.id.toString(), 1);
+  }
+}
+
+/** Places the order for what is in the cart, the way the checkout page does. Returns its id. */
+async function placeOrder(
+  tools: DemoDataTools,
+  buyer: DemoAccount,
+  buyerId: string,
+): Promise<bigint> {
+  const placed = await tools.checkout.placeOrder(
+    buyerId,
+    {
+      deliveryRecipient: buyer.fullName,
+      deliveryAddress: buyer.homeAddress!,
+    },
+    { cardBrand: 'Visa', cardLast4: '4242' },
+    reviewedCartOf(await tools.cartView.view(userOwnerKey(buyerId))),
+  );
+  return BigInt(placed.orderId);
+}
+
+async function moveDeliveries(
+  tools: DemoDataTools,
+  orderId: bigint,
+  steps: readonly OrderStatus[],
+) {
+  for (const delivery of await tools.prisma.delivery.findMany({
+    where: { orderId },
+    orderBy: { id: 'asc' },
+    select: { id: true },
+  })) {
+    for (const step of steps) {
+      await tools.deliveries.updateStatus(delivery.id, step);
+    }
+  }
+}
 
 /** Creates what is missing. Needs `seed:demo` and `seed:catalogue` to have run first. */
 export async function seedDemoData(
@@ -184,38 +342,10 @@ export async function seedDemoData(
 
   const owner = userOwnerKey(customerId);
   for (const demo of DEMO_ORDERS) {
-    for (const model of demo.models) {
-      const product = await prisma.product.findFirst({
-        where: { model, isActive: true },
-        select: { id: true },
-      });
-      if (!product) {
-        throw new Error(
-          `The product ${model} is missing. Run npm run seed:catalogue first.`,
-        );
-      }
-      await tools.carts.addItem(owner, product.id.toString(), 1);
-    }
-    const placed = await tools.checkout.placeOrder(
-      customerId,
-      {
-        deliveryRecipient: HISTORY_CUSTOMER.fullName,
-        deliveryAddress: HISTORY_CUSTOMER.homeAddress!,
-      },
-      { cardBrand: 'Visa', cardLast4: '4242' },
-      reviewedCartOf(await tools.cartView.view(owner)),
-    );
-    const orderId = BigInt(placed.orderId);
+    await fillCart(tools, owner, demo.models);
+    const orderId = await placeOrder(tools, HISTORY_CUSTOMER, customerId);
 
-    for (const delivery of await prisma.delivery.findMany({
-      where: { orderId },
-      orderBy: { id: 'asc' },
-      select: { id: true },
-    })) {
-      for (const step of STEPS[demo.status]) {
-        await tools.deliveries.updateStatus(delivery.id, step);
-      }
-    }
+    await moveDeliveries(tools, orderId, STEPS[demo.status]);
 
     const items = await prisma.orderItem.findMany({
       where: { orderId },
@@ -244,6 +374,40 @@ export async function seedDemoData(
       data: { createdAt: new Date(Date.now() - demo.hoursAgo * 3_600_000) },
     });
     result.ordersCreated++;
+  }
+  return result;
+}
+
+/**
+ * Places the past orders of the extra buyers, so the products have units sold. `buyerIds` maps
+ * each buyer's email to their account id. A buyer who already has orders is left alone.
+ */
+export async function seedDemoSales(
+  tools: DemoDataTools,
+  buyerIds: Readonly<Record<string, string>>,
+): Promise<DemoSalesResult> {
+  const { prisma } = tools;
+  const result: DemoSalesResult = { ordersCreated: 0, buyersSkipped: 0 };
+
+  for (const buyer of SALES_BUYERS) {
+    const buyerId = buyerIds[buyer.email];
+    if (!buyerId) {
+      throw new Error(`The account ${buyer.email} is missing.`);
+    }
+    if ((await prisma.order.count({ where: { userId: buyerId } })) > 0) {
+      result.buyersSkipped++;
+      continue;
+    }
+    for (const sale of DEMO_SALES.filter((s) => s.buyer === buyer.email)) {
+      await fillCart(tools, userOwnerKey(buyerId), sale.models);
+      const orderId = await placeOrder(tools, buyer, buyerId);
+      await moveDeliveries(tools, orderId, STEPS.delivered);
+      await prisma.order.update({
+        where: { id: orderId },
+        data: { createdAt: new Date(Date.now() - sale.hoursAgo * 3_600_000) },
+      });
+      result.ordersCreated++;
+    }
   }
   return result;
 }
