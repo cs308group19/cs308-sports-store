@@ -43,17 +43,23 @@ describe('OrderHistoryService', () => {
     expect(query.select.items.select).toMatchObject({
       id: true,
       productModel: true,
-      product: { select: { imageUrl: true } },
+      product: {
+        select: {
+          imageUrl: true,
+          reviews: {
+            where: { userId: 'user-1' },
+            select: { rating: true, comment: true, commentStatus: true },
+            take: 1,
+          },
+        },
+      },
       deliveries: {
         where: { status: 'delivered' },
         select: { id: true },
         take: 1,
       },
-      review: {
-        where: { userId: 'user-1' },
-        select: { rating: true, comment: true, commentStatus: true },
-      },
     });
+    expect(query.select.items.select).not.toHaveProperty('review');
   });
 
   it('returns an empty list when the customer has no orders', async () => {
@@ -79,9 +85,8 @@ describe('OrderHistoryService', () => {
             quantity: 1,
             unitPricePaid: '50.00',
             lineTotal: '50.00',
-            product: { imageUrl: null },
+            product: { imageUrl: null, reviews: [] },
             deliveries: [],
-            review: null,
           },
         ],
       },

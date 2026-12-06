@@ -20,7 +20,16 @@ describe('Order history (e2e)', () => {
   const OTHER = 'customer-2';
   const EMPTY = 'customer-3';
 
-  const order = (id: bigint, userId: string, createdAt: string) => ({
+  const order = (
+    id: bigint,
+    userId: string,
+    createdAt: string,
+    reviews: Array<{
+      rating: number;
+      comment: string | null;
+      commentStatus: 'not_applicable' | 'pending' | 'approved' | 'rejected';
+    }> = [],
+  ) => ({
     id,
     userId,
     orderNumber: `RLY-2026-${String(id).padStart(6, '0')}`,
@@ -37,18 +46,22 @@ describe('Order history (e2e)', () => {
         quantity: 2,
         unitPricePaid: '80.00',
         lineTotal: '160.00',
-        product: { imageUrl: null },
+        product: { imageUrl: null, reviews },
         deliveries: [],
-        review: null,
       },
     ],
   });
 
   /** Orders of every customer. The fake honours the userId filter and the newest-first order. */
+  const ownerReview = {
+    rating: 4,
+    comment: null,
+    commentStatus: 'not_applicable' as const,
+  };
   const orders = [
-    order(1n, OWNER, '2026-11-01T10:00:00.000Z'),
+    order(1n, OWNER, '2026-11-01T10:00:00.000Z', [ownerReview]),
     order(2n, OTHER, '2026-11-15T10:00:00.000Z'),
-    order(3n, OWNER, '2026-11-20T10:00:00.000Z'),
+    order(3n, OWNER, '2026-11-20T10:00:00.000Z', [ownerReview]),
   ];
 
   const prisma = {
@@ -121,9 +134,18 @@ describe('Order history (e2e)', () => {
           unitPricePaid: 80,
           lineTotal: 160,
           delivered: false,
-          review: null,
+          review: {
+            rating: 4,
+            hasComment: false,
+            commentStatus: null,
+          },
         },
       ],
+    });
+    expect(res.body[1].items[0].review).toEqual({
+      rating: 4,
+      hasComment: false,
+      commentStatus: null,
     });
   });
 

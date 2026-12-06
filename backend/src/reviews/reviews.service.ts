@@ -46,22 +46,21 @@ export class ReviewsService {
           );
         }
 
-        // Serialize ratings of the same product so the aggregate includes concurrently saved ratings.
+        // Serialize ratings of the same product so one rating per customer and the aggregate stay consistent.
         await tx.$queryRaw`SELECT id FROM public.products WHERE id = ${item.productId} FOR NO KEY UPDATE`;
         const existing = await tx.review.findUnique({
-          where: { orderItemId },
-          select: { ...submittedReview, userId: true },
+          where: { userId_productId: { userId, productId: item.productId } },
+          select: submittedReview,
         });
 
         if (existing) {
           if (
-            existing.userId !== userId ||
             existing.comment !== null ||
             !comment ||
             existing.rating !== rating
           ) {
             throw new ConflictException(
-              'You have already reviewed this order item.',
+              'You have already reviewed this product.',
             );
           }
           // A customer who originally chose a rating only can add one comment later.

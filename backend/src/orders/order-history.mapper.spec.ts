@@ -23,9 +23,8 @@ describe('toOrderHistoryItem', () => {
         quantity: 2,
         unitPricePaid: '145.75',
         lineTotal: '291.50',
-        product: { imageUrl: null },
+        product: { imageUrl: null, reviews: [] },
         deliveries: [],
-        review: null,
       },
     ],
     ...overrides,
@@ -75,9 +74,8 @@ describe('toOrderHistoryItem', () => {
             quantity: 1,
             unitPricePaid: '10',
             lineTotal: '10',
-            product: { imageUrl: '/photo.webp' },
+            product: { imageUrl: '/photo.webp', reviews: [] },
             deliveries: [],
-            review: null,
           },
         ],
       }),
@@ -115,10 +113,15 @@ describe('toOrderHistoryItem', () => {
         items: [
           {
             ...line,
-            review: {
-              rating: 4,
-              comment: 'Legacy text',
-              commentStatus: 'not_applicable',
+            product: {
+              imageUrl: null,
+              reviews: [
+                {
+                  rating: 4,
+                  comment: 'Legacy text',
+                  commentStatus: 'not_applicable',
+                },
+              ],
             },
           },
         ],
@@ -129,6 +132,32 @@ describe('toOrderHistoryItem', () => {
       hasComment: true,
       commentStatus: null,
     });
+  });
+
+  it('attaches the customer review to every line for that product', () => {
+    const line = record().items[0];
+    const ratedProduct = {
+      imageUrl: null,
+      reviews: [
+        {
+          rating: 5,
+          comment: null,
+          commentStatus: 'not_applicable' as const,
+        },
+      ],
+    };
+    const item = toOrderHistoryItem(
+      record({
+        items: [
+          { ...line, id: 21n, deliveries: [{ id: 1n }], product: ratedProduct },
+          { ...line, id: 23n, deliveries: [{ id: 2n }], product: ratedProduct },
+        ],
+      }),
+    );
+    expect(item.items.map((l) => l.review)).toEqual([
+      { rating: 5, hasComment: false, commentStatus: null },
+      { rating: 5, hasComment: false, commentStatus: null },
+    ]);
   });
 
   it('sends large BIGINT ids as strings so no digits are lost', () => {

@@ -96,7 +96,10 @@ function tools(existingOrders: number) {
         findMany: vi.fn().mockResolvedValue([{ id: 1n }, { id: 2n }]),
       },
       orderItem: {
-        findMany: vi.fn().mockResolvedValue([{ id: 11n }, { id: 12n }]),
+        findMany: vi.fn().mockResolvedValue([
+          { id: 11n, productId: 21n },
+          { id: 12n, productId: 22n },
+        ]),
       },
       review: {
         findUnique: vi.fn().mockResolvedValue({ id: 50n }),
@@ -162,6 +165,12 @@ describe('seedDemoData', () => {
     await seedDemoData(t, 'customer-1');
 
     expect(fake.reviews.submit).toHaveBeenCalledTimes(2);
+    expect(fake.prisma.review.findUnique).toHaveBeenCalledWith({
+      where: {
+        userId_productId: { userId: 'customer-1', productId: 21n },
+      },
+      select: { id: true },
+    });
     expect(fake.reviews.moderate).toHaveBeenCalledTimes(1);
     expect(fake.reviews.moderate).toHaveBeenCalledWith(
       50n,
