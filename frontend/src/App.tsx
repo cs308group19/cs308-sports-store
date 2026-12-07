@@ -1,3 +1,5 @@
+import type { ProductSort } from "./services/productApi";
+import { productStub } from "./utils/productStub";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
@@ -114,6 +116,9 @@ export default function App() {
     if (wishlistOwner.current && wishlistOwner.current !== user?.id) setWishlist([]);
     wishlistOwner.current = user?.id;
   }, [user?.id]);
+  // Separate Shop entries can be adjacent in history. Each owns its own filter controls.
+  const [shopEntry, setShopEntry] = useState(0);
+  const [shopSort, setShopSort] = useState<ProductSort>("popularity");
   const [shopCategory, setShopCategory] = useState("");
   const [shopSearch, setShopSearch] = useState("");
   const [toast, setToast] = useState<ToastContent | null>(null);
@@ -132,13 +137,26 @@ export default function App() {
   const { activeSection, selectSection, startSettle } = useHomeSectionSpy(view === "home", homeSection);
 
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       setCheckoutInvoice(null);
       setReviewTarget(null);
       const page = pageOf(window.location);
       if (page.support) setSupportRoute(page.support);
       setSupportNotice(null);
-      setView(page.view);
+      // Only restore public catalogue pages. Account and support navigation stay separate.
+      const entry = window.location.pathname === "/" ? event.state : null;
+      if (entry?.shop) {
+        setShopEntry((key) => key + 1);
+        setShopCategory(entry.shop.category);
+        setShopSearch(entry.shop.search);
+        setShopSort(entry.shop.sort);
+        setView("shop");
+      } else if (entry?.productId && /^\d+$/.test(entry.productId)) {
+        setSelected(productStub({ id: entry.productId, name: "", price: 0, image: "" }));
+        setView("product");
+      } else {
+        setView(page.view);
+      }
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -202,6 +220,8 @@ export default function App() {
       setReturnTo(origin);
     }
     if (next === "shop") {
+      setShopEntry((key) => key + 1);
+      setShopSort("popularity");
       setShopCategory("");
       setShopSearch("");
     }
@@ -390,7 +410,14 @@ export default function App() {
     if (view === "shop")
       return (
         <Shop
-          openProduct={openProduct}
+          key={shopEntry}
+          initialSort={shopSort}
+          openProduct={(item, shop) => {
+            // Back should reopen the same search, not the home page. Re-fetch live prices and stock.
+            window.history.replaceState({ shop }, "");
+            openProduct(item);
+            window.history.replaceState({ productId: item.id }, "");
+          }}
           addToCart={addToCart}
           initialCategory={shopCategory}
           initialSearch={shopSearch}

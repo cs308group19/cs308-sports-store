@@ -29,7 +29,18 @@ export interface BrandSummary {
 
 /** Every brand present in the list, the one with the most products first. */
 export function brandSummaries(products: readonly Product[]): BrandSummary[] {
-  return BRANDS.map((name) => ({ name, products: products.filter((p) => brandOf(p.name) === name) }))
-    .filter((summary) => summary.products.length > 0)
+  const groups = new Map<Brand, Product[]>();
+  for (const product of products) {
+    const brand = brandOf(product.name);
+    if (!brand) continue;
+    const items = groups.get(brand);
+    if (items) items.push(product);
+    else groups.set(brand, [product]);
+  }
+  // Preserve the catalogue's brand order for ties.
+  return BRANDS.flatMap((name) => {
+    const items = groups.get(name);
+    return items ? [{ name, products: items }] : [];
+  })
     .sort((a, b) => b.products.length - a.products.length);
 }
