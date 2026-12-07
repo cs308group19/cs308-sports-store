@@ -10,12 +10,15 @@ import { UsersService } from '../users/users.service.js';
 import {
   assertLocalDatabase,
   HISTORY_CUSTOMER,
+  SALES_BUYERS,
   seedDemoData,
+  seedDemoSales,
 } from './demo-data.js';
 
 /**
  * The orders, the sold-out product and the comment waiting for approval that the progress demo
- * shows (SCRUM-118). Run it after `seed:demo` and `seed:catalogue`. Only for a database on this
+ * shows (SCRUM-118), and the past orders of three more buyers that give the products their
+ * popularity (SCRUM-120). Run it after `seed:demo` and `seed:catalogue`. Only for a database on this
  * machine. Safe to run repeatedly.
  *
  *   npm run seed:demo-data
@@ -36,23 +39,37 @@ async function main() {
     console.log(
       `${created ? 'created' : 'updated'}  customer         ${profile.email}`,
     );
-    const result = await seedDemoData(
-      {
-        prisma: app.get(PrismaService),
-        carts: app.get(CartService, { strict: false }),
-        cartView: app.get(CartViewService, { strict: false }),
-        checkout: app.get(CheckoutService, { strict: false }),
-        deliveries: app.get(DeliveriesService, { strict: false }),
-        reviews: app.get(ReviewsService, { strict: false }),
-      },
-      profile.id,
-    );
+    const tools = {
+      prisma: app.get(PrismaService),
+      carts: app.get(CartService, { strict: false }),
+      cartView: app.get(CartViewService, { strict: false }),
+      checkout: app.get(CheckoutService, { strict: false }),
+      deliveries: app.get(DeliveriesService, { strict: false }),
+      reviews: app.get(ReviewsService, { strict: false }),
+    };
+    const result = await seedDemoData(tools, profile.id);
     console.log(
       result.ordersAlreadyThere
         ? 'orders: already there'
         : `orders created: ${result.ordersCreated}`,
     );
     console.log(`sold out: ${result.soldOut} (stock 0)`);
+
+    const users = app.get(UsersService);
+    const buyerIds: Record<string, string> = {};
+    for (const buyer of SALES_BUYERS) {
+      const account = await users.upsertAccount(buyer);
+      buyerIds[buyer.email] = account.profile.id;
+      console.log(
+        `${account.created ? 'created' : 'updated'}  customer         ${buyer.email}`,
+      );
+    }
+    const sales = await seedDemoSales(tools, buyerIds);
+    console.log(
+      sales.ordersCreated === 0
+        ? 'sales orders: already there'
+        : `sales orders created: ${sales.ordersCreated}`,
+    );
   } finally {
     await app.close();
   }

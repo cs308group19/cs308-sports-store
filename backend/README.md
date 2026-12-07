@@ -285,11 +285,11 @@ The address alone is not enough. Public sign-up confirms an address only after i
 ```bash
 npm run seed:demo                                   # one demo account per role (safe to re-run)
 npm run seed:catalogue                              # demo categories and products (adds missing rows only)
-npm run seed:demo-data                              # Casey's orders in every delivery status, a sold-out product, a comment waiting for approval (local database only)
+npm run seed:demo-data                              # Casey's orders in every delivery status, a sold-out product, a comment waiting for approval, and past orders of three more buyers for the popularity order (local database only)
 npm run user:set-role -- someone@example.com sales_manager
 ```
 
-Roles: `customer`, `product_manager`, `sales_manager`, `support_agent`. `set-role` is the only way to create staff; there is no HTTP endpoint for it. `seed:demo` and `seed:catalogue` refuse to run when `NODE_ENV=production`. `seed:catalogue` never changes a product that already exists, so re-running it keeps stock and manager edits. `seed:demo-data` (SCRUM-118) must run after those two, refuses any database that is not on this machine, and adds nothing the second time. It makes the customer `casey@rally.store` / `Rally1234` with three orders (processing, in transit, delivered), an approved and a pending comment on the delivered order, and keeps `AD-FLTR-GRY` at stock 0. To start the demo over, drop the local database and run the three seeds again.
+Roles: `customer`, `product_manager`, `sales_manager`, `support_agent`. `set-role` is the only way to create staff; there is no HTTP endpoint for it. `seed:demo` and `seed:catalogue` refuse to run when `NODE_ENV=production`. `seed:catalogue` never changes a product that already exists, so re-running it keeps stock and manager edits. `seed:demo-data` (SCRUM-118) must run after those two, refuses any database that is not on this machine, and adds nothing the second time. It makes the customer `casey@rally.store` / `Rally1234` with three orders (processing, in transit, delivered), an approved and a pending comment on the delivered order, and keeps `AD-FLTR-GRY` at stock 0. SCRUM-120: it also makes `riley@rally.store`, `morgan@rally.store` and `sam@rally.store` (all `Rally1234`) with 10 delivered orders from 4 to 21 days ago, placed through the normal cart and checkout, so "sort by popularity" shows `PM-BTL-RED` (7 sold), `NK-AF1-WHT` (6), `AD-3STR-BLK` (5), `GY-MAT-SET2` (4), `NK-EGOLI-WHT` (3) and `AD-CAP-BLU` (2) first. To start the demo over, drop the local database and run the three seeds again.
 
 | Role | Email | Password |
 |---|---|---|
