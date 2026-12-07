@@ -22,6 +22,7 @@ const PAGE_HEIGHT = 841.89;
 const CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN;
 /** Content stops here; below it a new page starts. */
 const PAGE_BOTTOM = PAGE_HEIGHT - 50;
+const TABLE_HEADER_HEIGHT = 20;
 
 /** The table columns of the page: #, Product, Model, Qty, List price, Discount, Price paid, Line total. */
 const COLUMNS = [
@@ -181,40 +182,56 @@ export function buildInvoicePdf(
   const deliverX = MARGIN + colWidth + 20;
   const billedLines = [
     invoice.billedTo.email,
-    ...invoice.billedTo.address.split(/\r?\n/),
+    ...addressLines(invoice.billedTo.address, null, null),
   ];
   const deliverLines = addressLines(
     invoice.deliverTo.address,
     invoice.deliverTo.postalCode,
     invoice.deliverTo.city,
   );
-  text('BILLED TO', MARGIN, y, { size: 7, color: MUTED });
-  text('DELIVER TO', deliverX, y, { size: 7, color: MUTED });
-  text(invoice.billedTo.name, MARGIN, y + 12, {
+  const drawAddressHead = () => {
+    text('BILLED TO', MARGIN, y, { size: 7, color: MUTED });
+    text('DELIVER TO', deliverX, y, { size: 7, color: MUTED });
+    y += 12;
+  };
+  drawAddressHead();
+  text(invoice.billedTo.name, MARGIN, y, {
     font: 'Helvetica-Bold',
     size: 9,
     width: colWidth,
   });
-  text(invoice.deliverTo.recipient, deliverX, y + 12, {
+  text(invoice.deliverTo.recipient, deliverX, y, {
     font: 'Helvetica-Bold',
     size: 9,
     width: colWidth,
   });
-  let billedY = y + 25;
-  for (const line of billedLines) {
-    text(line, MARGIN, billedY, { size: 8, color: MUTED, width: colWidth });
-    billedY += heightOf(line, colWidth, 8) + 2;
+  y +=
+    Math.max(
+      heightOf(invoice.billedTo.name, colWidth, 9, 'Helvetica-Bold'),
+      heightOf(invoice.deliverTo.recipient, colWidth, 9, 'Helvetica-Bold'),
+    ) + 3;
+  const detailStyle = { size: 8, color: MUTED, width: colWidth };
+  const addressRowCount = Math.max(billedLines.length, deliverLines.length);
+  for (let index = 0; index < addressRowCount; index++) {
+    const billed = billedLines[index] ?? '';
+    const deliver = deliverLines[index] ?? '';
+    const rowHeight =
+      Math.max(heightOf(billed, colWidth, 8), heightOf(deliver, colWidth, 8)) +
+      2;
+    if (y + rowHeight > PAGE_BOTTOM) {
+      doc.addPage();
+      y = MARGIN;
+      drawAddressHead();
+    }
+    if (billed) text(billed, MARGIN, y, detailStyle);
+    if (deliver) text(deliver, deliverX, y, detailStyle);
+    y += rowHeight;
   }
-  let deliverY = y + 25;
-  for (const line of deliverLines) {
-    text(line, deliverX, deliverY, { size: 8, color: MUTED, width: colWidth });
-    deliverY += heightOf(line, colWidth, 8) + 2;
-  }
-  y = Math.max(billedY, deliverY) + 14;
+  y += 14;
 
   // --- Items table.
   const drawTableHead = () => {
-    doc.rect(MARGIN, y, CONTENT_WIDTH, 20).fill(HEAD_BG);
+    doc.rect(MARGIN, y, CONTENT_WIDTH, TABLE_HEADER_HEIGHT).fill(HEAD_BG);
     let x = MARGIN;
     for (const column of COLUMNS) {
       text(column.title, x + 6, y + 7, {
@@ -226,9 +243,15 @@ export function buildInvoicePdf(
       });
       x += column.width;
     }
-    y += 20;
+    y += TABLE_HEADER_HEIGHT;
   };
-  drawTableHead();
+  if (invoice.items.length === 0) {
+    if (y + TABLE_HEADER_HEIGHT > PAGE_BOTTOM) {
+      doc.addPage();
+      y = MARGIN;
+    }
+    drawTableHead();
+  }
   invoice.items.forEach((item, index) => {
     const cells = [
       String(index + 1),
@@ -244,9 +267,12 @@ export function buildInvoicePdf(
       Math.max(
         ...cells.map((cell, i) => heightOf(cell, COLUMNS[i].width - 12, 8)),
       ) + 14;
-    if (y + rowHeight > PAGE_BOTTOM) {
+    const headerHeight = index === 0 ? TABLE_HEADER_HEIGHT : 0;
+    if (y + headerHeight + rowHeight > PAGE_BOTTOM) {
       doc.addPage();
       y = MARGIN;
+      drawTableHead();
+    } else if (index === 0) {
       drawTableHead();
     }
     let x = MARGIN;

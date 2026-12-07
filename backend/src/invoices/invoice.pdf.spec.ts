@@ -57,6 +57,106 @@ describe('buildInvoicePdf', () => {
     }
   });
 
+  it('places contact information below a wrapped billing and delivery name', async () => {
+    const name =
+      'Alexandra Catherine Elizabeth Montgomery Margaret Katherine Taylor';
+    const record = makeInvoiceRecord(
+      { billedToName: name },
+      { deliveryRecipient: name },
+    );
+    const pdf = await buildInvoicePdf(toInvoiceResponse(record), {
+      compress: false,
+    });
+    const lines = [...pdf.toString('latin1').matchAll(/BT\n([^]*?)\nET/g)].map(
+      ([, block]) => ({
+        text: textOf(Buffer.from(block, 'latin1')),
+        baseline: Number(block.match(/(-?\d+(?:\.\d+)?) Tm/)?.[1]),
+      }),
+    );
+    const lastNameLines = lines.filter((line) => line.text.endsWith('Taylor'));
+    expect(lastNameLines).toHaveLength(2);
+    for (const [index, firstDetail] of [
+      'jamie@rally.store',
+      '45 Harbour Road',
+    ].entries()) {
+      const baseline = lines.find(
+        (line) => line.text === firstDetail,
+      )?.baseline;
+      expect(baseline).toBeLessThan(lastNameLines[index].baseline - 8);
+    }
+  });
+
+  it('preserves separate street and apartment lines in the delivery address', async () => {
+    const record = makeInvoiceRecord(
+      {},
+      {
+        deliveryAddress: '45 Harbour Road\r\nApartment 4',
+      },
+    );
+    const pdf = await buildInvoicePdf(toInvoiceResponse(record), {
+      compress: false,
+    });
+    const lines = textOf(pdf).split('\n');
+
+    expect(lines).toContain('45 Harbour Road');
+    expect(lines).toContain('Apartment 4');
+    expect(lines).toContain('34000 Istanbul');
+  });
+
+  it('ignores runs of blank address lines without adding pages', async () => {
+    const address = `45 Harbour Road${'\n'.repeat(100)}Apartment 4`;
+    const record = makeInvoiceRecord(
+      { billedToAddress: address },
+      { deliveryAddress: address },
+    );
+    const pdf = await buildInvoicePdf(toInvoiceResponse(record), {
+      compress: false,
+    });
+
+    expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(1);
+    expect(
+      textOf(pdf)
+        .split('\n')
+        .filter((line) => line === 'Apartment 4'),
+    ).toHaveLength(2);
+  });
+
+  it('paginates tall billing and delivery addresses before drawing the items', async () => {
+    const addressLines = Array.from(
+      { length: 100 },
+      (_, index) => `#${index + 1}`,
+    );
+    const address = addressLines.join('\n');
+    const record = makeInvoiceRecord(
+      { billedToAddress: address },
+      { deliveryAddress: address },
+    );
+    const pdf = await buildInvoicePdf(toInvoiceResponse(record), {
+      compress: false,
+    });
+    const text = textOf(pdf);
+    const lines = text.split('\n');
+    const file = pdf.toString('latin1');
+    const pages = [...file.matchAll(/\/Contents (\d+) 0 R/g)];
+
+    expect(pages).toHaveLength(3);
+    for (const [, contentId] of pages) {
+      const content = file.match(
+        new RegExp(`\n${contentId} 0 obj\n[^]*?\nstream\n([^]*?)\nendstream`),
+      )?.[1];
+      expect(content).toContain(' TJ');
+    }
+    for (const line of addressLines) {
+      expect(lines.filter((value) => value === line)).toHaveLength(2);
+    }
+    expect(text.indexOf('LINE TOTAL')).toBeGreaterThan(
+      text.lastIndexOf('#100'),
+    );
+    expect(text.indexOf('TOTAL PAID')).toBeGreaterThan(
+      text.indexOf('LINE TOTAL'),
+    );
+  });
+
   it('draws a PAID badge for a paid invoice', async () => {
     const text = textOf(await buildInvoicePdf(invoice(), { compress: false }));
 

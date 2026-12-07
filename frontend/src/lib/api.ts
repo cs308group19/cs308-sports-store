@@ -91,6 +91,7 @@ export async function apiFetch<T>(
     method?: string;
     body?: unknown;
     auth?: boolean;
+    expectedUserId?: string;
     headers?: Record<string, string>;
     timeoutMs?: number;
   } = {},
@@ -99,6 +100,9 @@ export async function apiFetch<T>(
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.auth !== false) {
     const { data } = await supabase.auth.getSession();
+    if (options.expectedUserId !== undefined && data.session?.user.id !== options.expectedUserId) {
+      throw new ApiError(401, "Your session changed. Please try again.");
+    }
     if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
   }
 
