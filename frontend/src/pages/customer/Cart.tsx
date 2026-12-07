@@ -6,6 +6,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
 import { cartLineImage } from "../../services/productPhotos";
 import { cartTotals, type CartTotals } from "../../utils/cartTotals";
+import { nextCartQuantity } from "../../utils/cartUpdates";
 import { money } from "../../utils/format";
 import { productStub } from "../../utils/productStub";
 import { cartQuantityFeedback } from "../../utils/purchaseFeedback";
@@ -20,12 +21,14 @@ type CartFeedback = {
 export function Cart({
   cart,
   changeQuantity,
+  mutating,
   removeItem,
   navigate,
   openProduct,
 }: {
   cart: CartView;
-  changeQuantity: (productId: string, quantity: number, onUpdated: (cart: CartView) => void) => void;
+  changeQuantity: (productId: string, delta: -1 | 1, onUpdated: (cart: CartView) => void) => void;
+  mutating: boolean;
   removeItem: (productId: string) => void;
   navigate: (v: View) => void;
   openProduct: (p: Product) => void;
@@ -40,8 +43,8 @@ export function Cart({
     if (reducedMotion) setFeedback(null);
   }, [reducedMotion]);
 
-  const updateQuantity = (productId: string, quantity: number) => {
-    changeQuantity(productId, quantity, (updated) => {
+  const updateQuantity = (productId: string, delta: -1 | 1) => {
+    changeQuantity(productId, delta, (updated) => {
       if (prefersReducedMotion()) return;
       const changes = cartQuantityFeedback(displayedCart.current, updated, productId);
       if (changes) {
@@ -100,8 +103,8 @@ export function Cart({
                 <div className="quantity">
                   <button
                     aria-label="Decrease quantity"
-                    disabled={line.quantity <= 1}
-                    onClick={() => updateQuantity(line.productId, line.quantity - 1)}
+                    disabled={nextCartQuantity(line, -1) === null}
+                    onClick={() => updateQuantity(line.productId, -1)}
                   >
                     −
                   </button>
@@ -113,8 +116,8 @@ export function Cart({
                   </span>
                   <button
                     aria-label="Increase quantity"
-                    disabled={line.quantity >= line.stock}
-                    onClick={() => updateQuantity(line.productId, line.quantity + 1)}
+                    disabled={nextCartQuantity(line, 1) === null}
+                    onClick={() => updateQuantity(line.productId, 1)}
                   >
                     +
                   </button>
@@ -143,7 +146,7 @@ export function Cart({
               <span>Total</span>
               {amount("total")}
             </div>
-            <Button disabled={!cart.items.length} onClick={() => navigate("checkout")}>
+            <Button disabled={mutating || !cart.items.length} onClick={() => navigate("checkout")}>
               Continue to checkout
             </Button>
             <button className="text-button" onClick={() => navigate("shop")}>

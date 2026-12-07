@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
@@ -28,6 +28,7 @@ import { Wishlist } from "./pages/customer/Wishlist";
 import { useHomeSectionSpy } from "./hooks/useHomeSectionSpy";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "./hooks/useMediaQuery";
 import { consumePurchasedStock, rememberPurchasedStock } from "./utils/purchaseFeedback";
+import { createCartQueue, nextCartQuantity } from "./utils/cartUpdates";
 import { scrollToSection } from "./utils/scrollToSection";
 import { isInWishlist, toggleWishlistItem } from "./utils/wishlist";
 import { Deliveries } from "./pages/product-manager/Deliveries";
@@ -44,6 +45,10 @@ import { SupportRequests } from "./pages/customer/SupportRequests";
 import { linkGuestRequests, type SupportId } from "./services/supportApi";
 import { openCount } from "./utils/supportList";
 import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
+
+const EMPTY_CART: CartView = { items: [], total: 0 };
+
+type CartOwner = { userId: string | null; cart: CartView };
 
 interface CheckoutInvoice {
   id: string;
@@ -74,7 +79,21 @@ export default function App() {
   const [authOrigin, setAuthOrigin] = useState<View>("home");
   /** The product on the product page; set by openProduct. */
   const [selected, setSelected] = useState<Product | null>(null);
-  const [cart, setCart] = useState<CartView>({ items: [], total: 0 });
+  const cartOwner = useMemo<CartOwner>(() => ({ userId: user?.id ?? null, cart: EMPTY_CART }), [loading, user?.id]);
+  const activeCartOwner = useRef<CartOwner | null>(cartOwner);
+  useLayoutEffect(() => {
+    activeCartOwner.current = cartOwner;
+    return () => { activeCartOwner.current = null; };
+  }, [cartOwner]);
+  const [cartQueue] = useState(createCartQueue);
+  const [cartSnapshot, setCartSnapshot] = useState<{ owner: CartOwner; cart: CartView } | null>(null);
+  const cart = cartSnapshot?.owner === cartOwner ? cartSnapshot.cart : EMPTY_CART;
+  const [cartMutationCount, setCartMutationCount] = useState(0);
+  const applyCart = (updated: CartView) => {
+    // Keep the queued guest writes coherent while they drain ahead of the login merge.
+    cartOwner.cart = updated;
+    if (activeCartOwner.current === cartOwner) setCartSnapshot({ owner: cartOwner, cart: updated });
+  };
   const purchasedStock = useRef(new Map<string, number>());
   useLayoutEffect(() => {
     purchasedStock.current.clear();
@@ -83,12 +102,18 @@ export default function App() {
     (product: Product) => consumePurchasedStock(purchasedStock.current, product),
     [],
   );
-  const [cartLoad, setCartLoad] = useState<{ userId: string; status: "ready" | "failed" } | null>(null);
+  const [cartLoad, setCartLoad] = useState<{ owner: CartOwner; status: "ready" | "failed" } | null>(null);
   const [cartRetry, setCartRetry] = useState(0);
   const [reviewTarget, setReviewTarget] = useState<{ customerId: string; line: OrderHistoryLine } | null>(null);
   const [checkoutInvoice, setCheckoutInvoice] = useState<CheckoutInvoice | null>(null);
   const [catalogueVersion, setCatalogueVersion] = useState(0);
   const [wishlist, setWishlist] = useState<Product[]>([]);
+  // Guest saves can follow sign-in, but a signed-in customer's list ends with their session.
+  const wishlistOwner = useRef(user?.id);
+  useLayoutEffect(() => {
+    if (wishlistOwner.current && wishlistOwner.current !== user?.id) setWishlist([]);
+    wishlistOwner.current = user?.id;
+  }, [user?.id]);
   const [shopCategory, setShopCategory] = useState("");
   const [shopSearch, setShopSearch] = useState("");
   const [toast, setToast] = useState<ToastContent | null>(null);
@@ -263,63 +288,68 @@ export default function App() {
 
   const notify = (message: string) => showToast({ message });
 
-  // Load the cart on page load and after login. A guest cart is merged into the customer cart first.
+  // Load the cart on page load and after login, after any pending guest writes.
   useEffect(() => {
-    if (loading) return;
+    if (loading || role !== "Customer") return;
     let cancelled = false;
     setCartLoad(null);
-    void (async () => {
-      // SCRUM-116. This browser's guest support requests move to the account the same way the
-      // guest cart does. A failure only leaves them for the next sign-in.
-      if (user?.role === "Customer") void linkGuestRequests().catch(() => undefined);
+    if (cartOwner.userId) void linkGuestRequests().catch(() => undefined);
+    void cartQueue.enqueue(async () => {
+      if (cancelled || activeCartOwner.current !== cartOwner) return;
       try {
-        if (user) await mergeGuestCart();
-        const currentCart = await fetchCart(Boolean(user));
-        if (cancelled) return;
-        setCart(currentCart);
-        if (user) setCartLoad({ userId: user.id, status: "ready" });
+        const updated = cartOwner.userId
+          ? await mergeGuestCart(cartOwner.userId)
+          : await fetchCart(null);
+        if (cancelled || activeCartOwner.current !== cartOwner) return;
+        applyCart(updated);
+        setCartLoad({ owner: cartOwner, status: "ready" });
       } catch (error) {
-        if (cancelled) return;
-        if (user) setCartLoad({ userId: user.id, status: "failed" });
+        if (cancelled || activeCartOwner.current !== cartOwner) return;
+        setCartLoad({ owner: cartOwner, status: "failed" });
         notify(cartErrorMessage(error));
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // The cart depends on who is signed in, not on the rest of the user object.
-  }, [loading, user?.id, cartRetry]);
+    });
+    return () => { cancelled = true; };
+  }, [loading, role, cartOwner, cartQueue, cartRetry]);
 
-  const addToCart = async (product: Product) => {
-    try {
-      setCart(await addCartItem(product.id, Boolean(user)));
-      showToast({ added: product });
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 400 || error.status === 409)) {
-        // SCRUM-15. Stock may have changed in another session; refresh visible catalogue data.
-        setCatalogueVersion((version) => version + 1);
+  const mutateCart = (run: () => Promise<CartView | null>, onUpdated?: (cart: CartView) => void) => {
+    setCartMutationCount((count) => count + 1);
+    return cartQueue.enqueue(async () => {
+      try {
+        // Old guest writes still belong to this browser's guest cart. A stale signed-in write
+        // must never be sent with a different account's access token.
+        if (cartOwner.userId && activeCartOwner.current !== cartOwner) return;
+        const updated = await run();
+        if (updated === null) return;
+        if (activeCartOwner.current === cartOwner) onUpdated?.(updated);
+        applyCart(updated);
+      } catch (error) {
+        if (activeCartOwner.current !== cartOwner) return;
+        if (error instanceof ApiError && [400, 404, 409].includes(error.status)) {
+          setCatalogueVersion((version) => version + 1);
+          const refreshed = await fetchCart(cartOwner.userId).catch(() => null);
+          if (refreshed) applyCart(refreshed);
+        }
+        if (activeCartOwner.current === cartOwner) notify(cartErrorMessage(error));
+      } finally {
+        setCartMutationCount((count) => count - 1);
       }
-      notify(cartErrorMessage(error));
-    }
+    });
   };
 
-  const changeCartQuantity = async (productId: string, quantity: number, onUpdated: (cart: CartView) => void) => {
-    try {
-      const updated = await setCartQuantity(productId, quantity, Boolean(user));
-      onUpdated(updated);
-      setCart(updated);
-    } catch (error) {
-      notify(cartErrorMessage(error));
-    }
-  };
+  const addToCart = (product: Product) => mutateCart(
+    () => addCartItem(product.id, cartOwner.userId),
+    () => showToast({ added: product }),
+  );
 
-  const removeFromCart = async (productId: string) => {
-    try {
-      setCart(await removeCartItem(productId, Boolean(user)));
-    } catch (error) {
-      notify(cartErrorMessage(error));
-    }
-  };
+  const changeCartQuantity = (productId: string, delta: -1 | 1, onUpdated: (cart: CartView) => void) =>
+    mutateCart(async () => {
+      const line = cartOwner.cart.items.find((item) => item.productId === productId);
+      const quantity = line ? nextCartQuantity(line, delta) : null;
+      return quantity === null ? null : setCartQuantity(productId, quantity, cartOwner.userId);
+    }, onUpdated);
+
+  const removeFromCart = (productId: string) => mutateCart(() => removeCartItem(productId, cartOwner.userId));
 
   /** Opens the shop on one category (slug from GET /api/categories). */
   const openCategory = (slug: string) => {
@@ -392,6 +422,7 @@ export default function App() {
           key={user?.id ?? "guest"}
           cart={cart}
           changeQuantity={changeCartQuantity}
+          mutating={cartMutationCount > 0}
           removeItem={removeFromCart}
           navigate={navigate}
           openProduct={openProduct}
@@ -405,7 +436,7 @@ export default function App() {
         />
       );
     if (view === "checkout") {
-      const status = cartLoad?.userId === user?.id ? cartLoad?.status : undefined;
+      const status = cartLoad?.owner === cartOwner ? cartLoad.status : undefined;
       if (user?.role === "Customer" && !loading && status === "ready") {
         return (
           <Checkout
@@ -414,11 +445,20 @@ export default function App() {
             customer={user}
             onOrderPlaced={(lines) => rememberPurchasedStock(purchasedStock.current, lines)}
             onSuccess={(id) => {
-              setCart({ items: [], total: 0 });
+              applyCart(EMPTY_CART);
               setCatalogueVersion((version) => version + 1);
               navigate("invoice", { id, customerId: user.id });
             }}
-            onCartRefresh={setCart}
+            refreshCart={() => cartQueue.enqueue(async () => {
+              if (activeCartOwner.current !== cartOwner) return false;
+              const refreshed = await fetchCart(user.id).catch(() => null);
+              if (activeCartOwner.current !== cartOwner) return false;
+              setCatalogueVersion((version) => version + 1);
+              if (!refreshed) return false;
+              applyCart(refreshed);
+              return true;
+            })}
+            openOrders={() => navigate("orders")}
             backToCart={() => navigate("cart")}
           />
         );

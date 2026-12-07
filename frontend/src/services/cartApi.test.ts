@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** SCRUM-62 (cart). Which cart endpoint the browser calls, for a guest and for a customer. */
+const USER_ID = "cart-customer";
 const GUEST_TOKEN = "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69";
 const apiFetch = vi.fn();
 
@@ -31,12 +32,12 @@ beforeEach(() => {
 
 describe("guest cart", () => {
   it("loads /cart without a login, sending the guest token", async () => {
-    await expect(fetchCart(false)).resolves.toEqual(emptyCart);
+    await expect(fetchCart(null)).resolves.toEqual(emptyCart);
     expect(apiFetch).toHaveBeenCalledWith("/cart", guest);
   });
 
   it("adds a product, sending its id as text", async () => {
-    await addCartItem(3, false);
+    await addCartItem(3, null);
     expect(apiFetch).toHaveBeenCalledWith("/cart/items", {
       method: "POST",
       body: { productId: "3" },
@@ -45,7 +46,7 @@ describe("guest cart", () => {
   });
 
   it("changes the quantity of one line", async () => {
-    await setCartQuantity("3", 5, false);
+    await setCartQuantity("3", 5, null);
     expect(apiFetch).toHaveBeenCalledWith("/cart/items/3", {
       method: "PATCH",
       body: { quantity: 5 },
@@ -54,30 +55,31 @@ describe("guest cart", () => {
   });
 
   it("removes one line", async () => {
-    await removeCartItem("3", false);
+    await removeCartItem("3", null);
     expect(apiFetch).toHaveBeenCalledWith("/cart/items/3", { method: "DELETE", ...guest });
   });
 });
 
 describe("customer cart (SCRUM-17)", () => {
   it("uses /me/cart with the login instead of the guest token", async () => {
-    await fetchCart(true);
-    await addCartItem(3, true);
-    await setCartQuantity("3", 2, true);
-    await removeCartItem("3", true);
+    await fetchCart(USER_ID);
+    await addCartItem(3, USER_ID);
+    await setCartQuantity("3", 2, USER_ID);
+    await removeCartItem("3", USER_ID);
 
     expect(apiFetch.mock.calls).toEqual([
-      ["/me/cart", {}],
-      ["/me/cart/items", { method: "POST", body: { productId: "3" } }],
-      ["/me/cart/items/3", { method: "PATCH", body: { quantity: 2 } }],
-      ["/me/cart/items/3", { method: "DELETE" }],
+      ["/me/cart", { expectedUserId: USER_ID }],
+      ["/me/cart/items", { method: "POST", body: { productId: "3" }, expectedUserId: USER_ID }],
+      ["/me/cart/items/3", { method: "PATCH", body: { quantity: 2 }, expectedUserId: USER_ID }],
+      ["/me/cart/items/3", { method: "DELETE", expectedUserId: USER_ID }],
     ]);
   });
 
   it("moves the guest cart into the customer cart after login", async () => {
-    await mergeGuestCart();
+    await mergeGuestCart(USER_ID);
     expect(apiFetch).toHaveBeenCalledWith("/me/cart/merge", {
       method: "POST",
+      expectedUserId: USER_ID,
       headers: { "x-cart-token": GUEST_TOKEN },
     });
   });
