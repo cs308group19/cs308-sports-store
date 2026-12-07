@@ -3567,6 +3567,25 @@ html[data-tab-hidden="true"] *::after {
   background: rgba(12, 20, 27, 0.9);
 }
 
+.line-discount,
+.cart-line-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.line-discount {
+  color: var(--muted);
+  font-size: 13px;
+}
+.line-discount s,
+.line-discount .saving {
+  white-space: nowrap;
+}
+.line-discount .saving {
+  padding: 1px 7px;
+}
+
 /* Cart */
 .cart-layout {
   display: grid;

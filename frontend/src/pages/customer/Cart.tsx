@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { CartView, CartViewItem, Product } from "../../types/models";
 import { type View } from "../../app/navigation";
 import { Button } from "../../components/ui/Button";
+import { DiscountDetails } from "../../components/ui/DiscountDetails";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
 import { cartLineImage } from "../../services/productPhotos";
@@ -97,7 +98,10 @@ export function Cart({
                   <h3>
                     <button onClick={() => open(line)}>{line.name}</button>
                   </h3>
-                  <b>{money(line.price)}</b>
+                  <div className="cart-line-price">
+                    <b><span className="sr-only">Unit price </span>{money(line.price)}</b>
+                    <DiscountDetails listPrice={line.listPrice} discountRate={line.discountRate} />
+                  </div>
                   {line.quantity >= line.stock && <small>Only {line.stock} left in stock</small>}
                 </div>
                 <div className="quantity">
