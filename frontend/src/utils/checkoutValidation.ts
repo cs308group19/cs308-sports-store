@@ -1,3 +1,4 @@
+import { taxIdProblem } from "../auth/profileFields";
 import type { CheckoutInput } from "../services/checkoutApi";
 
 const expiryMonth = new Intl.DateTimeFormat("en-GB", {
@@ -34,6 +35,11 @@ export function checkoutValidationError(input: CheckoutInput, now = new Date()):
   }
   if (input.deliveryAddress.length < 5 || input.deliveryAddress.length > 500) {
     return "Enter the full delivery address.";
+  }
+  // SCRUM-124. Only checked when the form asks for it (the customer has no tax ID on file).
+  if (input.taxId !== undefined) {
+    const problem = taxIdProblem(input.taxId);
+    if (problem) return problem;
   }
   if (!/\p{L}/u.test(input.cardholderName) || input.cardholderName.length > 120) {
     return "Enter the name on the card.";

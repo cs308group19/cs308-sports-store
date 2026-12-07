@@ -30,3 +30,22 @@ describe("checkout form validation", () => {
     expect(checkoutValidationError({ ...input, ...invalid }, now)).toBeTruthy();
   });
 });
+
+/** SCRUM-124. The tax ID is checked only when checkout asks for it (no tax ID on file yet). */
+describe("checkout tax ID", () => {
+  it("does not ask for a tax ID when the form has no tax ID field", () => {
+    expect(checkoutValidationError(input, now)).toBeNull();
+  });
+
+  it("accepts a valid tax ID on the first order", () => {
+    expect(checkoutValidationError({ ...input, taxId: "TR-12345" }, now)).toBeNull();
+  });
+
+  it.each([
+    ["", "Enter your tax ID."],
+    ["1234", "A tax ID is 5 to 32 characters long."],
+    ["TR_12345", "A tax ID may only contain letters, digits, spaces and hyphens."],
+  ])("refuses the tax ID %j", (taxId, message) => {
+    expect(checkoutValidationError({ ...input, taxId }, now)).toBe(message);
+  });
+});
