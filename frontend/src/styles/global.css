@@ -5867,3 +5867,25 @@ html[data-tab-hidden="true"] *::after {
   min-height: 100vh;
   min-height: 100svh;
 }
+
+/* SCRUM-124. One-line help under a checkout or profile field. */
+.field-hint {
+  margin-top: -8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.profile-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.profile-details dd.empty {
+  color: var(--muted);
+  font-weight: 400;
+}
