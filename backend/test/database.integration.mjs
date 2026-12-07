@@ -1390,7 +1390,9 @@ void test('the deliveries of a real two-item checkout are listed and the order s
 void test('GET /api/me/orders returns only the customer’s own orders, newest first (SCRUM-27)', async () => {
   const firstCustomer = await checkoutCustomer();
   const secondCustomer = await checkoutCustomer();
-  const product = await checkoutProduct('Order history product');
+  const product = await checkoutProduct('Order history product', {
+    discount_rate: '12.50',
+  });
 
   const empty = await server()
     .get('/api/me/orders')
@@ -1405,6 +1407,10 @@ void test('GET /api/me/orders returns only the customer’s own orders, newest f
   ).expect(201);
   await waitForInvoiceEmail(older.invoiceId);
 
+  await sql(
+    'UPDATE public.products SET price = $1, discount_rate = $2 WHERE id = $3',
+    ['30.00', '0.00', product],
+  );
   await cartAdd(firstCustomer, product, 2);
   const { body: newer } = await checkout(
     firstCustomer,
@@ -1422,6 +1428,22 @@ void test('GET /api/me/orders returns only the customer’s own orders, newest f
   );
   assert.equal(firstList.body[0].items[0].quantity, 2);
   assert.equal(firstList.body[0].items[0].model, 'MODEL-Order history product');
+  assert.deepEqual(
+    firstList.body.map(({ items }) => {
+      const { unitListPrice, discountRate, unitPricePaid, lineTotal } =
+        items[0];
+      return { unitListPrice, discountRate, unitPricePaid, lineTotal };
+    }),
+    [
+      { unitListPrice: 30, discountRate: 0, unitPricePaid: 30, lineTotal: 60 },
+      {
+        unitListPrice: 20,
+        discountRate: 12.5,
+        unitPricePaid: 17.5,
+        lineTotal: 17.5,
+      },
+    ],
+  );
 
   const secondList = await server()
     .get('/api/me/orders')

@@ -44,6 +44,8 @@ describe('Order history (e2e)', () => {
         productName: 'AeroStride Pro',
         productModel: 'AS-PRO-25',
         quantity: 2,
+        unitListPrice: id === 1n ? '80.00' : '100.00',
+        discountRate: id === 1n ? '0.00' : '20.00',
         unitPricePaid: '80.00',
         lineTotal: '160.00',
         product: { imageUrl: null, reviews },
@@ -131,6 +133,8 @@ describe('Order history (e2e)', () => {
           name: 'AeroStride Pro',
           model: 'AS-PRO-25',
           quantity: 2,
+          unitListPrice: 100,
+          discountRate: 20,
           unitPricePaid: 80,
           lineTotal: 160,
           delivered: false,
@@ -141,6 +145,12 @@ describe('Order history (e2e)', () => {
           },
         },
       ],
+    });
+    expect(res.body[1].items[0]).toMatchObject({
+      unitListPrice: 80,
+      discountRate: 0,
+      unitPricePaid: 80,
+      lineTotal: 160,
     });
     expect(res.body[1].items[0].review).toEqual({
       rating: 4,
