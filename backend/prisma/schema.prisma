@@ -552,7 +552,7 @@ model SupportConversation {
   agentReplyEmailedAt DateTime?          @map("agent_reply_emailed_at") @db.Timestamptz(6)
 
   guestTokens   SupportGuestToken[]
-  customer      Profile?                   @relation("ConversationCustomer", fields: [customerId], references: [id], onDelete: SetNull)
+  customer      Profile?                   @relation("ConversationCustomer", fields: [customerId], references: [id], onDelete: Cascade)
   assignedAgent Profile?                   @relation("ConversationAgent", fields: [assignedAgentId], references: [id], onDelete: SetNull)
   messages      SupportMessage[]
   events        SupportConversationEvent[]

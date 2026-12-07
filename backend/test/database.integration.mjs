@@ -1946,6 +1946,17 @@ async function whileRowIsLocked(table, id, send) {
 const statuses = (responses) =>
   responses.map((response) => response.status).sort((a, b) => a - b);
 
+void test('deleting a customer deletes their support requests', async () => {
+  const customer = await supportUser();
+  const id = await openRequest(customer);
+  await sql('DELETE FROM auth.users WHERE id = $1', [customer.id]);
+  const { count } = await one(
+    'SELECT count(*) FROM public.support_conversations WHERE id = $1',
+    [id],
+  );
+  assert.equal(count, '0');
+});
+
 void test('two agents claiming the same support request at once: exactly one wins', async () => {
   const customer = await supportUser();
   const sam = await supportUser('support_agent');

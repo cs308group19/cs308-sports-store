@@ -40,6 +40,7 @@ keeps. At login the backend moves it into the customer's cart (`/api/me/cart/mer
 | `20261201120000_live_support.sql` | Live support: `resolved_at` and `last_message_at` on conversations, the `support_conversation_events` history, an index on `guest_email`, and the `context` sender type |
 | `20261201160000_support_history.sql` | Support history: `support_guest_tokens` (tokens given by the emailed link), `agent_reply_emailed_at`, and an index for the newest-first history |
 | `20261206203831_reviews_unique_user_product.sql` | Restores `unique (user_id, product_id)` on `reviews` so each customer can submit at most one rating per product across repeat purchases |
+| `20261207172000_support_customer_cascade.sql` | Deleting a customer also deletes their support requests (the old `set null` broke the owner check) |
 
 Apply pending files in this order with the team's Supabase migration workflow
 (`supabase db push`), or run them one by one in the dashboard's SQL editor. Do not
