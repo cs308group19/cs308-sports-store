@@ -28,6 +28,7 @@ export class CheckoutController {
       },
       mockPaymentCardDetails(body.cardNumber),
       body.reviewedCart,
+      body.taxId,
     );
     void this.invoices.sendInvoiceEmail(order.invoiceId);
     return order;

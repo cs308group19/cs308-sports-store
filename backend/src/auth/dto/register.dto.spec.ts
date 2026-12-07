@@ -23,13 +23,15 @@ describe('RegisterDto', () => {
     expect(await errorsFor(valid)).toEqual([]);
   });
 
-  it.each(['fullName', 'taxId', 'email', 'homeAddress', 'password'])(
-    'requires %s',
-    async (field) => {
-      const { [field]: _removed, ...rest } = valid as Record<string, unknown>;
-      expect(await errorsFor(rest)).toContain(field);
-    },
-  );
+  it('accepts registration with only full name, email and password', async () => {
+    const { fullName, email, password } = valid;
+    expect(await errorsFor({ fullName, email, password })).toEqual([]);
+  });
+
+  it.each(['fullName', 'email', 'password'])('requires %s', async (field) => {
+    const { [field]: _removed, ...rest } = valid as Record<string, unknown>;
+    expect(await errorsFor(rest)).toContain(field);
+  });
 
   it('rejects a role in the body, so nobody can self-assign one', async () => {
     expect(await errorsFor({ ...valid, role: 'product_manager' })).toContain(
@@ -84,4 +86,13 @@ describe('RegisterDto', () => {
       'taxId',
     );
   });
+
+  it.each(['taxId', 'homeAddress'])(
+    'still validates a supplied %s',
+    async (field) => {
+      for (const value of [null, '', '   ', 12345]) {
+        expect(await errorsFor({ ...valid, [field]: value })).toContain(field);
+      }
+    },
+  );
 });

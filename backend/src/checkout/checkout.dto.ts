@@ -12,6 +12,7 @@ import {
   ValidateBy,
   ValidateNested,
 } from 'class-validator';
+import { OptionalTaxIdDto } from '../auth/dto/profile-details.dto.js';
 import { isCardExpiry, isCardNumber } from './card-validation.js';
 
 const trim = ({ value }: { value: unknown }) =>
@@ -46,7 +47,7 @@ export class ReviewedCartDto {
   totalCents!: number;
 }
 
-export class CheckoutDto {
+export class CheckoutDto extends OptionalTaxIdDto {
   @IsObject()
   @ValidateNested()
   @Type(() => ReviewedCartDto)

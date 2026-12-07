@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import type { Profile } from '../../src/generated/prisma/client.js';
 
 /**
  * A small in-memory stand-in for the Prisma calls CheckoutService makes. `$transaction` keeps a
@@ -18,8 +19,11 @@ export interface FakeProduct {
   isActive: boolean;
 }
 
+type ProfileDetails = Pick<Profile, 'taxIdEncrypted' | 'homeAddress'>;
+
 interface State {
   products: FakeProduct[];
+  profiles: Map<string, ProfileDetails>;
   /** Cart of each customer, by user id. */
   carts: Map<string, { id: bigint; items: { productId: bigint; quantity: number }[] }>;
   orders: Record<string, unknown>[];
@@ -46,6 +50,34 @@ export function createCheckoutDb(products: FakeProduct[]) {
         return cart ? [{ id: cart.id }] : [];
       },
     ),
+    profile: {
+      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const profile = state.profiles.get(where.id);
+        if (!profile) throw new Error(`Missing test profile ${where.id}`);
+        return { ...profile };
+      }),
+      updateMany: vi.fn(
+        async ({
+          where: { id, taxIdEncrypted, homeAddress },
+          data,
+        }: {
+          where: { id: string } & Partial<ProfileDetails>;
+          data: Partial<ProfileDetails>;
+        }) => {
+          const profile = state.profiles.get(id);
+          if (
+            !profile ||
+            (taxIdEncrypted !== undefined &&
+              profile.taxIdEncrypted !== taxIdEncrypted) ||
+            (homeAddress !== undefined && profile.homeAddress !== homeAddress)
+          ) {
+            return { count: 0 };
+          }
+          Object.assign(profile, data);
+          return { count: 1 };
+        },
+      ),
+    },
     cartItem: {
       findMany: vi.fn(async ({ where }: { where: { cartId: bigint } }) => {
         const cart = [...state.carts.values()].find((c) => c.id === where.cartId);
@@ -164,6 +196,7 @@ export function createCheckoutDb(products: FakeProduct[]) {
 function emptyState(products: FakeProduct[]): State {
   return {
     products: structuredClone(products),
+    profiles: new Map(),
     carts: new Map(),
     orders: [],
     orderItems: [],

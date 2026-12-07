@@ -1,6 +1,7 @@
 import { BadRequestException, Catch, type ArgumentsHost } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
 import type { Request } from 'express';
+import { TaxIdRequiredException } from './checkout-errors.js';
 
 /** JSON parsers and the DTO whitelist can include pieces of invalid input in 400 responses. */
 @Catch(BadRequestException)
@@ -10,7 +11,7 @@ export class CheckoutValidationFilter extends BaseExceptionFilter<BadRequestExce
     const checkout =
       method === 'POST' && /^\/api\/me\/checkout\/?$/i.test(path);
     super.catch(
-      checkout
+      checkout && !(exception instanceof TaxIdRequiredException)
         ? new BadRequestException('Check your delivery and card details.')
         : exception,
       host,
