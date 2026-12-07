@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Product, ProductComment } from "../../types/models";
 import { type View } from "../../app/navigation";
 import { Button } from "../../components/ui/Button";
@@ -8,6 +8,7 @@ import { Skeleton } from "../../components/ui/Skeleton";
 import { ImageZoom } from "../../components/ui/ImageZoom";
 import { Stars } from "../../components/ui/Stars";
 import { TiltCard } from "../../components/ui/TiltCard";
+import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
 import { ApiError } from "../../lib/api";
 import { fetchProductDetail } from "../../services/productApi";
 import { brandOf } from "../../utils/brands";
@@ -33,6 +34,7 @@ export function ProductDetail({
   openCategory,
   openBrand,
   refreshKey = 0,
+  onFreshProduct,
 }: {
   product: Product;
   addToCart: (p: Product) => void;
@@ -42,10 +44,16 @@ export function ProductDetail({
   openCategory: (slug: string) => void;
   openBrand: (brand: string) => void;
   refreshKey?: number;
+  onFreshProduct: (product: Product) => boolean;
 }) {
   const [product, setProduct] = useState<Product>(initial);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [highlightStock, setHighlightStock] = useState(false);
+  const reducedMotion = useMediaQuery(REDUCED_MOTION);
+  useLayoutEffect(() => {
+    if (reducedMotion) setHighlightStock(false);
+  }, [reducedMotion]);
   const prevInitial = useRef(initial);
   const [zoomed, setZoomed] = useState(false);
   const photo = useRef<HTMLButtonElement>(null);
@@ -56,11 +64,13 @@ export function ProductDetail({
       prevInitial.current = initial;
       setProduct(initial);
     }
+    setHighlightStock(false);
     setState({ status: "loading" });
     fetchProductDetail(initial.id)
       .then((detail) => {
         if (cancelled) return;
         const { comments, ...fresh } = detail;
+        setHighlightStock(onFreshProduct(fresh) && !prefersReducedMotion());
         setProduct(fresh);
         setState({ status: "ready", comments });
       })
@@ -74,7 +84,7 @@ export function ProductDetail({
     return () => {
       cancelled = true;
     };
-  }, [initial, refreshKey, attempt]);
+  }, [initial, refreshKey, attempt, onFreshProduct]);
 
   if (state.status === "not-found") {
     return (
@@ -181,7 +191,7 @@ export function ProductDetail({
             )}
           </div>
           <p>{product.description}</p>
-          <div className={`stock-callout ${inStock ? "" : "none"}`}>
+          <div className={`stock-callout ${inStock ? "" : "none"}${highlightStock ? " feedback-value" : ""}`}>
             <span></span>
             {inStock ? `${product.stock} in stock · ready to ship` : "Currently out of stock"}
           </div>

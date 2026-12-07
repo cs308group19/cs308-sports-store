@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
@@ -26,6 +26,8 @@ import { ReviewForm } from "./pages/customer/ReviewForm";
 import { Shop } from "./pages/customer/Shop";
 import { Wishlist } from "./pages/customer/Wishlist";
 import { useHomeSectionSpy } from "./hooks/useHomeSectionSpy";
+import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "./hooks/useMediaQuery";
+import { consumePurchasedStock, rememberPurchasedStock } from "./utils/purchaseFeedback";
 import { scrollToSection } from "./utils/scrollToSection";
 import { isInWishlist, toggleWishlistItem } from "./utils/wishlist";
 import { Deliveries } from "./pages/product-manager/Deliveries";
@@ -73,6 +75,14 @@ export default function App() {
   /** The product on the product page; set by openProduct. */
   const [selected, setSelected] = useState<Product | null>(null);
   const [cart, setCart] = useState<CartView>({ items: [], total: 0 });
+  const purchasedStock = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    purchasedStock.current.clear();
+  }, [user?.id]);
+  const onFreshProduct = useCallback(
+    (product: Product) => consumePurchasedStock(purchasedStock.current, product),
+    [],
+  );
   const [cartLoad, setCartLoad] = useState<{ userId: string; status: "ready" | "failed" } | null>(null);
   const [cartRetry, setCartRetry] = useState(0);
   const [reviewTarget, setReviewTarget] = useState<{ customerId: string; line: OrderHistoryLine } | null>(null);
@@ -82,6 +92,14 @@ export default function App() {
   const [shopCategory, setShopCategory] = useState("");
   const [shopSearch, setShopSearch] = useState("");
   const [toast, setToast] = useState<ToastContent | null>(null);
+  const reducedMotion = useMediaQuery(REDUCED_MOTION);
+  useLayoutEffect(() => {
+    if (reducedMotion) {
+      setToast((current) => current && "review" in current && current.animate
+        ? { ...current, animate: false }
+        : current);
+    }
+  }, [reducedMotion]);
   const toastTimer = useRef(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   /** A home page section waiting to be scrolled to once the home page has its products. */
@@ -285,9 +303,11 @@ export default function App() {
     }
   };
 
-  const changeCartQuantity = async (productId: string, quantity: number) => {
+  const changeCartQuantity = async (productId: string, quantity: number, onUpdated: (cart: CartView) => void) => {
     try {
-      setCart(await setCartQuantity(productId, quantity, Boolean(user)));
+      const updated = await setCartQuantity(productId, quantity, Boolean(user));
+      onUpdated(updated);
+      setCart(updated);
     } catch (error) {
       notify(cartErrorMessage(error));
     }
@@ -350,7 +370,7 @@ export default function App() {
     if (view === "product" && selected)
       return (
         <ProductDetail
-          key={selected.id}
+          key={`${user?.id ?? "guest"}:${selected.id}`}
           product={selected}
           addToCart={addToCart}
           inWishlist={isInWishlist(wishlist, selected.id)}
@@ -363,11 +383,13 @@ export default function App() {
           openCategory={openCategory}
           openBrand={openBrand}
           refreshKey={catalogueVersion}
+          onFreshProduct={onFreshProduct}
         />
       );
     if (view === "cart")
       return (
         <Cart
+          key={user?.id ?? "guest"}
           cart={cart}
           changeQuantity={changeCartQuantity}
           removeItem={removeFromCart}
@@ -390,6 +412,7 @@ export default function App() {
             key={user.id}
             cart={cart}
             customer={user}
+            onOrderPlaced={(lines) => rememberPurchasedStock(purchasedStock.current, lines)}
             onSuccess={(id) => {
               setCart({ items: [], total: 0 });
               setCatalogueVersion((version) => version + 1);
@@ -494,7 +517,14 @@ export default function App() {
         />
       );
     if (view === "review" && user?.role === "Customer" && reviewTarget?.customerId === user.id)
-      return <ReviewForm key={reviewTarget.line.id} line={reviewTarget.line} notify={notify} backToOrders={() => navigate("orders")} />;
+      return (
+        <ReviewForm
+          key={`${user.id}:${reviewTarget.line.id}`}
+          line={reviewTarget.line}
+          onSaved={(review) => showToast({ review, animate: !prefersReducedMotion() }, 4000)}
+          backToOrders={() => navigate("orders")}
+        />
+      );
     if (view === "review")
       return (
         <div className="page narrow">

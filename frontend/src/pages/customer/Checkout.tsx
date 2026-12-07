@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import type { CartView } from "../../types/models";
+import type { CartView, CartViewItem } from "../../types/models";
 import type { SessionUser } from "../../auth/types";
 import { PaymentCard } from "../../components/checkout/PaymentCard";
 import { Button } from "../../components/ui/Button";
@@ -18,12 +18,14 @@ const PAID_PAUSE_MS = 900;
 export function Checkout({
   cart,
   customer,
+  onOrderPlaced,
   onSuccess,
   onCartRefresh,
   backToCart,
 }: {
   cart: CartView;
   customer: SessionUser;
+  onOrderPlaced: (items: readonly CartViewItem[]) => void;
   onSuccess: (invoiceId: string) => void;
   onCartRefresh: (cart: CartView) => void;
   backToCart: () => void;
@@ -87,6 +89,7 @@ export function Checkout({
       const { invoiceId } = await placeOrder(input, cart.items, total);
       if (!pending.current) return;
       unfinished.current = true;
+      onOrderPlaced(cart.items);
       setPaid(true);
       await new Promise((resolve) => window.setTimeout(resolve, PAID_PAUSE_MS));
       if (!pending.current) return;

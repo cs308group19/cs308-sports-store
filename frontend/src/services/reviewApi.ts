@@ -1,7 +1,7 @@
 import { ApiError, apiFetch } from "../lib/api";
 import type { CommentStatus, OrderHistoryLine } from "../types/orderHistory";
 
-interface SubmittedReview {
+export interface SubmittedReview {
   id: number | string;
   rating: number;
   commentStatus: CommentStatus | null;
