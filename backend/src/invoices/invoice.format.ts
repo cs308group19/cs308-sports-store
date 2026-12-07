@@ -26,14 +26,16 @@ export function formatInvoiceDate(iso: string): string {
   });
 }
 
-/** Street, then postal code and city on a second line when the order saved them. */
+/** Address lines, followed by postal code and city when the order saved them. */
 export function addressLines(
   address: string,
   postalCode: string | null,
   city: string | null,
 ): string[] {
+  const lines = address.split(/\r\n?|\n/).filter((line) => line.trim() !== '');
   const place = [postalCode, city].filter(Boolean).join(' ');
-  return place ? [address, place] : [address];
+  if (place) lines.push(place);
+  return lines;
 }
 
 /** Characters the PDF's built-in Helvetica can draw (Windows-1252): printable ASCII, Latin-1 and a few more. */

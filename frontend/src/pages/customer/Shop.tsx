@@ -23,13 +23,15 @@ type LoadState = { status: "loading" } | { status: "ready" } | { status: "error"
  * by name or description and the order by price or popularity all run on the server.
  */
 export function Shop({
+  initialSort = "popularity",
   openProduct,
   addToCart,
   initialCategory = "",
   initialSearch = "",
   refreshKey = 0,
 }: {
-  openProduct: (p: Product) => void;
+  initialSort?: ProductSort;
+  openProduct: (p: Product, filters: { category: string; search: string; sort: ProductSort }) => void;
   addToCart: (p: Product) => void;
   /** Category slug to open the shop on (from the home page). Empty means all categories. */
   initialCategory?: string;
@@ -44,13 +46,7 @@ export function Shop({
   const [reloadKey, setReloadKey] = useState(0);
   const [query, setQuery] = useState(initialSearch);
   const [search, setSearch] = useState(initialSearch);
-  const [sort, setSort] = useState<ProductSort>("popularity");
-
-  useEffect(() => setCategory(initialCategory), [initialCategory]);
-  useEffect(() => {
-    setQuery(initialSearch);
-    setSearch(initialSearch);
-  }, [initialSearch]);
+  const [sort, setSort] = useState<ProductSort>(initialSort);
 
   // Search once the customer stops typing. Clearing the box shows every product right away.
   useEffect(() => {
@@ -186,7 +182,7 @@ export function Shop({
                   <ProductCard
                     key={product.id}
                     product={product}
-                    openProduct={openProduct}
+                    openProduct={(item) => openProduct(item, { category, search, sort })}
                     addToCart={addToCart}
                   />
                 ))}

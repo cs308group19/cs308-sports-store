@@ -1,3 +1,4 @@
+import { Button } from "../ui/Button";
 import type { Product } from "../../types/models";
 import { useReveal } from "../../hooks/useReveal";
 import { brandSummaries } from "../../utils/brands";
@@ -9,17 +10,27 @@ const GLOWS = ["rgba(2,151,222,.45)", "rgba(252,115,77,.4)", "rgba(216,57,149,.4
 export function BrandTiles({
   products,
   loading,
+  openShop,
   openBrand,
   openProduct,
 }: {
   products: Product[];
   loading: boolean;
+  openShop: () => void;
   openBrand: (brand: string) => void;
   openProduct: (p: Product) => void;
 }) {
   const reveal = useReveal();
   const brands = brandSummaries(products);
-  if (!loading && brands.length === 0) return null;
+  if (!loading && brands.length === 0) {
+    return (
+      <section id="brands" tabIndex={-1} className="home-section brands">
+        <SectionTitle title="Brands" reveal={reveal} />
+        <p>Brand information is unavailable for this collection.</p>
+        <Button onClick={openShop}>Browse all products</Button>
+      </section>
+    );
+  }
 
   return (
     <section id="brands" tabIndex={-1} className="home-section brands">

@@ -91,7 +91,7 @@ export function Home({
       ) : (
         <>
           <DropRing products={products} loading={loading} openProduct={openProduct} onShop={openShop} />
-          <BrandTiles products={products} loading={loading} openBrand={openBrand} openProduct={openProduct} />
+          <BrandTiles openShop={openShop} products={products} loading={loading} openBrand={openBrand} openProduct={openProduct} />
           <CategoryTiles categories={categories} products={products} loading={loading} openCategory={openCategory} />
           <Trending products={products} loading={loading} openProduct={openProduct} addToCart={addToCart} />
         </>

@@ -20,6 +20,7 @@ export function placeOrder(
   input: CheckoutInput,
   items: CartView["items"],
   total: number,
+  customerId: string,
 ): Promise<CheckoutResponse> {
   const body = {
     ...input,
@@ -32,5 +33,11 @@ export function placeOrder(
       totalCents: Math.round(total * 100),
     },
   };
-  return apiFetch<CheckoutResponse>("/me/checkout", { method: "POST", body });
+  return apiFetch<CheckoutResponse>("/me/checkout", {
+    method: "POST",
+    body,
+    expectedUserId: customerId,
+    // Checkout can spend up to 25 seconds waiting for and running its database transaction.
+    timeoutMs: 30_000,
+  });
 }

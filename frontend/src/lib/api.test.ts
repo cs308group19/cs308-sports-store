@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getSession = vi.fn();
 vi.mock("./supabase", () => ({ supabase: { auth: { getSession } } }));
 
-const { ApiError, apiFetchFile, filenameFromDisposition } = await import("./api");
+const { ApiError, apiFetch, apiFetchFile, filenameFromDisposition } = await import("./api");
 
 const fetchMock = vi.fn();
 
@@ -82,5 +82,33 @@ describe("apiFetchFile", () => {
       status: 0,
       message: expect.stringMatching(/cannot reach the server/i),
     });
+  });
+});
+
+
+describe("owner-bound JSON requests", () => {
+  it("stops a queued request when the current token belongs to another account", async () => {
+    getSession.mockResolvedValue({
+      data: { session: { access_token: "other-token", user: { id: "other-customer" } } },
+    });
+
+    await expect(apiFetch("/me/cart/items", {
+      method: "POST",
+      body: { productId: "3" },
+      expectedUserId: "original-customer",
+    })).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the matching authentication token", async () => {
+    getSession.mockResolvedValue({
+      data: { session: { access_token: "original-token", user: { id: "original-customer" } } },
+    });
+    fetchMock.mockResolvedValue(Response.json({ items: [], total: 0 }));
+
+    await expect(apiFetch("/me/cart", { expectedUserId: "original-customer" })).resolves.toEqual({ items: [], total: 0 });
+    expect(fetchMock).toHaveBeenCalledWith("/api/me/cart", expect.objectContaining({
+      headers: { Authorization: "Bearer original-token" },
+    }));
   });
 });
