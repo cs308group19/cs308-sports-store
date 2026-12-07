@@ -24,6 +24,7 @@ describe('InvoicesService', () => {
               ? Promise.reject(options.updateError)
               : Promise.resolve({}),
           ),
+        findMany: vi.fn().mockResolvedValue([]),
       },
     };
     const mailer = {
@@ -35,7 +36,11 @@ describe('InvoicesService', () => {
             : Promise.resolve(),
         ),
     };
-    const service = new InvoicesService(prisma as never, mailer as never);
+    const service = new InvoicesService(
+      prisma as never,
+      mailer as never,
+      [0, 0, 0],
+    );
     return { service, prisma, mailer };
   };
 
@@ -145,6 +150,39 @@ describe('InvoicesService', () => {
       expect(prisma.invoice.update).not.toHaveBeenCalled();
     });
 
+    it('retries a refused connection and records sent when a later attempt works', async () => {
+      const { service, prisma, mailer } = setup();
+      const refused = Object.assign(new Error('connect ECONNREFUSED'), {
+        code: 'ECONNREFUSED',
+      });
+      mailer.send
+        .mockRejectedValueOnce(refused)
+        .mockRejectedValueOnce(refused)
+        .mockResolvedValueOnce(undefined);
+
+      await service.sendInvoiceEmail(7n);
+
+      expect(mailer.send).toHaveBeenCalledTimes(3);
+      expect(prisma.invoice.update.mock.calls[0][0].data.emailStatus).toBe(
+        'sent',
+      );
+    });
+
+    it('does not retry a refused recipient', async () => {
+      const { service, prisma, mailer } = setup({
+        sendError: Object.assign(new Error('550 mailbox unavailable'), {
+          code: 'EENVELOPE',
+        }),
+      });
+
+      await service.sendInvoiceEmail(7n);
+
+      expect(mailer.send).toHaveBeenCalledTimes(1);
+      expect(prisma.invoice.update.mock.calls[0][0].data.emailStatus).toBe(
+        'failed',
+      );
+    });
+
     it('accepts the invoice id as text, as the checkout response carries it', async () => {
       const { service, prisma } = setup();
 
@@ -176,6 +214,37 @@ describe('InvoicesService', () => {
 
       expect(file.filename).toBe('INV-2026-000007.pdf');
       expect(file.content.subarray(0, 5).toString()).toBe('%PDF-');
+    });
+
+    it('resendStalePending sends only pending invoices issued between 2 minutes and 24 hours ago', async () => {
+      const now = new Date('2026-12-07T12:00:00.000Z');
+      const { service, prisma, mailer } = setup();
+      prisma.invoice.findMany.mockResolvedValue([{ id: 7n }, { id: 8n }]);
+
+      await service.resendStalePending(now);
+
+      expect(prisma.invoice.findMany).toHaveBeenCalledWith({
+        where: {
+          emailStatus: 'pending',
+          issuedAt: {
+            gte: new Date(now.getTime() - 24 * 60 * 60 * 1000),
+            lte: new Date(now.getTime() - 2 * 60 * 1000),
+          },
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: 50,
+      });
+      expect(mailer.send).toHaveBeenCalledTimes(2);
+    });
+
+    it("resendForUser answers 404 for another customer's invoice", async () => {
+      const { service, mailer } = setup({ record: null });
+
+      await expect(
+        service.resendForUser('customer-2', 7n),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(mailer.send).not.toHaveBeenCalled();
     });
 
     it('answers 404 for the PDF of an invoice the customer does not own', async () => {

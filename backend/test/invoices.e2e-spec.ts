@@ -7,6 +7,7 @@ import { makeProfile } from './helpers/profile.js';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { JWKS } from '../src/auth/jwks.js';
+import { MAIL_TRANSPORT } from '../src/mail/mail.transport.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js';
 
@@ -44,7 +45,27 @@ describe('Invoices (e2e)', () => {
             )?.record ?? null,
           ),
       ),
-      update: vi.fn(),
+      findUnique: vi.fn(({ where }: { where: { id: bigint } }) =>
+        Promise.resolve(
+          invoices.find((row) => row.record.id === where.id)?.record ?? null,
+        ),
+      ),
+      update: vi.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { id: bigint };
+          data: { emailStatus?: string };
+        }) => {
+          const row = invoices.find(
+            (invoice) => invoice.record.id === where.id,
+          );
+          if (row && data.emailStatus)
+            row.record.emailStatus = data.emailStatus;
+          return Promise.resolve({});
+        },
+      ),
     },
     onModuleInit: () => undefined,
     onModuleDestroy: () => undefined,
@@ -60,6 +81,8 @@ describe('Invoices (e2e)', () => {
       .useValue(prisma)
       .overrideProvider(SupabaseAdminService)
       .useValue({ auth: {} })
+      .overrideProvider(MAIL_TRANSPORT)
+      .useValue({ sendMail: vi.fn().mockResolvedValue({}) })
       .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
@@ -205,6 +228,37 @@ describe('Invoices (e2e)', () => {
 
     it('answers 401 to a guest', async () => {
       const res = await server().get('/api/me/invoices/7/pdf');
+
+      expect(res.status).toBe(401);
+    });
+  });
+
+  describe('POST /api/me/invoices/:id/email', () => {
+    it('sends the invoice email again for the owner', async () => {
+      const res = await server()
+        .post('/api/me/invoices/7/email')
+        .set('Authorization', await as(OWNER));
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ emailStatus: 'sent' });
+      expect(res.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('answers 404 when the invoice belongs to another customer', async () => {
+      const res = await server()
+        .post('/api/me/invoices/7/email')
+        .set('Authorization', await as(OTHER));
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        statusCode: 404,
+        message: 'Invoice not found.',
+        error: 'Not Found',
+      });
+    });
+
+    it('answers 401 without a token', async () => {
+      const res = await server().post('/api/me/invoices/7/email');
 
       expect(res.status).toBe(401);
     });

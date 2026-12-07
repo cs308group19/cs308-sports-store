@@ -12,6 +12,7 @@ export interface InvoiceRecord {
   /** Present once the delivery_fee migration (SCRUM-24) is merged. */
   deliveryFee?: DecimalLike | null;
   user: { email: string | null };
+  emailStatus: string;
   order: {
     orderNumber: string;
     status: string;
@@ -42,6 +43,14 @@ export interface InvoiceRecord {
       processedAt: Date | null;
     }>;
   };
+}
+
+const EMAIL_STATUSES = ['pending', 'sent', 'failed'] as const;
+
+function emailStatusOf(value: string): 'pending' | 'sent' | 'failed' {
+  return (EMAIL_STATUSES as readonly string[]).includes(value)
+    ? (value as 'pending' | 'sent' | 'failed')
+    : 'pending';
 }
 
 const toCents = (value: DecimalLike) => Math.round(toNumber(value) * 100);
@@ -121,6 +130,7 @@ export function toInvoiceResponse(record: InvoiceRecord): InvoiceResponse {
     tax: fromCents(taxCents),
     total: toNumber(order.totalAmount),
     currency: payment?.currency ?? 'USD',
+    emailStatus: emailStatusOf(record.emailStatus),
     payment: payment
       ? {
           cardBrand: payment.cardBrand,

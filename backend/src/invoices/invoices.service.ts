@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { type InvoiceRecord, toInvoiceResponse } from './invoice.mapper.js';
 import { InvoiceMailer } from './invoice.mailer.js';
@@ -7,6 +13,23 @@ import type { InvoiceResponse } from './invoice.types.js';
 
 const NOT_FOUND = 'Invoice not found.';
 const MAX_EMAIL_ERROR_LENGTH = 500;
+const STALE_PENDING_MIN_AGE_MS = 2 * 60 * 1000;
+const STALE_PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Injection token: the pauses before each attempt to send an invoice email. */
+export const INVOICE_RETRY_DELAYS = Symbol('INVOICE_RETRY_DELAYS');
+export const DEFAULT_INVOICE_RETRY_DELAYS: readonly number[] = [
+  0, 2_000, 10_000,
+];
+/** Mail server codes worth trying again: the server was down or slow, not the address wrong. */
+const RETRYABLE_EMAIL_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNECTION',
+  'ESOCKET',
+  'ETIMEDOUT',
+  'ECONNECTIONTIMEOUT',
+  'ESOCKETTIMEDOUT',
+]);
 
 /** What went wrong with an email, in words that are safe to store: no host, port or login. */
 export function describeEmailError(error: unknown): string {
@@ -67,6 +90,9 @@ export class InvoicesService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(InvoiceMailer) private readonly mailer: InvoiceMailer,
+    @Optional()
+    @Inject(INVOICE_RETRY_DELAYS)
+    private readonly retryDelays: readonly number[] = DEFAULT_INVOICE_RETRY_DELAYS,
   ) {}
 
   /**
@@ -122,7 +148,26 @@ export class InvoicesService {
         if (!invoice.billedTo.email) {
           throw new Error('The customer has no email address.');
         }
-        await this.mailer.send(invoice, await buildInvoicePdf(invoice));
+        const pdf = await buildInvoicePdf(invoice);
+        const delays = this.retryDelays.length > 0 ? this.retryDelays : [0];
+        for (let attempt = 0; attempt < delays.length; attempt++) {
+          const delay = delays[attempt] ?? 0;
+          if (delay > 0) {
+            await new Promise((resolve) => setTimeout(resolve, delay));
+          }
+          try {
+            await this.mailer.send(invoice, pdf);
+            break;
+          } catch (error) {
+            const code = emailErrorCode(error);
+            const again =
+              code !== undefined &&
+              RETRYABLE_EMAIL_CODES.has(code) &&
+              attempt < delays.length - 1;
+            if (again) continue;
+            throw error;
+          }
+        }
         await this.prisma.invoice.update({
           where: { id },
           data: {
@@ -150,4 +195,54 @@ export class InvoicesService {
       );
     }
   }
+
+  /**
+   * Sends invoices whose email never left: still pending, issued at least two minutes ago and
+   * within the last day. One after another, and it never throws.
+   */
+  async resendStalePending(now = new Date()): Promise<void> {
+    try {
+      const pending = await this.prisma.invoice.findMany({
+        where: {
+          emailStatus: 'pending',
+          issuedAt: {
+            gte: new Date(now.getTime() - STALE_PENDING_MAX_AGE_MS),
+            lte: new Date(now.getTime() - STALE_PENDING_MIN_AGE_MS),
+          },
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: 50,
+      });
+      for (const invoice of pending) {
+        await this.sendInvoiceEmail(invoice.id);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Could not resend pending invoice emails: ${describeEmailError(error)}`,
+      );
+    }
+  }
+
+  /** Sends one invoice email again. Someone else's invoice is a 404, as on the invoice page. */
+  async resendForUser(
+    userId: string,
+    invoiceId: bigint,
+  ): Promise<{ emailStatus: string }> {
+    await this.getForUser(userId, invoiceId);
+    await this.sendInvoiceEmail(invoiceId);
+    const row = await this.prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      select: { emailStatus: true },
+    });
+    return { emailStatus: row?.emailStatus ?? 'pending' };
+  }
+}
+
+function emailErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
+    return undefined;
+  }
+  const code = (error as { code: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
 }

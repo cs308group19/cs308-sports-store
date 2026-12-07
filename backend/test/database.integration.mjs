@@ -127,6 +127,7 @@ before(async () => {
     { PrismaService },
     { SupabaseAdminService },
     { MAIL_TRANSPORT },
+    { INVOICE_RETRY_DELAYS },
   ] = await Promise.all([
     import('@nestjs/testing'),
     import('../dist/app.module.js'),
@@ -135,6 +136,7 @@ before(async () => {
     import('../dist/prisma/prisma.service.js'),
     import('../dist/supabase/supabase-admin.service.js'),
     import('../dist/mail/mail.transport.js'),
+    import('../dist/invoices/invoices.service.js'),
   ]);
   const keys = await generateKeyPair('ES256');
   privateKey = keys.privateKey;
@@ -184,6 +186,8 @@ before(async () => {
         },
       },
     })
+    .overrideProvider(INVOICE_RETRY_DELAYS)
+    .useValue([0, 0, 0])
     .overrideProvider(MAIL_TRANSPORT)
     .useValue({
       async sendMail(message) {
@@ -912,7 +916,8 @@ void test('same-cart submissions are serialized and an email failure leaves the 
     .get(`/api/me/invoices/${invoiceId}`)
     .set('Authorization', account.authorization)
     .expect(200);
-  assert.equal(invoiceEmails.length, mailCount + 1);
+  // A refused connection is tried three times, then the invoice stays failed.
+  assert.equal(invoiceEmails.length, mailCount + 3);
 });
 
 void test('stock failure on a later cart line rolls back earlier product changes', async () => {

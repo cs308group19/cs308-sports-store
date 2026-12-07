@@ -62,4 +62,6 @@ export interface InvoiceResponse {
   total: number;
   currency: string;
   payment: InvoicePayment | null;
+  /** pending until the email leaves, then sent or failed. */
+  emailStatus: 'pending' | 'sent' | 'failed';
 }

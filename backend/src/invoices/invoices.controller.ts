@@ -2,10 +2,13 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Inject,
   Param,
+  Post,
   StreamableFile,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/decorators.js';
 import { parseId } from '../common/id.js';
@@ -43,5 +46,14 @@ export class InvoicesController {
       disposition: `attachment; filename="${filename}"`,
       length: content.length,
     });
+  }
+
+  /** Sends the invoice email again, for example after the first one failed. */
+  @Post(':id/email')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store')
+  resend(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.invoices.resendForUser(user.id, parseId(id, 'invoice id'));
   }
 }
