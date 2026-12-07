@@ -1,13 +1,15 @@
+import { starRating } from "./starRating";
+
 export function Stars({ rating }: { rating: number }) {
-  const rounded = Math.round(rating);
+  const { filled, text, label, rated } = starRating(rating);
   return (
-    <span className="stars" aria-label={`${rating} out of 5 stars`}>
+    <span className={`stars${rated ? "" : " stars-none"}`} role="img" aria-label={label}>
       {[1, 2, 3, 4, 5].map((star) => (
-        <span className={star <= rounded ? "" : "empty-star"} key={star}>
+        <span className={star <= filled ? "" : "empty-star"} key={star}>
           ★
         </span>
       ))}{" "}
-      <small>{rating}</small>
+      <small>{text}</small>
     </span>
   );
 }
