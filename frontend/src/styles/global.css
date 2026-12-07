@@ -1106,6 +1106,9 @@ td {
   line-height: 1.6;
   color: #445063;
 }
+.review-queue--exiting {
+  pointer-events: none;
+}
 .review-queue > div:last-child {
   display: flex;
   gap: 6px;
@@ -2784,8 +2787,62 @@ footer {
   border-radius: 50%;
   background: var(--green);
 }
+.toast--review {
+  padding: 10px 18px;
+  animation: none;
+}
+.review-toast-copy {
+  display: grid;
+  gap: 2px;
+}
+.review-toast-copy > span {
+  justify-self: start;
+}
+.review-toast-copy .stars small {
+  color: inherit;
+}
 .cart-count {
   animation: pop 0.45s ease-out;
+}
+
+/* SCRUM-121. Keep success feedback in place and respect the system motion preference. */
+@media (prefers-reduced-motion: no-preference) {
+  .review-stars-pop .stars > span:not(.empty-star) {
+    display: inline-block;
+    animation: review-stars-pop 220ms ease-out;
+  }
+  .feedback-value {
+    position: relative;
+  }
+  .feedback-value::after {
+    position: absolute;
+    inset: -2px -5px;
+    border-radius: 8px;
+    pointer-events: none;
+    background: rgba(56, 182, 240, 0.26);
+    content: "";
+    opacity: 0;
+    animation: feedback-value 220ms ease-out;
+  }
+  .stock-callout.feedback-value::after {
+    inset: 0;
+    border-radius: inherit;
+  }
+  .review-queue--exiting {
+    animation: review-queue-exit 220ms ease-out both;
+  }
+}
+@keyframes review-stars-pop {
+  45% { transform: scale(1.25); }
+}
+@keyframes feedback-value {
+  25% { opacity: 1; }
+}
+@keyframes review-queue-exit {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
 }
 
 /* SCRUM-118. Looping animations stop while their section is scrolled away (useWhileVisible) and
