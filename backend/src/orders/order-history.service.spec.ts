@@ -43,6 +43,9 @@ describe('OrderHistoryService', () => {
     expect(query.select.items.select).toMatchObject({
       id: true,
       productModel: true,
+      unitListPrice: true,
+      discountRate: true,
+      unitPricePaid: true,
       product: {
         select: {
           imageUrl: true,
@@ -60,6 +63,12 @@ describe('OrderHistoryService', () => {
       },
     });
     expect(query.select.items.select).not.toHaveProperty('review');
+    expect(query.select.items.select.product.select).not.toHaveProperty(
+      'price',
+    );
+    expect(query.select.items.select.product.select).not.toHaveProperty(
+      'discountRate',
+    );
   });
 
   it('returns an empty list when the customer has no orders', async () => {
@@ -83,6 +92,8 @@ describe('OrderHistoryService', () => {
             productName: 'Socks',
             productModel: 'SK-01',
             quantity: 1,
+            unitListPrice: '50.00',
+            discountRate: '0.00',
             unitPricePaid: '50.00',
             lineTotal: '50.00',
             product: { imageUrl: null, reviews: [] },
