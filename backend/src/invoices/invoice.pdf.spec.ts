@@ -51,7 +51,7 @@ describe('buildInvoicePdf', () => {
       'DELIVER TO',
       'jamie@rally.store',
       '45 Harbour Road',
-      'Returns accepted within 30 days of delivery.',
+      'Returns accepted within 30 days of purchase.',
     ]) {
       expect(text).toContain(expected);
     }

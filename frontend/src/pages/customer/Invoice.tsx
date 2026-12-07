@@ -220,7 +220,7 @@ export function Invoice({
               {payment.transactionRef && <> · Ref {payment.transactionRef}</>}
             </p>
           )}
-          <p>Returns accepted within 30 days of delivery.</p>
+          <p>Returns accepted within 30 days of purchase.</p>
         </div>
       </article>
       <div className="center-actions">

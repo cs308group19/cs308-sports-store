@@ -325,7 +325,7 @@ export function buildInvoicePdf(
     );
     y += 14;
   }
-  text('Returns accepted within 30 days of delivery.', MARGIN, y, {
+  text('Returns accepted within 30 days of purchase.', MARGIN, y, {
     size: 8,
     color: MUTED,
   });
