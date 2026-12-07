@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
 import { type View } from "../../app/navigation";
+import { type CategorySummary, fetchCategories } from "../../services/productApi";
+import { footerSports } from "./footerSports";
 import type { HomeSection } from "./Header";
 
 export function Footer({
@@ -12,6 +15,19 @@ export function Footer({
   goToSection: (section: HomeSection) => void;
   signedIn: boolean;
 }) {
+  const [categories, setCategories] = useState<CategorySummary[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCategories()
+      .then((list) => {
+        if (!cancelled) setCategories(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <footer>
       <div className="footer-main">
@@ -24,9 +40,11 @@ export function Footer({
         </div>
         <div>
           <b>Sports</b>
-          <button onClick={() => openCategory("running")}>Running</button>
-          <button onClick={() => openCategory("basketball")}>Basketball</button>
-          <button onClick={() => openCategory("football")}>Football</button>
+          {footerSports(categories).map((sport) => (
+            <button key={sport.slug} onClick={() => openCategory(sport.slug)}>
+              {sport.name}
+            </button>
+          ))}
         </div>
         <div>
           <b>Account</b>
