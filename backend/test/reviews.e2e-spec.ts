@@ -14,6 +14,7 @@ const BUYER = 'buyer';
 const MANAGER = 'manager';
 const SALES = 'sales';
 const ITEM = 5n;
+const SECOND_ITEM = 9n;
 const REVIEW = 17n;
 const PRODUCT = 6n;
 
@@ -41,17 +42,33 @@ describe('Reviews (e2e)', () => {
       findFirst: vi.fn(
         ({ where }: { where: { id: bigint; order: { userId: string } } }) =>
           Promise.resolve(
-            where.id === ITEM && where.order.userId === BUYER
-              ? { orderId: 4n, productId: PRODUCT, deliveries: [{ id: 11n }] }
+            (where.id === ITEM || where.id === SECOND_ITEM) &&
+              where.order.userId === BUYER
+              ? {
+                  orderId: where.id === ITEM ? 4n : 8n,
+                  productId: PRODUCT,
+                  deliveries: [{ id: 11n }],
+                }
               : null,
           ),
       ),
     },
     review: {
       findUnique: vi.fn(
-        ({ where }: { where: { id?: bigint; orderItemId?: bigint } }) =>
+        ({
+          where,
+        }: {
+          where: {
+            id?: bigint;
+            userId_productId?: { userId: string; productId: bigint };
+          };
+        }) =>
           Promise.resolve(
-            where.id === REVIEW || where.orderItemId === ITEM ? row : null,
+            where.id === REVIEW ||
+              (where.userId_productId?.userId === BUYER &&
+                where.userId_productId?.productId === PRODUCT)
+              ? row
+              : null,
           ),
       ),
       create: vi.fn(
@@ -261,6 +278,31 @@ describe('Reviews (e2e)', () => {
       },
     ]);
     expect(row?.comment).toBe('Fits well');
+  });
+
+  it('keeps one rating per product across a later delivery while still allowing one deferred comment', async () => {
+    const first = await submit(rating);
+    expect(first.status).toBe(201);
+
+    const repeat = { orderItemId: SECOND_ITEM.toString(), rating: 4 };
+    expect((await submit({ ...repeat, rating: 5 })).status).toBe(409);
+    expect((await submit(repeat)).status).toBe(409);
+    expect(
+      (await submit({ ...repeat, rating: 5, comment: 'Second order' })).status,
+    ).toBe(409);
+    expect(tx.product.update).toHaveBeenCalledTimes(1);
+
+    const added = await submit({ ...repeat, comment: '  Still great  ' });
+    expect(added.status).toBe(201);
+    expect(added.body).toEqual({
+      id: Number(REVIEW),
+      rating: 4,
+      commentStatus: 'pending',
+    });
+    expect(tx.product.update).toHaveBeenCalledTimes(1);
+    expect(
+      (await submit({ ...rating, comment: 'Another comment' })).status,
+    ).toBe(409);
   });
 
   it('rejects a malformed review ID or moderation status before attempting an update', async () => {

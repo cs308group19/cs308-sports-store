@@ -1615,7 +1615,9 @@ void test('reviews use the purchased line and its delivery; ratings publish befo
   await moderateReview(managerAuth, comment.id, 'approved').expect(200);
   await moderateReview(managerAuth, comment.id, 'rejected').expect(409);
   const audited = await prisma.review.findUnique({
-    where: { orderItemId: BigInt(orderItemId) },
+    where: {
+      userId_productId: { userId: buyer.id, productId: BigInt(product) },
+    },
   });
   assert.equal(audited.moderatedBy, manager);
   assert.ok(audited.moderatedAt instanceof Date);
@@ -1628,8 +1630,9 @@ void test('reviews use the purchased line and its delivery; ratings publish befo
   );
 });
 
-void test('repeated purchases can receive separate ratings and concurrent writes preserve totals', async () => {
+void test('a customer gets one rating per product across repeat deliveries and concurrent writes preserve totals', async () => {
   const buyer = await checkoutCustomer();
+  const secondBuyer = await checkoutCustomer();
   const manager = await insertStaff(
     'product_manager',
     'review-concurrency@example.invalid',
@@ -1648,41 +1651,60 @@ void test('repeated purchases can receive separate ratings and concurrent writes
     itemIds.push(String(delivery.orderItemId));
   }
 
-  const results = await Promise.all([
-    submitReview(buyer, itemIds[0], 2, 'Keep this comment hidden.'),
-    submitReview(buyer, itemIds[0], 3),
-    submitReview(buyer, itemIds[1], 5),
-  ]);
-  assert.deepEqual(
-    results.map((result) => result.status).sort((left, right) => left - right),
-    [201, 201, 409],
+  const { body: firstRating } = await submitReview(buyer, itemIds[0], 4).expect(
+    201,
   );
+  // Both delivered orders show the existing product rating so My orders does not offer a second rating.
+  const linesAfterRating = (await orderHistory(buyer)).flatMap((order) =>
+    order.items.filter((line) => String(line.productId) === product),
+  );
+  assert.equal(linesAfterRating.length, 2);
+  for (const line of linesAfterRating) {
+    assert.deepEqual(line.review, {
+      rating: 4,
+      hasComment: false,
+      commentStatus: null,
+    });
+  }
+
+  // A second delivery of the same product cannot create another rating or change the score.
+  await submitReview(buyer, itemIds[1], 5).expect(409);
+  await submitReview(buyer, itemIds[1], 4).expect(409);
+  await submitReview(buyer, itemIds[1], 5, 'Trying to change rating.').expect(
+    409,
+  );
+
+  // The customer can still attach one written comment to the existing rating from the later delivery.
+  const { body: deferredComment } = await submitReview(
+    buyer,
+    itemIds[1],
+    4,
+    'Keep this comment hidden.',
+  ).expect(201);
+  assert.equal(deferredComment.id, firstRating.id);
+  assert.equal(deferredComment.commentStatus, 'pending');
+  await submitReview(buyer, itemIds[0], 4, 'Second comment.').expect(409);
+
+  const linesAfterComment = (await orderHistory(buyer)).flatMap((order) =>
+    order.items.filter((line) => String(line.productId) === product),
+  );
+  for (const line of linesAfterComment) {
+    assert.deepEqual(line.review, {
+      rating: 4,
+      hasComment: true,
+      commentStatus: 'pending',
+    });
+  }
+
   const { body: detail } = await server()
     .get(`/api/products/${product}`)
     .expect(200);
-  const stored = await prisma.review.findMany({
-    where: { productId: BigInt(product) },
-  });
-  assert.equal(detail.reviews, 2);
-  assert.equal(detail.rating, (stored[0].rating + stored[1].rating) / 2);
+  assert.equal(detail.reviews, 1);
+  assert.equal(detail.rating, 4);
 
-  // Ensure there is a pending comment regardless of which concurrent request won.
-  let comment = stored.find((row) => row.comment);
-  if (!comment) {
-    const firstLine = stored.find(
-      (row) => String(row.orderItemId) === itemIds[0],
-    );
-    const { body } = await submitReview(
-      buyer,
-      itemIds[0],
-      firstLine.rating,
-      'Keep this comment hidden.',
-    ).expect(201);
-    comment = { id: body.id };
-  }
   const rejected = await moderateReview(
     managerAuth,
-    comment.id,
+    deferredComment.id,
     'rejected',
   ).expect(200);
   assert.equal(rejected.body.status, 'rejected');
@@ -1690,8 +1712,58 @@ void test('repeated purchases can receive separate ratings and concurrent writes
     .get(`/api/products/${product}`)
     .expect(200);
   assert.deepEqual(afterRejection.comments, []);
-  assert.equal(afterRejection.rating, detail.rating);
-  assert.equal(afterRejection.reviews, 2);
+  assert.equal(afterRejection.rating, 4);
+  assert.equal(afterRejection.reviews, 1);
+
+  // Database enforces one review per (user_id, product_id).
+  await assert.rejects(
+    () =>
+      sql(
+        `INSERT INTO public.reviews (product_id, user_id, rating) VALUES ($1, $2, 5)`,
+        [product, buyer.id],
+      ),
+    (error) => error?.code === '23505',
+  );
+
+  // Concurrent writes: one customer across two delivered purchases still gets one rating,
+  // while another customer's concurrent rating is preserved in the product aggregate.
+  const concurrentProduct = await checkoutProduct(
+    'Concurrent purchase review product',
+  );
+  const concurrentPurchases = [
+    await purchaseReviewItems(buyer, [concurrentProduct]),
+    await purchaseReviewItems(buyer, [concurrentProduct]),
+    await purchaseReviewItems(secondBuyer, [concurrentProduct]),
+  ];
+  const concurrentItemIds = [];
+  for (const {
+    deliveries: [delivery],
+  } of concurrentPurchases) {
+    await deliverReviewItem(managerAuth, delivery.id);
+    concurrentItemIds.push(String(delivery.orderItemId));
+  }
+
+  const results = await Promise.all([
+    submitReview(buyer, concurrentItemIds[0], 2, 'First concurrent.'),
+    submitReview(buyer, concurrentItemIds[1], 3),
+    submitReview(secondBuyer, concurrentItemIds[2], 5),
+  ]);
+  assert.deepEqual(
+    results.map((result) => result.status).sort((left, right) => left - right),
+    [201, 201, 409],
+  );
+  const { body: concurrentDetail } = await server()
+    .get(`/api/products/${concurrentProduct}`)
+    .expect(200);
+  const stored = await prisma.review.findMany({
+    where: { productId: BigInt(concurrentProduct) },
+  });
+  assert.equal(stored.length, 2);
+  assert.equal(concurrentDetail.reviews, 2);
+  assert.equal(
+    concurrentDetail.rating,
+    (stored[0].rating + stored[1].rating) / 2,
+  );
 });
 
 void test('a deferred comment appears among recent comments as soon as it is approved', async () => {
@@ -1715,15 +1787,18 @@ void test('a deferred comment appears among recent comments as soon as it is app
     "UPDATE public.reviews SET created_at = '2026-10-01T00:00:00Z' WHERE id = $1",
     [rating.id],
   );
-  await sql(
-    `INSERT INTO public.reviews
-       (product_id, user_id, rating, comment, comment_status, moderated_by, moderated_at, created_at)
-     SELECT reviews.product_id, reviews.user_id, 5, 'Earlier comment ' || series.n,
-       'approved', $2, now() - interval '1 day', now() - interval '2 days'
-     FROM public.reviews AS reviews CROSS JOIN generate_series(1, 20) AS series(n)
-     WHERE reviews.id = $1`,
-    [rating.id, manager],
-  );
+  for (let n = 1; n <= 20; n++) {
+    const reviewerId = await insertStaff(
+      'customer',
+      `review-earlier-${n}@example.invalid`,
+    );
+    await sql(
+      `INSERT INTO public.reviews
+         (product_id, user_id, rating, comment, comment_status, moderated_by, moderated_at, created_at)
+       VALUES ($1, $2, 5, $3, 'approved', $4, now() - interval '1 day', now() - interval '2 days')`,
+      [product, reviewerId, `Earlier comment ${n}`, manager],
+    );
+  }
 
   const detail = async () =>
     (await server().get(`/api/products/${product}`).expect(200)).body;

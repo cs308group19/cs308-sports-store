@@ -350,7 +350,7 @@ export async function seedDemoData(
     const items = await prisma.orderItem.findMany({
       where: { orderId },
       orderBy: { id: 'asc' },
-      select: { id: true },
+      select: { id: true, productId: true },
     });
     for (const review of demo.reviews ?? []) {
       const item = items[review.line];
@@ -362,7 +362,9 @@ export async function seedDemoData(
       );
       if (review.approved) {
         const saved = await prisma.review.findUnique({
-          where: { orderItemId: item.id },
+          where: {
+            userId_productId: { userId: customerId, productId: item.productId },
+          },
           select: { id: true },
         });
         await tools.reviews.moderate(saved!.id, manager.id, 'approved');

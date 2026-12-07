@@ -21,15 +21,20 @@ const orderHistorySelect = (userId: string) => ({
       quantity: true,
       unitPricePaid: true,
       lineTotal: true,
-      product: { select: { imageUrl: true } },
+      product: {
+        select: {
+          imageUrl: true,
+          reviews: {
+            where: { userId },
+            select: { rating: true, comment: true, commentStatus: true },
+            take: 1,
+          },
+        },
+      },
       deliveries: {
         where: { status: 'delivered' as const },
         select: { id: true },
         take: 1,
-      },
-      review: {
-        where: { userId },
-        select: { rating: true, comment: true, commentStatus: true },
       },
     },
   },
