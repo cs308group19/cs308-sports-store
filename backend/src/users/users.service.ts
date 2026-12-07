@@ -46,6 +46,20 @@ export class UsersService {
     return this.provisionAccount(input, false);
   }
 
+  updateProfileDetails(
+    userId: string,
+    { taxId, homeAddress }: Pick<CreateAccountInput, 'taxId' | 'homeAddress'>,
+  ): Promise<Profile> {
+    return this.prisma.profile.update({
+      where: { id: userId },
+      data: {
+        taxIdEncrypted:
+          taxId === undefined ? undefined : this.encryption.encrypt(taxId),
+        homeAddress,
+      },
+    });
+  }
+
   private async provisionAccount(
     input: CreateAccountInput,
     emailConfirmed: boolean,

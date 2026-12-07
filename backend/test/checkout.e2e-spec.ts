@@ -99,6 +99,7 @@ describe('checkout (e2e)', () => {
       },
       { cardBrand: 'Visa', cardLast4: '4242' },
       input.reviewedCart,
+      undefined,
     );
     expect(sendInvoiceEmail).toHaveBeenCalledExactlyOnceWith(result.invoiceId);
     expect(sendInvoiceEmail.mock.invocationCallOrder[0]).toBeGreaterThan(
@@ -106,6 +107,24 @@ describe('checkout (e2e)', () => {
     );
     expectNoCardDetails(res.text);
   });
+
+  it('passes a supplied tax ID to the order service after trimming', async () => {
+    await post(customerToken)
+      .send({ ...input, taxId: '  TR-308  ' })
+      .expect(201);
+    expect(placeOrder.mock.calls[0]?.[4]).toBe('TR-308');
+  });
+
+  it.each([null, '   ', 'invalid/id'])(
+    'rejects an invalid tax ID (%j)',
+    async (taxId) => {
+      await post(customerToken)
+        .send({ ...input, taxId })
+        .expect(400);
+      expect(placeOrder).not.toHaveBeenCalled();
+      expect(sendInvoiceEmail).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns the order while invoice email is still pending', async () => {
     let finishEmail!: () => void;

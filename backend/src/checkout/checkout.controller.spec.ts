@@ -55,6 +55,7 @@ describe('CheckoutController.placeOrder, approved payment', () => {
         },
         { cardBrand, cardLast4 },
         input.reviewedCart,
+        undefined,
       );
       const passedOn = JSON.stringify(checkout.placeOrder.mock.calls);
       expect(passedOn).not.toContain(cardNumber);

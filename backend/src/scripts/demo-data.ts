@@ -283,6 +283,7 @@ async function placeOrder(
     },
     { cardBrand: 'Visa', cardLast4: '4242' },
     reviewedCartOf(await tools.cartView.view(userOwnerKey(buyerId))),
+    buyer.taxId,
   );
   return BigInt(placed.orderId);
 }

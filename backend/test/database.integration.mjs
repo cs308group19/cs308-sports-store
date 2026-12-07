@@ -23,7 +23,7 @@ const SEARCH_MIGRATION = '20261122160038_product_search_indexes.sql';
 const POPULARITY_MIGRATION = '20261126194500_reset_popularity_to_sales.sql';
 const GUEST = randomUUID();
 
-let app, prisma, privateKey, customer, category;
+let app, prisma, encryption, privateKey, customer, category;
 const invoiceEmailFailures = new Set();
 const invoiceEmails = [];
 const supportEmails = [];
@@ -125,6 +125,7 @@ before(async () => {
     { configureApp },
     { JWKS },
     { PrismaService },
+    { FieldEncryptionService },
     { SupabaseAdminService },
     { MAIL_TRANSPORT },
     { INVOICE_RETRY_DELAYS },
@@ -134,6 +135,7 @@ before(async () => {
     import('../dist/app.setup.js'),
     import('../dist/auth/jwks.js'),
     import('../dist/prisma/prisma.service.js'),
+    import('../dist/common/crypto/field-encryption.service.js'),
     import('../dist/supabase/supabase-admin.service.js'),
     import('../dist/mail/mail.transport.js'),
     import('../dist/invoices/invoices.service.js'),
@@ -215,6 +217,7 @@ before(async () => {
   configureApp(app);
   await app.init();
   prisma = app.get(PrismaService);
+  encryption = app.get(FieldEncryptionService);
 });
 
 after(async () => {
@@ -544,6 +547,7 @@ async function checkoutCustomer() {
       id,
       email: `${id}@example.test`,
       fullName: 'Checkout Customer',
+      taxIdEncrypted: encryption.encrypt('TEST-ONLY-308'),
       homeAddress: 'Original profile address, Istanbul',
     },
     select: { email: true },
@@ -625,6 +629,67 @@ async function waitForInvoiceEmail(invoiceId) {
   }
   assert.fail(`Invoice ${invoiceId} email remained pending.`);
 }
+
+void test('registration defers profile details to a successful first order and lets the customer edit them', async () => {
+  const { body: account } = await server()
+    .post('/api/auth/register')
+    .send({
+      fullName: 'First Order Customer',
+      email: 'first-order@example.invalid',
+      password: 'TestPassword308',
+    })
+    .expect(201);
+  account.authorization = `Bearer ${await tokenFor(account.id)}`;
+  const me = () =>
+    server().get('/api/auth/me').set('Authorization', account.authorization);
+  const patchMe = (details) =>
+    server()
+      .patch('/api/auth/me')
+      .set('Authorization', account.authorization)
+      .send(details);
+  const profile = () =>
+    prisma.profile.findUniqueOrThrow({ where: { id: account.id } });
+  const product = await checkoutProduct('First order product');
+  await cartAdd(account, product);
+  const reviewedCart = await reviewedCartFor(account);
+  const missing = await me().expect(200);
+  assert.equal(missing.body.taxId, null);
+  assert.equal(missing.body.homeAddress, null);
+
+  const refused = await checkout(account, reviewedCart).expect(400);
+  assert.equal(refused.body.message, 'Enter your tax ID to place an order.');
+  const taxId = 'TR-FIRST-308';
+  await checkout(account, { ...reviewedCart, totalCents: 1 }, { taxId }).expect(
+    409,
+  );
+  assert.equal((await checkoutCounts(account)).orders, 0);
+  const stillMissing = await profile();
+  assert.equal(stillMissing.taxIdEncrypted, null);
+  assert.equal(stillMissing.homeAddress, null);
+
+  const first = await checkout(account, reviewedCart, { taxId }).expect(201);
+  const saved = await me().expect(200);
+  assert.equal(saved.body.taxId, taxId);
+  assert.equal(saved.body.homeAddress, checkoutInput.deliveryAddress);
+  assert.equal(encryption.decrypt((await profile()).taxIdEncrypted), taxId);
+  await waitForInvoiceEmail(first.body.invoiceId);
+
+  const edited = {
+    taxId: 'TR-EDIT-308',
+    homeAddress: 'Edited home address, Istanbul',
+  };
+  const updated = await patchMe(edited).expect(200);
+  assert.equal(updated.body.taxId, edited.taxId);
+  assert.equal(updated.body.homeAddress, edited.homeAddress);
+  await cartAdd(account, product);
+  const repeat = await checkout(account, await reviewedCartFor(account), {
+    deliveryAddress: 'Different delivery address, Istanbul',
+  }).expect(201);
+  const afterRepeat = await me().expect(200);
+  assert.equal(afterRepeat.body.taxId, edited.taxId);
+  assert.equal(afterRepeat.body.homeAddress, edited.homeAddress);
+  await waitForInvoiceEmail(repeat.body.invoiceId);
+});
 
 void test('checkout commits product and address snapshots, payment, deliveries and invoice before sending email', async () => {
   const account = await checkoutCustomer();
