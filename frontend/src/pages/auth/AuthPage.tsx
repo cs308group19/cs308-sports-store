@@ -3,7 +3,7 @@ import { demoAccounts } from "../../auth/demoAccounts";
 import { passwordProblem } from "../../auth/passwordPolicy";
 import type { SessionUser } from "../../auth/types";
 import { useAuth } from "../../auth/AuthProvider";
-import { normalizeEmail } from "../../auth/signIn";
+import { registerInput } from "../../auth/signIn";
 import { Button } from "../../components/ui/Button";
 import { Icon } from "../../components/ui/Icon";
 import { Logo } from "../../components/ui/Logo";
@@ -64,15 +64,14 @@ export function AuthPage({
     }
     setSubmitting(true);
     setError("");
-    const email = normalizeEmail(String(data.get("email")));
+    const input = registerInput({
+      fullName: String(data.get("fullName")),
+      email: String(data.get("email")),
+      password,
+    });
+    const email = input.email;
     try {
-      await register({
-        fullName: String(data.get("fullName")),
-        taxId: String(data.get("taxId")),
-        email,
-        homeAddress: String(data.get("address")),
-        password,
-      });
+      await register(input);
       setRegisteredEmail(email);
       setShowPassword(false);
       switchTab("login");
@@ -175,35 +174,16 @@ export function AuthPage({
             <span className="eyebrow">Start your journey</span>
             <h1>Create account</h1>
             <p>
-              We’ll send a link to confirm your email address and activate your account.
+              We’ll send a link to confirm your email address and activate your account. We ask
+              for your tax ID and address when you place your first order.
             </p>
             <label>
               Full name
               <input name="fullName" required maxLength={120} placeholder="Alex Morgan" />
             </label>
             <label>
-              Tax ID
-              <input
-                name="taxId"
-                required
-                minLength={5}
-                maxLength={32}
-                placeholder="Tax identification number"
-              />
-            </label>
-            <label>
               Email
               <input name="email" required type="email" placeholder="alex@example.com" />
-            </label>
-            <label>
-              Home address
-              <textarea
-                name="address"
-                required
-                minLength={5}
-                maxLength={500}
-                placeholder="Street, city, postal code"
-              />
             </label>
             <label>
               Password

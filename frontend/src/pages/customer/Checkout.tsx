@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { CartView, CartViewItem } from "../../types/models";
+import { useAuth } from "../../auth/AuthProvider";
 import type { SessionUser } from "../../auth/types";
 import { PaymentCard } from "../../components/checkout/PaymentCard";
 import { Button } from "../../components/ui/Button";
 import { ApiError } from "../../lib/api";
-import { placeOrder } from "../../services/checkoutApi";
+import { isTaxIdRequired, placeOrder } from "../../services/checkoutApi";
 import { cartLineImage } from "../../services/productPhotos";
 import { cardDigits, formatCardNumber, formatExpiry } from "../../utils/cardFormat";
 import { cartTotals } from "../../utils/cartTotals";
@@ -32,6 +33,9 @@ export function Checkout({
   backToCart: () => void;
 }) {
   const { subtotal, delivery, tax, total } = cartTotals(cart.items);
+  const { refreshUser } = useAuth();
+  // SCRUM-124. The tax ID is asked for only while the profile has none (normally the first order).
+  const [askTaxId, setAskTaxId] = useState(!customer.taxId?.trim());
   const [submitting, setSubmitting] = useState(false);
   const [paid, setPaid] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +76,7 @@ export function Checkout({
       cardNumber: cardDigits(field("cardNumber")),
       expiry: field("expiry"),
       cvv: field("cvv"),
+      ...(askTaxId ? { taxId: field("taxId") } : {}),
     };
     const invalid = checkoutValidationError(input);
     setError(invalid);
@@ -81,6 +86,8 @@ export function Checkout({
     setSubmitting(true);
     try {
       const { invoiceId } = await placeOrder(input, cart.items, total, customer.id);
+      // The first order saves the tax ID and the address to the profile; show them from now on.
+      if (askTaxId || !customer.homeAddress?.trim()) void refreshUser().catch(() => undefined);
       if (pending.current) {
         onOrderPlaced(cart.items);
         setPaid(true);
@@ -104,6 +111,8 @@ export function Checkout({
             : `${failure.message} Could not refresh your cart. Please try again.`);
         }
       } else if (pending.current) {
+        // The profile on this page was out of date: ask for the tax ID and let them try again.
+        if (isTaxIdRequired(failure)) setAskTaxId(true);
         setError(failure.message);
       }
     } finally {
@@ -194,6 +203,26 @@ export function Checkout({
             Full delivery address
             <textarea name="deliveryAddress" required maxLength={500} rows={3} defaultValue={customer.homeAddress ?? ""} />
           </label>
+          {askTaxId && (
+            <>
+              <h2>Billing details</h2>
+              <label>
+                Tax ID
+                <input
+                  name="taxId"
+                  required
+                  minLength={5}
+                  maxLength={32}
+                  autoComplete="off"
+                  placeholder="Tax identification number"
+                />
+              </label>
+              <small className="field-hint">
+                We ask for this once. It is saved to your profile with this order and printed on
+                your invoices.
+              </small>
+            </>
+          )}
         </section>
         <aside className="summary">
           <h2>Your order</h2>
