@@ -125,7 +125,7 @@ export function Orders({
                       <span>
                         <b>{line.name}</b>
                         <small>
-                          Qty {line.quantity} · Paid {money(line.unitPricePaid)} each ·{" "}
+                          {line.size && `Size ${line.size} · `}Qty {line.quantity} · Paid {money(line.unitPricePaid)} each ·{" "}
                           {money(line.lineTotal)}
                         </small>
                         <DiscountDetails listPrice={line.unitListPrice} discountRate={line.discountRate} />

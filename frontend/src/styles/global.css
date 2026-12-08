@@ -5886,3 +5886,35 @@ html[data-tab-hidden="true"] *::after {
   min-height: 100vh;
   min-height: 100svh;
 }
+
+.product-size-picker {
+  display: grid;
+  gap: 6px;
+  max-width: 16rem;
+  font-weight: 600;
+  margin: 16px 0;
+}
+
+.product-size-picker select {
+  padding: 10px 12px;
+}
+
+.inventory-sizes summary {
+  cursor: pointer;
+}
+
+.inventory-stock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.inventory-stock label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 8.5rem;
+}

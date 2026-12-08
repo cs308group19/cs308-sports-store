@@ -1,5 +1,6 @@
 export interface CartItem {
   productId: string;
+  variantId?: string;
   quantity: number;
 }
 
@@ -7,6 +8,24 @@ export interface CartItem {
 export interface ProductSnapshot {
   id: string;
   stock: number;
+  sizes?: { id: string; stock: number }[];
+}
+
+export function cartLineKey(
+  productId: string,
+  variantId?: string | null,
+): string {
+  return variantId ? `${productId}:${variantId}` : productId;
+}
+
+/** A missing size or a size belonging to a different product has no stock entry. */
+export function lineStock(
+  product: ProductSnapshot,
+  variantId?: string,
+): number | undefined {
+  if (variantId)
+    return product.sizes?.find((size) => size.id === variantId)?.stock;
+  return product.sizes?.length ? undefined : product.stock;
 }
 
 /** Looks up products a customer may buy (active ones). */
@@ -43,7 +62,7 @@ export interface CartStore {
 export type MergeChange = (
   guestItems: CartItem[],
   userItems: CartItem[],
-  /** Stock by product id. A product that is missing or inactive has no entry. */
+  /** Stock by cart line key. Missing, inactive or invalid selections have no entry. */
   stockById: ReadonlyMap<string, number>,
 ) => CartItem[];
 

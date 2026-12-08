@@ -1,6 +1,7 @@
 import { userOwnerKey } from '../cart/cart.owner.js';
 import type { CartViewService } from '../cart/cart.view.js';
 import type { CartService } from '../cart/cart.service.js';
+import { PRODUCT_SIZES_SELECT } from '../products/product.select.js';
 import { checkoutTotals } from '../checkout/checkout-totals.js';
 import type { CheckoutService } from '../checkout/checkout.service.js';
 import type { DeliveriesService } from '../deliveries/deliveries.service.js';
@@ -203,10 +204,16 @@ export function assertLocalDatabase(url: string | undefined): void {
 
 /** What the checkout asks the customer to confirm: the cart as the cart page shows it. */
 export function reviewedCartOf(view: {
-  items: readonly { productId: string; quantity: number; lineTotal: number }[];
+  items: readonly {
+    productId: string;
+    variantId?: string;
+    quantity: number;
+    lineTotal: number;
+  }[];
 }) {
   const lines = view.items.map((item) => ({
     productId: item.productId,
+    ...(item.variantId ? { variantId: item.variantId } : {}),
     quantity: item.quantity,
     lineTotalCents: Math.round(item.lineTotal * 100),
   }));
@@ -222,7 +229,13 @@ export function reviewedCartOf(view: {
 export interface DemoDataTools {
   prisma: Pick<
     PrismaService,
-    'profile' | 'product' | 'order' | 'orderItem' | 'delivery' | 'review'
+    | 'profile'
+    | 'product'
+    | 'order'
+    | 'orderItem'
+    | 'delivery'
+    | 'review'
+    | '$transaction'
   >;
   carts: Pick<CartService, 'addItem'>;
   cartView: Pick<CartViewService, 'view'>;
@@ -258,14 +271,27 @@ async function fillCart(
   for (const model of models) {
     const product = await tools.prisma.product.findFirst({
       where: { model, isActive: true },
-      select: { id: true },
+      select: { id: true, variants: PRODUCT_SIZES_SELECT },
     });
     if (!product) {
       throw new Error(
         `The product ${model} is missing. Run npm run seed:catalogue first.`,
       );
     }
-    await tools.carts.addItem(owner, product.id.toString(), 1);
+    const variants = product.variants;
+    if (variants?.length) {
+      const size = variants.reduce((best, current) =>
+        current.stockQuantity > best.stockQuantity ? current : best,
+      );
+      await tools.carts.addItem(
+        owner,
+        product.id.toString(),
+        1,
+        size.id.toString(),
+      );
+    } else {
+      await tools.carts.addItem(owner, product.id.toString(), 1);
+    }
   }
 }
 
@@ -316,11 +342,22 @@ export async function seedDemoData(
     soldOut: SOLD_OUT_MODEL,
   };
 
-  const soldOut = await prisma.product.updateMany({
-    where: { model: SOLD_OUT_MODEL },
-    data: { stockQuantity: 0 },
+  const soldOut = await prisma.$transaction(async (tx) => {
+    const products = await tx.product.updateManyAndReturn({
+      where: { model: SOLD_OUT_MODEL },
+      data: { stockQuantity: 0 },
+      select: { id: true },
+    });
+    await tx.productVariant.updateMany({
+      where: {
+        productId: { in: products.map(({ id }) => id) },
+        size: { not: null },
+      },
+      data: { stockQuantity: 0 },
+    });
+    return products.length;
   });
-  if (soldOut.count === 0) {
+  if (soldOut === 0) {
     throw new Error(
       `The product ${SOLD_OUT_MODEL} is missing. Run npm run seed:catalogue first.`,
     );

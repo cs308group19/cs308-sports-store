@@ -24,6 +24,7 @@ export interface ProductSummaryRow {
   serialNumber: string;
   description: string;
   stockQuantity: number;
+  variants?: { id: bigint; size: string | null; stockQuantity: number }[];
   price: DecimalLike;
   discountRate: DecimalLike;
   warrantyStatus: WarrantyStatus;
@@ -84,6 +85,17 @@ export function toProductSummary(
   const discountRate = toNumber(row.discountRate);
   const price = applyDiscount(listPrice, discountRate);
 
+  const clothingSizes = ['XS', 'S', 'M', 'L', 'XL'];
+  const sizes = (row.variants ?? []).flatMap(({ id, size, stockQuantity }) =>
+    size === null ? [] : [{ id: id.toString(), size, stock: stockQuantity }],
+  );
+  sizes.sort((a, b) => {
+    const aIndex = clothingSizes.indexOf(a.size);
+    const bIndex = clothingSizes.indexOf(b.size);
+    return aIndex !== -1 && bIndex !== -1
+      ? aIndex - bIndex
+      : a.size.localeCompare(b.size, 'en', { numeric: true });
+  });
   return {
     id: catalogueId(row.id),
     name: row.name,
@@ -96,6 +108,7 @@ export function toProductSummary(
     ...(discountRate > 0 ? { oldPrice: roundToCents(listPrice) } : {}),
     discountRate,
     stock: row.stockQuantity,
+    ...(sizes.length ? { sizes } : {}),
     inStock: row.stockQuantity > 0,
     warrantyStatus: WARRANTY_LABELS[row.warrantyStatus],
     warranty: row.warrantyTerm,

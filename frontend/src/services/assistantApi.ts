@@ -27,6 +27,7 @@ export interface AssistantProduct {
   price: number;
   oldPrice?: number;
   stock: number;
+  sizes?: { size: string; stock: number }[];
   /** The uploaded photo, or null: the catalogue photo of `model` is shown then. */
   image: string | null;
   model: string;
@@ -73,6 +74,9 @@ export function isAssistantProduct(value: unknown): value is AssistantProduct {
     typeof value.model === "string" &&
     typeof value.price === "number" &&
     typeof value.stock === "number" &&
+    (value.sizes === undefined || (Array.isArray(value.sizes) && value.sizes.every(
+      (size) => isRecord(size) && typeof size.size === "string" && typeof size.stock === "number",
+    ))) &&
     (value.oldPrice === undefined || typeof value.oldPrice === "number") &&
     (value.image === null || typeof value.image === "string")
   );

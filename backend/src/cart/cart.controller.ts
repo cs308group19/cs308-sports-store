@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Public } from '../auth/decorators.js';
@@ -25,6 +26,10 @@ import { AddCartItemDto, UpdateCartQuantityDto } from './dto/cart.dto.js';
 /** Cart ids are strings inside the service; the path must still be a valid product id. */
 function productIdParam(raw: string): string {
   return parseId(raw, 'product id').toString();
+}
+
+function variantIdParam(raw?: string): string | undefined {
+  return raw == null ? undefined : parseId(raw, 'variant id').toString();
 }
 
 /**
@@ -46,7 +51,12 @@ export class CartController {
   @Post('items')
   async add(@CurrentUser() user: AuthUser, @Body() body: AddCartItemDto) {
     const owner = userOwnerKey(user.id);
-    await this.carts.addItem(owner, String(body.productId), body.quantity ?? 1);
+    await this.carts.addItem(
+      owner,
+      body.productId,
+      body.quantity ?? 1,
+      variantIdParam(body.variantId),
+    );
     return this.cartView.view(owner);
   }
 
@@ -55,12 +65,14 @@ export class CartController {
     @CurrentUser() user: AuthUser,
     @Param('productId') productId: string,
     @Body() body: UpdateCartQuantityDto,
+    @Query('variantId') variantId?: string,
   ) {
     const owner = userOwnerKey(user.id);
     await this.carts.updateQuantity(
       owner,
       productIdParam(productId),
       body.quantity,
+      variantIdParam(variantId),
     );
     return this.cartView.view(owner);
   }
@@ -69,9 +81,14 @@ export class CartController {
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('productId') productId: string,
+    @Query('variantId') variantId?: string,
   ) {
     const owner = userOwnerKey(user.id);
-    await this.carts.removeItem(owner, productIdParam(productId));
+    await this.carts.removeItem(
+      owner,
+      productIdParam(productId),
+      variantIdParam(variantId),
+    );
     return this.cartView.view(owner);
   }
 
@@ -111,7 +128,12 @@ export class GuestCartController {
     @Body() body: AddCartItemDto,
   ) {
     const owner = guestOwnerKey(token);
-    await this.carts.addItem(owner, String(body.productId), body.quantity ?? 1);
+    await this.carts.addItem(
+      owner,
+      body.productId,
+      body.quantity ?? 1,
+      variantIdParam(body.variantId),
+    );
     return this.cartView.view(owner);
   }
 
@@ -120,12 +142,14 @@ export class GuestCartController {
     @Headers(GUEST_TOKEN_HEADER) token: string | undefined,
     @Param('productId') productId: string,
     @Body() body: UpdateCartQuantityDto,
+    @Query('variantId') variantId?: string,
   ) {
     const owner = guestOwnerKey(token);
     await this.carts.updateQuantity(
       owner,
       productIdParam(productId),
       body.quantity,
+      variantIdParam(variantId),
     );
     return this.cartView.view(owner);
   }
@@ -134,9 +158,14 @@ export class GuestCartController {
   async remove(
     @Headers(GUEST_TOKEN_HEADER) token: string | undefined,
     @Param('productId') productId: string,
+    @Query('variantId') variantId?: string,
   ) {
     const owner = guestOwnerKey(token);
-    await this.carts.removeItem(owner, productIdParam(productId));
+    await this.carts.removeItem(
+      owner,
+      productIdParam(productId),
+      variantIdParam(variantId),
+    );
     return this.cartView.view(owner);
   }
 }

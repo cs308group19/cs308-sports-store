@@ -433,3 +433,56 @@ describe('CartService.mergeGuestCart limits', () => {
     ]);
   });
 });
+
+describe('CartService sizes', () => {
+  const product = {
+    id: 'shoe',
+    stock: 5,
+    sizes: [
+      { id: '41', stock: 2 },
+      { id: '42', stock: 3 },
+      { id: '43', stock: 0 },
+    ],
+  };
+
+  it('requires a size belonging to the product and uses its own available quantity', async () => {
+    const { service } = setup([product]);
+    await expect(service.addItem('guest', 'shoe')).rejects.toThrow(
+      'Choose a size',
+    );
+    await expect(service.addItem('guest', 'shoe', 1, '44')).rejects.toThrow(
+      'not available',
+    );
+    await expect(service.addItem('guest', 'shoe', 1, '43')).rejects.toThrow(
+      'out of stock',
+    );
+
+    await service.addItem('guest', 'shoe', 2, '41');
+    await service.addItem('guest', 'shoe', 1, '42');
+    await expect(service.addItem('guest', 'shoe', 1, '41')).rejects.toThrow(
+      'Only 2 left',
+    );
+    await expect(
+      service.updateQuantity('guest', 'shoe', 3, '42'),
+    ).resolves.toEqual([
+      { productId: 'shoe', variantId: '41', quantity: 2 },
+      { productId: 'shoe', variantId: '42', quantity: 3 },
+    ]);
+    await expect(service.removeItem('guest', 'shoe', '41')).resolves.toEqual([
+      { productId: 'shoe', variantId: '42', quantity: 3 },
+    ]);
+  });
+
+  it('merges the same size up to its stock and keeps other sizes separate', async () => {
+    const { service } = setup([product]);
+    await service.addItem('customer', 'shoe', 2, '42');
+    await service.addItem('guest', 'shoe', 2, '42');
+    await service.addItem('guest', 'shoe', 1, '41');
+
+    await expect(service.mergeGuestCart('guest', 'customer')).resolves.toEqual([
+      { productId: 'shoe', variantId: '42', quantity: 3 },
+      { productId: 'shoe', variantId: '41', quantity: 1 },
+    ]);
+    await expect(service.getCart('guest')).resolves.toEqual([]);
+  });
+});

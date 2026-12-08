@@ -18,6 +18,7 @@ export interface OrderHistoryLine {
   name: string;
   /** The product model stored on the order, used to find the catalogue photo. */
   model: string | null;
+  size?: string;
   imageUrl: string | null;
   quantity: number;
   unitListPrice: number;

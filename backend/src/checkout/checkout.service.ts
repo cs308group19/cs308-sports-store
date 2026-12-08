@@ -1,5 +1,6 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
+import { cartLineKey } from '../cart/cart.types.js';
 import { FieldEncryptionService } from '../common/crypto/field-encryption.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TaxIdRequiredException } from './checkout-errors.js';
@@ -7,6 +8,8 @@ import { checkoutTotals, priceOrderItem } from './checkout-totals.js';
 import type { ReviewedCartDto } from './checkout.dto.js';
 
 const CART_CHANGED = 'Your cart or prices have changed.';
+const UNAVAILABLE =
+  'An item in your cart is no longer available in the requested quantity.';
 
 interface DeliveryDetails {
   deliveryRecipient: string;
@@ -42,7 +45,10 @@ export class CheckoutService {
     const reference = randomBytes(8).toString('hex').toUpperCase();
     const orderNumber = `RLY-${reference}`;
     const reviewedItems = new Map(
-      reviewedCart.items.map((item) => [item.productId, item]),
+      reviewedCart.items.map((item) => [
+        cartLineKey(item.productId, item.variantId),
+        item,
+      ]),
     );
 
     return this.prisma.$transaction(
@@ -61,8 +67,8 @@ export class CheckoutService {
 
         const cartItems = await tx.cartItem.findMany({
           where: { cartId: cart.id, product: { isActive: true } },
-          select: { productId: true, quantity: true },
-          orderBy: { productId: 'asc' },
+          select: { productId: true, quantity: true, variantId: true },
+          orderBy: [{ productId: 'asc' }, { variantId: 'asc' }],
         });
         if (cartItems.length === 0) {
           throw new ConflictException('Your cart is empty.');
@@ -71,8 +77,10 @@ export class CheckoutService {
           reviewedItems.size !== reviewedCart.items.length ||
           reviewedItems.size !== cartItems.length ||
           cartItems.some(
-            ({ productId, quantity }) =>
-              reviewedItems.get(productId.toString())?.quantity !== quantity,
+            ({ productId, variantId, quantity }) =>
+              reviewedItems.get(
+                cartLineKey(productId.toString(), variantId?.toString()),
+              )?.quantity !== quantity,
           )
         ) {
           throw new ConflictException(CART_CHANGED);
@@ -80,15 +88,21 @@ export class CheckoutService {
 
         const lines = [];
         // A consistent product lock order lets different carts share products safely.
-        for (const { productId, quantity } of cartItems) {
+        for (const { productId, variantId, quantity } of cartItems) {
+          const key = cartLineKey(productId.toString(), variantId?.toString());
           const [product] = await tx.product.updateManyAndReturn({
             where: {
               id: productId,
               isActive: true,
-              stockQuantity: { gte: quantity },
+              ...(variantId
+                ? {}
+                : {
+                    stockQuantity: { gte: quantity },
+                    variants: { none: { size: { not: null } } },
+                  }),
             },
             data: {
-              stockQuantity: { decrement: quantity },
+              ...(variantId ? {} : { stockQuantity: { decrement: quantity } }),
               popularity: { increment: quantity },
             },
             select: {
@@ -99,20 +113,29 @@ export class CheckoutService {
               cost: true,
             },
           });
-          if (!product) {
-            throw new ConflictException(
-              'An item in your cart is no longer available in the requested quantity.',
-            );
+          if (!product) throw new ConflictException(UNAVAILABLE);
+
+          let productSize: string | undefined;
+          if (variantId) {
+            const [variant] = await tx.productVariant.updateManyAndReturn({
+              where: {
+                id: variantId,
+                productId,
+                size: { not: null },
+                stockQuantity: { gte: quantity },
+              },
+              data: { stockQuantity: { decrement: quantity } },
+              select: { size: true },
+            });
+            if (!variant?.size) throw new ConflictException(UNAVAILABLE);
+            productSize = variant.size;
           }
           const price = priceOrderItem(
             product.price,
             product.discountRate,
             quantity,
           );
-          if (
-            price.lineCents !==
-            reviewedItems.get(productId.toString())?.lineTotalCents
-          ) {
+          if (price.lineCents !== reviewedItems.get(key)?.lineTotalCents) {
             throw new ConflictException(CART_CHANGED);
           }
           lines.push({
@@ -120,6 +143,7 @@ export class CheckoutService {
             quantity,
             productName: product.name,
             productModel: product.model,
+            ...(variantId ? { variantId, productSize } : {}),
             unitCost: product.cost ?? 0,
             ...price,
           });

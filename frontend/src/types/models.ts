@@ -3,11 +3,18 @@ export type Role = "Customer" | "Product Manager" | "Sales Manager" | "Support A
 export type Category = string;
 export type OrderStatus = "Processing" | "In transit" | "Delivered";
 
+export interface ProductSize {
+  id: string;
+  size: string;
+  stock: number;
+}
+
 export interface Product {
   id: number | string;
   name: string;
   category: Category;
   categorySlug?: string;
+  sizes?: ProductSize[];
   price: number;
   oldPrice?: number;
   rating: number;
@@ -51,6 +58,9 @@ export interface Order {
 
 /** A cart line as GET /api/cart and /api/me/cart return it (backend/src/cart/cart.view.ts). */
 export interface CartViewItem {
+  variantId?: string;
+  size?: string;
+  needsSize?: boolean;
   productId: string;
   name: string;
   model?: string | null;

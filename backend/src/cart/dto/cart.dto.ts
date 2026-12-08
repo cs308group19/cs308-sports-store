@@ -14,6 +14,11 @@ export class AddCartItemDto {
   productId!: string;
 
   @IsOptional()
+  @IsString()
+  @Matches(/^[1-9]\d{0,18}$/)
+  variantId?: string;
+
+  @IsOptional()
   @IsInt()
   @Min(1)
   @Max(MAX_QUANTITY_PER_ITEM)

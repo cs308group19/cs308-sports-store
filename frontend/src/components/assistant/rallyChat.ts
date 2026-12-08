@@ -195,6 +195,7 @@ export interface RallyCard {
   name: string;
   /** The price and stock line. */
   meta: string;
+  availableSizes?: string;
   image: string;
   /** What openProduct needs; the product page loads the rest by id. */
   product: Product;
@@ -214,6 +215,7 @@ export function toCard(item: AssistantProduct): RallyCard {
     id: item.id,
     name: item.name,
     meta: priceLine(item),
+    availableSizes: item.sizes?.filter((size) => size.stock > 0).map((size) => size.size).join(", "),
     image,
     product: productStub({
       id: item.id,

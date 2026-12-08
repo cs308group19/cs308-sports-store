@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  cartLineKey,
+  lineStock,
   type CartItem,
   type CartStore,
   MAX_QUANTITY_PER_ITEM,
@@ -33,13 +35,16 @@ export class CartService {
     ownerKey: string,
     productId: string,
     quantity = 1,
+    variantId?: string,
   ): Promise<CartItem[]> {
     const owner = requireOwner(ownerKey);
     requireQuantity(quantity);
-    const stock = await this.stockOf(productId);
+    const stock = await this.stockOf(productId, variantId);
 
     return this.store.update(owner, (items) => {
-      const existing = items.find((item) => item.productId === productId);
+      const existing = items.find((item) =>
+        isSameLine(item, productId, variantId),
+      );
       const requested = (existing?.quantity ?? 0) + quantity;
 
       if (requested > MAX_QUANTITY_PER_ITEM) {
@@ -53,11 +58,14 @@ export class CartService {
 
       return existing
         ? items.map((item) =>
-            item.productId === productId
+            isSameLine(item, productId, variantId)
               ? { ...item, quantity: requested }
               : item,
           )
-        : [...items, { productId, quantity }];
+        : [
+            ...items,
+            { productId, quantity, ...(variantId ? { variantId } : {}) },
+          ];
     });
   }
 
@@ -66,29 +74,36 @@ export class CartService {
     ownerKey: string,
     productId: string,
     quantity: number,
+    variantId?: string,
   ): Promise<CartItem[]> {
     const owner = requireOwner(ownerKey);
     requireQuantity(quantity);
     // Looked up before the cart is locked, so the lock is held as briefly as possible.
-    const stock = await this.stockOf(productId);
+    const stock = await this.stockOf(productId, variantId);
     if (quantity > stock) {
       throw new BadRequestException(`Only ${stock} left in stock.`);
     }
 
     return this.store.update(owner, (items) => {
-      if (!items.some((item) => item.productId === productId)) {
+      if (!items.some((item) => isSameLine(item, productId, variantId))) {
         throw new NotFoundException('This product is not in the cart.');
       }
       return items.map((item) =>
-        item.productId === productId ? { ...item, quantity } : item,
+        isSameLine(item, productId, variantId) ? { ...item, quantity } : item,
       );
     });
   }
 
-  async removeItem(ownerKey: string, productId: string): Promise<CartItem[]> {
+  async removeItem(
+    ownerKey: string,
+    productId: string,
+    variantId?: string,
+  ): Promise<CartItem[]> {
     const owner = requireOwner(ownerKey);
     return this.store.update(owner, (items) => {
-      const next = items.filter((item) => item.productId !== productId);
+      const next = items.filter(
+        (item) => !isSameLine(item, productId, variantId),
+      );
       if (next.length === items.length) {
         throw new NotFoundException('This product is not in the cart.');
       }
@@ -97,8 +112,8 @@ export class CartService {
   }
 
   /**
-   * SCRUM-17. Moves a guest cart into a customer cart at login. Quantities of the same product are
-   * added and capped at the stock (and the per-product maximum). Products that were removed or
+   * SCRUM-17. Moves a guest cart into a customer cart at login. Quantities of the same product and size
+   * are added and capped at the stock and per-line maximum. Products that were removed or
    * sold out are dropped. The guest cart is emptied afterwards.
    */
   async mergeGuestCart(guestKey: string, userKey: string): Promise<CartItem[]> {
@@ -109,34 +124,58 @@ export class CartService {
     // Read, add and empty in one step in the store, so nothing is copied twice and nothing is lost.
     // The store reads the stock in the same step; checkout checks it again (SCRUM-24).
     return this.store.merge(guest, user, (guestItems, userItems, stockById) => {
-      const quantities = new Map(
-        userItems.map((item) => [item.productId, item.quantity]),
+      const merged = new Map(
+        userItems.map((item) => [
+          cartLineKey(item.productId, item.variantId),
+          item,
+        ]),
       );
       for (const item of guestItems) {
-        const stock = stockById.get(item.productId);
+        const key = cartLineKey(item.productId, item.variantId);
+        const stock = stockById.get(key);
         if (stock === undefined) continue;
-        const combined = (quantities.get(item.productId) ?? 0) + item.quantity;
-        const capped = Math.min(combined, stock, MAX_QUANTITY_PER_ITEM);
-        if (capped > 0) quantities.set(item.productId, capped);
+        const combined = (merged.get(key)?.quantity ?? 0) + item.quantity;
+        const quantity = Math.min(combined, stock, MAX_QUANTITY_PER_ITEM);
+        if (quantity > 0) merged.set(key, { ...item, quantity });
       }
-      return [...quantities].map(([productId, quantity]) => ({
-        productId,
-        quantity,
-      }));
+      return [...merged.values()];
     });
   }
 
   /** Stock of a product a customer may buy. Out-of-stock products cannot go in the cart. */
-  private async stockOf(productId: string): Promise<number> {
+  private async stockOf(
+    productId: string,
+    variantId?: string,
+  ): Promise<number> {
     const product = await this.products.findById(productId);
     if (!product) {
       throw new NotFoundException('Product not found.');
     }
-    if (product.stock <= 0) {
-      throw new BadRequestException('This product is out of stock.');
+    const stock = lineStock(product, variantId);
+    if (stock === undefined) {
+      throw new BadRequestException(
+        variantId
+          ? 'This size is not available for this product.'
+          : 'Choose a size for this product.',
+      );
     }
-    return product.stock;
+    if (stock <= 0) {
+      throw new BadRequestException(
+        variantId
+          ? 'This size is out of stock.'
+          : 'This product is out of stock.',
+      );
+    }
+    return stock;
   }
+}
+
+function isSameLine(
+  item: CartItem,
+  productId: string,
+  variantId?: string,
+): boolean {
+  return item.productId === productId && item.variantId === variantId;
 }
 
 function requireQuantity(quantity: number): void {

@@ -2,6 +2,7 @@
 export interface InvoiceLine {
   name: string;
   model: string | null;
+  size?: string;
   quantity: number;
   unitListPrice: number;
   /** Percent, 0–100. */

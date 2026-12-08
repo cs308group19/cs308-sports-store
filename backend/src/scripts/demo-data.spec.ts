@@ -84,11 +84,13 @@ function tools(existingOrders: number) {
   const fake = {
     prisma: {
       product: {
-        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: vi.fn().mockResolvedValue([{ id: 7n }]),
         findFirst: vi.fn(({ where }: { where: { model: string } }) =>
           Promise.resolve({ id: BigInt(where.model.length) }),
         ),
       },
+      productVariant: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      $transaction: vi.fn((run: (tx: unknown) => unknown) => run(fake.prisma)),
       order: {
         count: vi.fn().mockResolvedValue(existingOrders),
         update: vi.fn().mockResolvedValue({}),
@@ -186,8 +188,13 @@ describe('seedDemoData', () => {
   it('keeps the sold-out product at stock 0 every time', async () => {
     const { fake, tools: t } = tools(0);
     await seedDemoData(t, 'customer-1');
-    expect(fake.prisma.product.updateMany).toHaveBeenCalledWith({
+    expect(fake.prisma.product.updateManyAndReturn).toHaveBeenCalledWith({
       where: { model: SOLD_OUT_MODEL },
+      data: { stockQuantity: 0 },
+      select: { id: true },
+    });
+    expect(fake.prisma.productVariant.updateMany).toHaveBeenCalledWith({
+      where: { productId: { in: [7n] }, size: { not: null } },
       data: { stockQuantity: 0 },
     });
   });
@@ -200,12 +207,12 @@ describe('seedDemoData', () => {
     expect(result.ordersCreated).toBe(0);
     expect(fake.checkout.placeOrder).not.toHaveBeenCalled();
     expect(fake.reviews.submit).not.toHaveBeenCalled();
-    expect(fake.prisma.product.updateMany).toHaveBeenCalledTimes(1);
+    expect(fake.prisma.product.updateManyAndReturn).toHaveBeenCalledTimes(1);
   });
 
   it('says what to run first when the catalogue is missing', async () => {
     const { fake, tools: t } = tools(0);
-    fake.prisma.product.updateMany.mockResolvedValue({ count: 0 });
+    fake.prisma.product.updateManyAndReturn.mockResolvedValue([]);
     await expect(seedDemoData(t, 'customer-1')).rejects.toThrow(
       /seed:catalogue/,
     );

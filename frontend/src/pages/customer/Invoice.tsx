@@ -179,7 +179,7 @@ export function Invoice({
               {invoice.items.map((item, index) => (
                 <tr key={index}>
                   <td>{index + 1}</td>
-                  <td>{item.name}</td>
+                  <td>{item.name}{item.size && <small> · Size {item.size}</small>}</td>
                   <td>{item.model ?? "—"}</td>
                   <td className="num">{item.quantity}</td>
                   <td className="num">{money(item.unitListPrice)}</td>
