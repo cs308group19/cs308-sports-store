@@ -25,8 +25,9 @@ export function placeOrder(
   const body = {
     ...input,
     reviewedCart: {
-      items: items.map(({ productId, quantity, lineTotal }) => ({
+      items: items.map(({ productId, variantId, quantity, lineTotal }) => ({
         productId,
+        variantId,
         quantity,
         lineTotalCents: Math.round(lineTotal * 100),
       })),

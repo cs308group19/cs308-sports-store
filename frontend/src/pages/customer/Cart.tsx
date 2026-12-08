@@ -7,7 +7,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
 import { cartLineImage } from "../../services/productPhotos";
 import { cartTotals, type CartTotals } from "../../utils/cartTotals";
-import { nextCartQuantity } from "../../utils/cartUpdates";
+import { cartLineKey, nextCartQuantity } from "../../utils/cartUpdates";
 import { money } from "../../utils/format";
 import { productStub } from "../../utils/productStub";
 import { cartQuantityFeedback } from "../../utils/purchaseFeedback";
@@ -15,7 +15,7 @@ import { cartQuantityFeedback } from "../../utils/purchaseFeedback";
 type CartFeedback = {
   cart: CartView;
   id: number;
-  productId: string;
+  lineKey: string;
   amounts: (keyof CartTotals)[];
 };
 
@@ -28,9 +28,9 @@ export function Cart({
   openProduct,
 }: {
   cart: CartView;
-  changeQuantity: (productId: string, delta: -1 | 1, onUpdated: (cart: CartView) => void) => void;
+  changeQuantity: (lineKey: string, delta: -1 | 1, onUpdated: (cart: CartView) => void) => void;
   mutating: boolean;
-  removeItem: (productId: string) => void;
+  removeItem: (productId: string, variantId?: string) => void;
   navigate: (v: View) => void;
   openProduct: (p: Product) => void;
 }) {
@@ -44,10 +44,10 @@ export function Cart({
     if (reducedMotion) setFeedback(null);
   }, [reducedMotion]);
 
-  const updateQuantity = (productId: string, delta: -1 | 1) => {
-    changeQuantity(productId, delta, (updated) => {
+  const updateQuantity = (lineKey: string, delta: -1 | 1) => {
+    changeQuantity(lineKey, delta, (updated) => {
       if (prefersReducedMotion()) return;
-      const changes = cartQuantityFeedback(displayedCart.current, updated, productId);
+      const changes = cartQuantityFeedback(displayedCart.current, updated, lineKey);
       if (changes) {
         setFeedback((current) => ({ ...changes, cart: updated, id: (current?.id ?? 0) + 1 }));
       }
@@ -90,7 +90,7 @@ export function Cart({
         <div className="cart-layout">
           <div className="cart-list">
             {cart.items.map((line) => (
-              <article className="cart-line" key={line.productId}>
+              <article className="cart-line" key={cartLineKey(line)}>
                 <button className="cart-photo" aria-label={`View ${line.name}`} onClick={() => open(line)}>
                   <img src={cartLineImage(line)} alt="" width="110" height="110" loading="lazy" />
                 </button>
@@ -98,35 +98,40 @@ export function Cart({
                   <h3>
                     <button onClick={() => open(line)}>{line.name}</button>
                   </h3>
+                  {line.size && <small>Size {line.size}</small>}
                   <div className="cart-line-price">
                     <b><span className="sr-only">Unit price </span>{money(line.price)}</b>
                     <DiscountDetails listPrice={line.listPrice} discountRate={line.discountRate} />
                   </div>
-                  {line.quantity >= line.stock && <small>Only {line.stock} left in stock</small>}
+                  {line.needsSize ? (
+                    <small>Remove this line and choose a size on the product page.</small>
+                  ) : line.quantity >= line.stock && (
+                    <small>{line.stock ? `Only ${line.stock} left in stock` : "Sold out"}</small>
+                  )}
                 </div>
                 <div className="quantity">
                   <button
                     aria-label="Decrease quantity"
                     disabled={nextCartQuantity(line, -1) === null}
-                    onClick={() => updateQuantity(line.productId, -1)}
+                    onClick={() => updateQuantity(cartLineKey(line), -1)}
                   >
                     −
                   </button>
                   <span
-                    key={pulse?.productId === line.productId ? pulse.id : "steady"}
-                    className={pulse?.productId === line.productId ? "feedback-value" : undefined}
+                    key={pulse?.lineKey === cartLineKey(line) ? pulse.id : "steady"}
+                    className={pulse?.lineKey === cartLineKey(line) ? "feedback-value" : undefined}
                   >
                     {line.quantity}
                   </span>
                   <button
                     aria-label="Increase quantity"
                     disabled={nextCartQuantity(line, 1) === null}
-                    onClick={() => updateQuantity(line.productId, 1)}
+                    onClick={() => updateQuantity(cartLineKey(line), 1)}
                   >
                     +
                   </button>
                 </div>
-                <button className="remove" onClick={() => removeItem(line.productId)}>
+                <button className="remove" onClick={() => removeItem(line.productId, line.variantId)}>
                   Remove
                 </button>
               </article>

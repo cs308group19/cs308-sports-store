@@ -18,6 +18,7 @@ export interface SeedProduct {
   description: string;
   categorySlug: string;
   stock: number;
+  sizeProfile?: keyof typeof SIZE_PROFILES;
   price: number;
   /** Percentage off the list price, 0–100. */
   discountRate: number;
@@ -25,6 +26,33 @@ export interface SeedProduct {
   warrantyStatus: 'active' | 'expired' | 'not_applicable';
   warrantyTerm: string;
   distributor: string;
+}
+
+const SIZE_PROFILES = {
+  women: ['36', '37', '38', '39', '40', '41', '42'],
+  men: ['38', '39', '40', '41', '42', '43', '44', '45', '46'],
+  clothing: ['XS', 'S', 'M', 'L', 'XL'],
+} as const;
+
+/** Keep the catalogue stock total while assigning more units to the middle sizes. */
+export function seedSizes(product: SeedProduct) {
+  if (!product.sizeProfile) return [];
+  const sizes = SIZE_PROFILES[product.sizeProfile];
+  const weights = sizes.map((_, index) =>
+    Math.min(index + 1, sizes.length - index),
+  );
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  let weightSoFar = 0;
+  let allocated = 0;
+  return sizes.map((size, index) => {
+    weightSoFar += weights[index];
+    const cumulativeStock = Math.floor(
+      (product.stock * weightSoFar) / totalWeight,
+    );
+    const stockQuantity = cumulativeStock - allocated;
+    allocated = cumulativeStock;
+    return { sku: `${product.sku}-SIZE-${size}`, size, stockQuantity };
+  });
 }
 
 export const SEED_CATEGORIES: readonly SeedCategory[] = [
@@ -39,6 +67,7 @@ export const SEED_CATEGORIES: readonly SeedCategory[] = [
 export const SEED_PRODUCTS: readonly SeedProduct[] = [
   {
     sku: 'RLY-RUN-001',
+    sizeProfile: 'women',
     name: 'Nike Women Grey Air Max 2011 Sports Shoes',
     model: 'NK-AM11-GRY',
     serialNumber: 'R-89741',
@@ -71,6 +100,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-RUN-003',
+    sizeProfile: 'men',
     name: 'Adidas Men Grey Flint TR Low Shoes',
     model: 'AD-FLTR-GRY',
     serialNumber: 'R-90015',
@@ -87,6 +117,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-RUN-004',
+    sizeProfile: 'women',
     name: 'Asics Women Gel Cushioning White Pink Shoe',
     model: 'AS-GELC-WPK',
     serialNumber: 'R-90152',
@@ -103,6 +134,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-RUN-005',
+    sizeProfile: 'women',
     name: 'New Balance MR310 Women Cushioning Grey Purple Shoe',
     model: 'NB-MR310-GPR',
     serialNumber: 'R-90289',
@@ -119,6 +151,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-RUN-006',
+    sizeProfile: 'clothing',
     name: 'Puma Men Pack of 3 Sports Socks',
     model: 'PM-SCK3-WHT',
     serialNumber: 'R-90426',
@@ -135,6 +168,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-BSK-001',
+    sizeProfile: 'women',
     name: 'Nike Women Dunk High Skinny Olive Casual Shoes',
     model: 'NK-DUNK-OLV',
     serialNumber: 'B-41207',
@@ -198,6 +232,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-BSK-005',
+    sizeProfile: 'men',
     name: 'Adidas Men Black Basketball Shoes',
     model: 'AD-BBMID-BLK',
     serialNumber: 'B-41755',
@@ -245,6 +280,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-FTB-002',
+    sizeProfile: 'men',
     name: 'Adidas F50 Orange Football Boots',
     model: 'AD-F50-ORG',
     serialNumber: 'F-30655',
@@ -261,6 +297,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-FTB-003',
+    sizeProfile: 'men',
     name: 'Adidas Predator Blue Football Boots',
     model: 'AD-PRED-BLU',
     serialNumber: 'F-30792',
@@ -277,6 +314,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-FTB-004',
+    sizeProfile: 'men',
     name: 'Nike Men White Egoli FG Sports Shoes',
     model: 'NK-EGOLI-WHT',
     serialNumber: 'F-30929',
@@ -372,6 +410,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-GYM-004',
+    sizeProfile: 'women',
     name: 'Nike Women Air Max Trainer Excel Purple Sports Shoes',
     model: 'NK-AMTR-PRP',
     serialNumber: 'G-77513',
@@ -420,6 +459,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-SNK-001',
+    sizeProfile: 'men',
     name: 'Converse Men Navy Chuck Taylor All Star Canvas Shoes',
     model: 'CV-CTAS-NVY',
     serialNumber: 'S-55301',
@@ -436,6 +476,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-SNK-002',
+    sizeProfile: 'men',
     name: 'Vans Men Maroon Old Skool Shoes',
     model: 'VN-OSKL-MRN',
     serialNumber: 'S-55438',
@@ -452,6 +493,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-SNK-003',
+    sizeProfile: 'men',
     name: 'Vans Men Black Sk8-Hi Shoes',
     model: 'VN-SK8H-BLK',
     serialNumber: 'S-55575',
@@ -467,6 +509,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-SNK-004',
+    sizeProfile: 'men',
     name: 'Puma Men Suede Archive Eco Red Shoes',
     model: 'PM-SUED-RED',
     serialNumber: 'S-55712',
@@ -482,6 +525,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-SNK-005',
+    sizeProfile: 'men',
     name: 'Nike Men Air Force 1 White Shoes',
     model: 'NK-AF1-WHT',
     serialNumber: 'S-55849',
@@ -498,6 +542,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-SNK-006',
+    sizeProfile: 'men',
     name: 'Vans Men Black Classic Slip-On Shoes',
     model: 'VN-SLIP-BLK',
     serialNumber: 'S-55986',
@@ -592,6 +637,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
   },
   {
     sku: 'RLY-ACC-006',
+    sizeProfile: 'clothing',
     name: 'Nike Unisex Pack of 3 Socks',
     model: 'NK-SCK3-MIX',
     serialNumber: 'A-13535',

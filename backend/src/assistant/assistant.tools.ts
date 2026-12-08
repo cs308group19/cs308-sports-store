@@ -36,7 +36,7 @@ export interface ToolResult {
 export const TOOL_DECLARATIONS: GeminiFunctionDeclaration[] = [
   {
     name: 'search_products',
-    description: `Search the products the store sells right now. Returns up to ${MAX_SEARCH_RESULTS}, most popular first, with price and stock. All arguments are optional; the catalogue is in English.`,
+    description: `Search the products the store sells right now. Returns up to ${MAX_SEARCH_RESULTS}, most popular first, with price, stock and stock per size when available. All arguments are optional; the catalogue is in English.`,
     parameters: {
       type: 'object',
       properties: {
@@ -61,7 +61,7 @@ export const TOOL_DECLARATIONS: GeminiFunctionDeclaration[] = [
   {
     name: 'get_product',
     description:
-      'One product with its description, warranty, stock and customer rating.',
+      'One product with its description, warranty, stock per size and customer rating.',
     parameters: {
       type: 'object',
       properties: {
@@ -106,6 +106,11 @@ function toAssistantProduct(product: ProductSummaryResponse): AssistantProduct {
     price: product.price,
     ...(product.oldPrice !== undefined ? { oldPrice: product.oldPrice } : {}),
     stock: product.stock,
+    ...(product.sizes?.length
+      ? {
+          sizes: product.sizes.map(({ size, stock }) => ({ size, stock })),
+        }
+      : {}),
     image: product.image?.trim() || null,
     model: product.model,
   };

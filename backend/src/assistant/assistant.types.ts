@@ -16,6 +16,7 @@ export interface AssistantProduct {
   /** List price, only when a discount is active. */
   oldPrice?: number;
   stock: number;
+  sizes?: { size: string; stock: number }[];
   /** The uploaded photo, or null: the frontend then shows its catalogue photo for `model`. */
   image: string | null;
   model: string;

@@ -9,6 +9,7 @@ export interface InvoiceSeller {
 export interface InvoiceLine {
   name: string;
   model: string | null;
+  size?: string;
   quantity: number;
   /** Price per unit before the discount. */
   unitListPrice: number;

@@ -20,6 +20,7 @@ export function RallyProductCard({ card, onOpen }: { card: RallyCard; onOpen: ()
       <span className="rally-card-text">
         <b>{card.name}</b>
         <span>{card.meta}</span>
+        {card.availableSizes && <span>In stock: {card.availableSizes}</span>}
       </span>
       <span className="rally-card-view">View</span>
     </button>

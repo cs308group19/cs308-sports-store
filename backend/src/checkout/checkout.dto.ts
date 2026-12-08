@@ -4,6 +4,7 @@ import {
   IsArray,
   IsInt,
   IsObject,
+  IsOptional,
   IsString,
   Length,
   Matches,
@@ -22,6 +23,11 @@ class ReviewedCartItemDto {
   @IsString()
   @Matches(/^[1-9]\d{0,18}$/)
   productId!: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[1-9]\d{0,18}$/)
+  variantId?: string;
 
   @IsInt()
   @Min(1)

@@ -1,164 +1,175 @@
-import { useState } from "react";
-import { products, categories } from "../../services/mockStore";
+import { useEffect, useState } from "react";
 import { DashboardShell } from "../../components/layout/DashboardShell";
 import { Button } from "../../components/ui/Button";
-import { Icon } from "../../components/ui/Icon";
-import { Stat } from "../../components/ui/Stat";
+import { ApiError } from "../../lib/api";
+import { fetchProducts, updateProductStock } from "../../services/productApi";
+import type { Product } from "../../types/models";
 import { money } from "../../utils/format";
 
-export function ProductManagement({ notify }: { notify: (s: string) => void }) {
-  const [showAdd, setShowAdd] = useState(false);
-  const [local, setLocal] = useState(products.slice(0, 6));
-  const [adminPrice, setAdminPrice] = useState(100);
-  const [adminCost, setAdminCost] = useState(50);
+const MAX_STOCK = 2_147_483_647;
+
+export function ProductManagement({ notify, userId }: { notify: (s: string) => void; userId: string }) {
+  const [products, setProducts] = useState<Product[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchProducts()
+      .then((items) => {
+        if (!cancelled) {
+          setProducts(items);
+          setLoadFailed(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true);
+      });
+    return () => { cancelled = true; };
+  }, [attempt]);
+
+  const saveStock = async (product: Product, expectedStock: number, stock: number, variantId?: string) => {
+    setSaving(true);
+    try {
+      const updated = await updateProductStock(product.id, { stock, expectedStock, variantId }, userId);
+      setProducts((items) => items?.map((item) => item.id === updated.id ? updated : item) ?? null);
+      notify("Stock updated");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) setAttempt((value) => value + 1);
+      throw error;
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <DashboardShell
-      eyebrow="Catalog operations"
-      title="Products"
-      actions={
-        <Button onClick={() => setShowAdd(!showAdd)}>
-          <Icon name="plus" size={18} /> Add product
-        </Button>
-      }
-    >
-      {showAdd && (
-        <form
-          className="inline-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setShowAdd(false);
-            notify("New product added");
-          }}
-        >
-          <label>
-            Product ID
-            <input required defaultValue="RLY-P-0009" />
-          </label>
-          <label>
-            Product name
-            <input required placeholder="Product name" />
-          </label>
-          <label>
-            Model
-            <input required placeholder="RLY-2025-09" />
-          </label>
-          <label>
-            Serial number
-            <input required placeholder="R-90872" />
-          </label>
-          <label className="wide-field">
-            Description
-            <textarea required placeholder="Materials, fit, and performance details" />
-          </label>
-          <label>
-            Category
-            <select>
-              {categories.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Quantity in stock
-            <input required type="number" placeholder="0" />
-          </label>
-          <label>
-            Price
-            <input
-              required
-              type="number"
-              value={adminPrice}
-              onChange={(e) => {
-                const nextPrice = Number(e.target.value);
-                setAdminPrice(nextPrice);
-                setAdminCost(Number((nextPrice * 0.5).toFixed(2)));
-              }}
-            />
-          </label>
-          <label>
-            Optional cost
-            <input
-              type="number"
-              value={adminCost}
-              onChange={(e) => setAdminCost(Number(e.target.value))}
-            />
-          </label>
-          <label>
-            Warranty status
-            <select>
-              <option>Active</option>
-              <option>Expired</option>
-              <option>Not applicable</option>
-            </select>
-          </label>
-          <label>
-            Warranty term
-            <input required placeholder="24 months" />
-          </label>
-          <label>
-            Distributor
-            <input required placeholder="Distributor name" />
-          </label>
-          <Button type="submit">Save product</Button>
-        </form>
+    <DashboardShell eyebrow="Catalog operations" title="Products">
+      {loadFailed && (
+        <p role="alert">
+          Could not load inventory. <button className="text-button" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+        </p>
       )}
-      <div className="stats-row">
-        <Stat label="Active products" value="128" change="+8 this month" />
-        <Stat label="Low stock" value="12" change="Needs attention" warning />
-        <Stat label="Out of stock" value="4" change="Restock now" warning />
-      </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Product</th>
-              <th>Category</th>
-              <th>Price</th>
-              <th>Stock</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {local.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <div className="table-product">
-                    <img src={p.image} alt="" width="44" height="44" loading="lazy" />
-                    <div>
-                      <b>{p.name}</b>
-                      <small>{p.model}</small>
-                    </div>
-                  </div>
-                </td>
-                <td>{p.category}</td>
-                <td>{money(p.price)}</td>
-                <td>
-                  <input
-                    className="stock-input"
-                    type="number"
-                    defaultValue={p.stock}
-                    onBlur={() => notify("Stock updated")}
-                  />
-                </td>
-                <td>
-                  <span className={`status ${p.stock ? "green" : "red"}`}>
-                    {p.stock ? "Active" : "Out of stock"}
-                  </span>
-                </td>
-                <td>
-                  <button
-                    className="danger-link"
-                    onClick={() => setLocal(local.filter((item) => item.id !== p.id))}
-                  >
-                    Remove
-                  </button>
-                </td>
+      {products === null ? (
+        !loadFailed && <p role="status">Loading inventory…</p>
+      ) : products.length === 0 ? (
+        <p>There are no products in the catalogue.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Category</th>
+                <th>Price</th>
+                <th>Total stock</th>
+                <th>Manage stock</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {products.map((product) => (
+                <tr key={product.id}>
+                  <td>
+                    <div className="table-product">
+                      <img src={product.image} alt="" width="44" height="44" loading="lazy" />
+                      <div><b>{product.name}</b><small>{product.model}</small></div>
+                    </div>
+                  </td>
+                  <td>{product.category}</td>
+                  <td>{money(product.price)}</td>
+                  <td>{product.stock}</td>
+                  <td>
+                    {product.sizes?.length ? (
+                      <details className="inventory-sizes">
+                        <summary>Stock by size</summary>
+                        {product.sizes.map((size) => (
+                          <StockEditor
+                            key={size.id}
+                            label={size.size}
+                            productName={product.name}
+                            stock={size.stock}
+                            disabled={saving}
+                            save={(stock) => saveStock(product, size.stock, stock, size.id)}
+                          />
+                        ))}
+                      </details>
+                    ) : (
+                      <StockEditor
+                        label="One size"
+                        productName={product.name}
+                        stock={product.stock}
+                        disabled={saving}
+                        save={(stock) => saveStock(product, product.stock, stock)}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </DashboardShell>
+  );
+}
+
+function StockEditor({
+  label,
+  productName,
+  stock,
+  disabled,
+  save,
+}: {
+  label: string;
+  productName: string;
+  stock: number;
+  disabled: boolean;
+  save: (newStock: number) => Promise<void>;
+}) {
+  const [edit, setEdit] = useState<{ value: string; previousStock: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const value = edit?.previousStock === stock ? edit.value : String(stock);
+
+  return (
+    <form
+      className="inventory-stock"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setSaving(true);
+        setError(null);
+        try {
+          await save(Number(value));
+          setEdit(null);
+        } catch (error) {
+          setError(error instanceof ApiError ? error.message : "Could not update stock.");
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <label>
+        <span>{label}</span>
+        <input
+          aria-label={`Stock for ${productName}, ${label}`}
+          className="stock-input"
+          required
+          type="number"
+          min={0}
+          max={MAX_STOCK}
+          step={1}
+          value={value}
+          disabled={disabled}
+          onChange={(event) => {
+            setEdit({ value: event.target.value, previousStock: stock });
+            setError(null);
+          }}
+        />
+      </label>
+      <Button type="submit" variant="outline" disabled={disabled || saving || value === "" || Number(value) === stock}>
+        {saving ? "Saving…" : "Save"}
+      </Button>
+      {error && <small role="alert">{error}</small>}
+    </form>
   );
 }

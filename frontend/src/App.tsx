@@ -30,7 +30,7 @@ import { Wishlist } from "./pages/customer/Wishlist";
 import { useHomeSectionSpy } from "./hooks/useHomeSectionSpy";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "./hooks/useMediaQuery";
 import { consumePurchasedStock, rememberPurchasedStock } from "./utils/purchaseFeedback";
-import { createCartQueue, nextCartQuantity } from "./utils/cartUpdates";
+import { cartLineKey, createCartQueue, nextCartQuantity } from "./utils/cartUpdates";
 import { scrollToSection } from "./utils/scrollToSection";
 import { isInWishlist, toggleWishlistItem } from "./utils/wishlist";
 import { Deliveries } from "./pages/product-manager/Deliveries";
@@ -357,19 +357,21 @@ export default function App() {
     });
   };
 
-  const addToCart = (product: Product) => mutateCart(
-    () => addCartItem(product.id, cartOwner.userId),
+  const addToCart = (product: Product, variantId?: string) => mutateCart(
+    () => addCartItem(product.id, cartOwner.userId, variantId),
     () => showToast({ added: product }),
   );
 
-  const changeCartQuantity = (productId: string, delta: -1 | 1, onUpdated: (cart: CartView) => void) =>
+  const changeCartQuantity = (lineKey: string, delta: -1 | 1, onUpdated: (cart: CartView) => void) =>
     mutateCart(async () => {
-      const line = cartOwner.cart.items.find((item) => item.productId === productId);
-      const quantity = line ? nextCartQuantity(line, delta) : null;
-      return quantity === null ? null : setCartQuantity(productId, quantity, cartOwner.userId);
+      const line = cartOwner.cart.items.find((item) => cartLineKey(item) === lineKey);
+      if (!line) return null;
+      const quantity = nextCartQuantity(line, delta);
+      return quantity === null ? null : setCartQuantity(line.productId, quantity, cartOwner.userId, line.variantId);
     }, onUpdated);
 
-  const removeFromCart = (productId: string) => mutateCart(() => removeCartItem(productId, cartOwner.userId));
+  const removeFromCart = (productId: string, variantId?: string) =>
+    mutateCart(() => removeCartItem(productId, cartOwner.userId, variantId));
 
   /** Opens the shop on one category (slug from GET /api/categories). */
   const openCategory = (slug: string) => {
@@ -606,7 +608,8 @@ export default function App() {
           )}
         </div>
       );
-    if (view === "pm-products") return <ProductManagement notify={notify} />;
+    if (view === "pm-products" && user?.role === "Product Manager")
+      return <ProductManagement key={user.id} userId={user.id} notify={notify} />;
     if (view === "pm-deliveries") return <Deliveries notify={notify} />;
     if (view === "pm-invoices") return <Invoices notify={notify} manager="product" />;
     if (view === "pm-reviews")

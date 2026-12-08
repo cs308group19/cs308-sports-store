@@ -28,6 +28,7 @@ export interface ProductSummaryResponse {
   oldPrice?: number;
   discountRate: number;
   stock: number;
+  sizes?: { id: string; size: string; stock: number }[];
   inStock: boolean;
   warrantyStatus: WarrantyStatusLabel;
   warranty: string;

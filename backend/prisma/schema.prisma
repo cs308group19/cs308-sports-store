@@ -318,6 +318,7 @@ model OrderItem {
   variantId     BigInt?  @map("variant_id")
   productName   String   @map("product_name")
   productModel  String?  @map("product_model")
+  productSize   String?  @map("product_size")
   quantity      Int
   unitListPrice Decimal  @map("unit_list_price") @db.Decimal(12, 2)
   discountRate  Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)

@@ -1,5 +1,9 @@
 import type { CartViewItem } from "../types/models";
 
+export function cartLineKey({ productId, variantId }: Pick<CartViewItem, "productId" | "variantId">): string {
+  return variantId ? `${productId}:${variantId}` : productId;
+}
+
 // Keep this in sync with MAX_QUANTITY_PER_ITEM in the cart API.
 const MAX_QUANTITY_PER_ITEM = 99;
 
