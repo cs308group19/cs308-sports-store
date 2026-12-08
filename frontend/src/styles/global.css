@@ -689,6 +689,13 @@
 .stars .empty-star {
   color: #d5dbe2;
 }
+/* A product nobody has rated yet: quiet empty stars and "No ratings yet". */
+.stars-none .empty-star {
+  opacity: 0.6;
+}
+.stars-none small {
+  font-style: italic;
+}
 .in-stock {
   color: var(--green);
 }
@@ -829,7 +836,7 @@ textarea:focus {
 .password-hint {
   margin-top: -8px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.45;
 }
 .auth-error {

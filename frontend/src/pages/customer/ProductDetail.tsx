@@ -7,6 +7,7 @@ import { SectionHead } from "../../components/ui/SectionHead";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { ImageZoom } from "../../components/ui/ImageZoom";
 import { Stars } from "../../components/ui/Stars";
+import { ratingCount } from "../../components/ui/starRating";
 import { TiltCard } from "../../components/ui/TiltCard";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
 import { ApiError } from "../../lib/api";
@@ -177,9 +178,9 @@ export function ProductDetail({
           <h1>{product.name}</h1>
           <div className="detail-rating">
             <Stars rating={product.rating} />
-            <span className="review-count">
-              {product.reviews} rating{product.reviews === 1 ? "" : "s"}
-            </span>
+            {ratingCount(product.reviews) && (
+              <span className="review-count">{ratingCount(product.reviews)}</span>
+            )}
           </div>
           <div className="detail-price">
             <b>{money(product.price)}</b>
