@@ -42,7 +42,7 @@ export function ProductDetail({
   onFreshProduct,
 }: {
   product: Product;
-  addToCart: (p: Product) => void;
+  addToCart: (p: Product, variantId?: string) => void;
   inWishlist?: boolean;
   wishlistBusy?: boolean;
   onWishlist: (p: Product) => void;
@@ -63,6 +63,7 @@ export function ProductDetail({
   const prevInitial = useRef(initial);
   const [zoomed, setZoomed] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [variantId, setVariantId] = useState("");
   const photo = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -70,6 +71,7 @@ export function ProductDetail({
     if (prevInitial.current !== initial) {
       prevInitial.current = initial;
       setProduct(initial);
+      setVariantId("");
     }
     setSelectedImageIndex(0);
     setHighlightStock(false);
@@ -138,7 +140,10 @@ export function ProductDetail({
   }
 
   const inStock = product.stock > 0;
-  const stockCalloutClass = isLowStock(product.stock) ? " low-stock" : inStock ? "" : " none";
+  const sizes = product.sizes ?? [];
+  const selectedSize = sizes.find((size) => size.id === variantId && size.stock > 0);
+  const displayedStock = selectedSize?.stock ?? product.stock;
+  const stockCalloutClass = isLowStock(displayedStock) ? " low-stock" : inStock ? "" : " none";
   const brand = brandOf(product.name);
   const saving = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
 
@@ -251,18 +256,31 @@ export function ProductDetail({
           <p>{product.description}</p>
           <div className={`stock-callout${stockCalloutClass}${highlightStock ? " feedback-value" : ""}`}>
             <span></span>
-            {stockLabel(product.stock)}{inStock && " · ready to ship"}
+            {stockLabel(displayedStock)}{inStock && " · ready to ship"}
           </div>
           {state.status === "offline" && (
             <small className="return-status">
               Live stock could not be loaded. Showing the last known details.
             </small>
           )}
+          {sizes.length > 0 && (
+            <label className="product-size-picker">
+              {sizes.every(({ size }) => /^\d+$/.test(size)) ? "Shoe size (EU)" : "Size"}
+              <select value={selectedSize?.id ?? ""} onChange={(event) => setVariantId(event.target.value)}>
+                <option value="" disabled>Choose a size</option>
+                {sizes.map((size) => (
+                  <option key={size.id} value={size.id} disabled={!size.stock}>
+                    {size.size}{size.stock ? "" : " (Sold out)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="detail-actions">
             <Button
-              disabled={!inStock}
+              disabled={!inStock || (sizes.length > 0 && !selectedSize)}
               onClick={() => {
-                addToCart(product);
+                addToCart(product, selectedSize?.id);
                 flyToCart(photo.current?.querySelector("img"));
               }}
             >

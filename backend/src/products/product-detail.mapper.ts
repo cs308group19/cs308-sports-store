@@ -45,6 +45,7 @@ export interface ProductSummaryRow {
   serialNumber: string;
   description: string;
   stockQuantity: number;
+  variants?: { id: bigint; size: string | null; stockQuantity: number }[];
   price: DecimalLike;
   discountRate: DecimalLike;
   warrantyStatus: WarrantyStatus;
@@ -99,6 +100,24 @@ export function toReviewResponse(row: ProductReviewRow): ProductReviewResponse {
   };
 }
 
+const CLOTHING_SIZES = ['XS', 'S', 'M', 'L', 'XL'];
+
+export function toProductSizes(
+  variants?: { id: bigint; size: string | null; stockQuantity: number }[],
+): { id: string; size: string; stock: number }[] {
+  const sizes = (variants ?? []).flatMap(({ id, size, stockQuantity }) =>
+    size === null ? [] : [{ id: id.toString(), size, stock: stockQuantity }],
+  );
+  sizes.sort((a, b) => {
+    const aIndex = CLOTHING_SIZES.indexOf(a.size);
+    const bIndex = CLOTHING_SIZES.indexOf(b.size);
+    return aIndex !== -1 && bIndex !== -1
+      ? aIndex - bIndex
+      : a.size.localeCompare(b.size, 'en', { numeric: true });
+  });
+  return sizes;
+}
+
 /** One product card in the shop list (SCRUM-13) and the top half of the detail page (SCRUM-14). */
 export function toProductSummary(
   row: ProductSummaryRow,
@@ -109,6 +128,7 @@ export function toProductSummary(
   const primary =
     row.images?.find((img) => img.isPrimary) ?? row.images?.[0] ?? null;
 
+  const sizes = toProductSizes(row.variants);
   return {
     id: catalogueId(row.id),
     name: row.name,
@@ -121,6 +141,7 @@ export function toProductSummary(
     ...(discountRate > 0 ? { oldPrice: roundToCents(listPrice) } : {}),
     discountRate,
     stock: row.stockQuantity,
+    ...(sizes.length ? { sizes } : {}),
     inStock: row.stockQuantity > 0,
     warrantyStatus: WARRANTY_LABELS[row.warrantyStatus],
     warranty: row.warrantyTerm,

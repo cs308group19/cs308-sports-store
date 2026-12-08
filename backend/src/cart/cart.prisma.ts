@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { isDatabaseId } from '../common/id.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { PRODUCT_SIZES_SELECT } from '../products/product.select.js';
+import { cartLineKey, lineStock } from './cart.types.js';
 import { cartOwnerWhere } from './cart.owner.js';
 import type {
   CartChange,
@@ -22,7 +24,7 @@ export class PrismaCartStore implements CartStore {
       select: {
         items: {
           orderBy: { id: 'asc' },
-          select: { productId: true, quantity: true },
+          select: { productId: true, variantId: true, quantity: true },
         },
       },
     });
@@ -135,7 +137,7 @@ async function readOwnerItems(
     select: {
       items: {
         orderBy: { id: 'asc' },
-        select: { productId: true, quantity: true },
+        select: { productId: true, variantId: true, quantity: true },
       },
     },
   });
@@ -153,11 +155,19 @@ async function readStock(
   if (ids.length === 0) return new Map();
   const products = await tx.product.findMany({
     where: { id: { in: ids }, isActive: true },
-    select: { id: true, stockQuantity: true },
+    select: { id: true, stockQuantity: true, variants: PRODUCT_SIZES_SELECT },
   });
-  return new Map(
-    products.map((product) => [product.id.toString(), product.stockQuantity]),
+  const byId = new Map(
+    products.map((row) => [row.id.toString(), toSnapshot(row)]),
   );
+  const stock = new Map<string, number>();
+  for (const item of items) {
+    const product = byId.get(item.productId);
+    const available = product && lineStock(product, item.variantId);
+    if (available !== undefined)
+      stock.set(cartLineKey(item.productId, item.variantId), available);
+  }
+  return stock;
 }
 
 async function readItems(
@@ -167,7 +177,7 @@ async function readItems(
   const rows = await tx.cartItem.findMany({
     where: { cartId },
     orderBy: { id: 'asc' },
-    select: { productId: true, quantity: true },
+    select: { productId: true, variantId: true, quantity: true },
   });
   return rows.map(toCartItem);
 }
@@ -184,13 +194,41 @@ async function replaceItems(
         cartId,
         productId: BigInt(item.productId),
         quantity: item.quantity,
+        ...(item.variantId ? { variantId: BigInt(item.variantId) } : {}),
       })),
     });
   }
 }
 
-function toCartItem(row: { productId: bigint; quantity: number }): CartItem {
-  return { productId: row.productId.toString(), quantity: row.quantity };
+function toCartItem(row: {
+  productId: bigint;
+  variantId?: bigint | null;
+  quantity: number;
+}): CartItem {
+  return {
+    productId: row.productId.toString(),
+    quantity: row.quantity,
+    ...(row.variantId ? { variantId: row.variantId.toString() } : {}),
+  };
+}
+
+function toSnapshot(product: {
+  id: bigint;
+  stockQuantity: number;
+  variants?: { id: bigint; stockQuantity: number }[];
+}): ProductSnapshot {
+  return {
+    id: product.id.toString(),
+    stock: product.stockQuantity,
+    ...(product.variants?.length
+      ? {
+          sizes: product.variants.map(({ id, stockQuantity }) => ({
+            id: id.toString(),
+            stock: stockQuantity,
+          })),
+        }
+      : {}),
+  };
 }
 
 /** Products a customer can put in the cart: active ones, with their current stock. */
@@ -204,10 +242,8 @@ export class PrismaProductLookup implements ProductLookup {
     if (!isDatabaseId(productId)) return null;
     const product = await this.prisma.product.findFirst({
       where: { id: BigInt(productId), isActive: true },
-      select: { id: true, stockQuantity: true },
+      select: { id: true, stockQuantity: true, variants: PRODUCT_SIZES_SELECT },
     });
-    return product
-      ? { id: product.id.toString(), stock: product.stockQuantity }
-      : null;
+    return product ? toSnapshot(product) : null;
   }
 }

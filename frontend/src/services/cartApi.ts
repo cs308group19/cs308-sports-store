@@ -27,20 +27,29 @@ export function fetchCart(userId: string | null): Promise<CartView> {
   return request(userId, "");
 }
 
-export function addCartItem(productId: Product["id"], userId: string | null): Promise<CartView> {
-  return request(userId, "/items", { method: "POST", body: { productId: String(productId) } });
+export function addCartItem(
+  productId: Product["id"],
+  userId: string | null,
+  variantId?: string,
+): Promise<CartView> {
+  return request(userId, "/items", { method: "POST", body: { productId: String(productId), variantId } });
+}
+
+function linePath(productId: string, variantId?: string) {
+  return `/items/${productId}${variantId ? `?variantId=${encodeURIComponent(variantId)}` : ""}`;
 }
 
 export function setCartQuantity(
   productId: string,
   quantity: number,
   userId: string | null,
+  variantId?: string,
 ): Promise<CartView> {
-  return request(userId, `/items/${productId}`, { method: "PATCH", body: { quantity } });
+  return request(userId, linePath(productId, variantId), { method: "PATCH", body: { quantity } });
 }
 
-export function removeCartItem(productId: string, userId: string | null): Promise<CartView> {
-  return request(userId, `/items/${productId}`, { method: "DELETE" });
+export function removeCartItem(productId: string, userId: string | null, variantId?: string): Promise<CartView> {
+  return request(userId, linePath(productId, variantId), { method: "DELETE" });
 }
 
 /** Moves the guest cart into the signed-in customer's cart. Call right after login. */

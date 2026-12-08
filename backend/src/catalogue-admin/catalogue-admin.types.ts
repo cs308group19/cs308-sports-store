@@ -15,6 +15,7 @@ export interface StaffProduct {
   /** What the store paid. Null when it was not entered. */
   cost: number | null;
   stock: number;
+  sizes?: { id: string; size: string; stock: number }[];
   warrantyStatus: WarrantyStatus;
   warrantyTerm: string;
   distributor: string;

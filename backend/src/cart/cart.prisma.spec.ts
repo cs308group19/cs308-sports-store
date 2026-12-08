@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { PRODUCT_SIZES_SELECT } from '../products/product.select.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { PrismaCartStore, PrismaProductLookup } from './cart.prisma.js';
 
@@ -108,7 +109,7 @@ describe('PrismaCartStore.merge (SCRUM-17)', () => {
     expect(tx.product.findMany).toHaveBeenCalledTimes(1);
     expect(tx.product.findMany).toHaveBeenCalledWith({
       where: { id: { in: [3n, 9n] }, isActive: true },
-      select: { id: true, stockQuantity: true },
+      select: { id: true, stockQuantity: true, variants: PRODUCT_SIZES_SELECT },
     });
     // The outer client is never used while the cart rows are locked.
     expect(prisma.product.findFirst).not.toHaveBeenCalled();

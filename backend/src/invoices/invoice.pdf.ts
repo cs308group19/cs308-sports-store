@@ -255,7 +255,7 @@ export function buildInvoicePdf(
   invoice.items.forEach((item, index) => {
     const cells = [
       String(index + 1),
-      item.name,
+      item.size ? `${item.name} (Size ${item.size})` : item.name,
       item.model ?? '-',
       String(item.quantity),
       money(item.unitListPrice),
