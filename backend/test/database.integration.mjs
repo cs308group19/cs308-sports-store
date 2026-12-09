@@ -2838,3 +2838,191 @@ void test('the demo seed fills a database once and changes nothing the second ti
   assert.equal(second.ordersCreated, 0);
   assert.deepEqual(await state(), afterFirst);
 });
+
+// ---------------------------------------------------------------------------
+// SCRUM-36 and SCRUM-37: the product manager's products, categories and stock
+// ---------------------------------------------------------------------------
+
+async function catalogueManager() {
+  const id = await insertStaff(
+    'product_manager',
+    `pm-catalogue-${randomUUID()}@example.invalid`,
+  );
+  return `Bearer ${await tokenFor(id)}`;
+}
+
+function staffCatalogue(method, path, authorization, body) {
+  const call = server()[method](`/api/staff/${path}`).set(
+    'Authorization',
+    authorization,
+  );
+  // `then` sends the request now, so several can be in flight together.
+  return (body === undefined ? call : call.send(body)).then((response) => response);
+}
+
+const newProductBody = (categoryId, name, extra = {}) => ({
+  sku: `SKU-${name}`,
+  name,
+  model: `MODEL-${name}`,
+  serialNumber: `SN-${name}`,
+  description: `${name} for the catalogue tests`,
+  categoryId,
+  stock: 5,
+  price: 49.9,
+  warrantyStatus: 'active',
+  distributor: 'Rally Sports',
+  ...extra,
+});
+
+void test('two managers taking stock at the same moment never push it below 0', async () => {
+  const manager = await catalogueManager();
+  const product = await insertProduct({
+    name: 'Stock race product',
+    description: 'stock',
+    price: '10.00',
+    stock_quantity: 3,
+  });
+
+  const taken = await Promise.all([
+    staffCatalogue('patch', `products/${product}/stock`, manager, { change: -2 }),
+    staffCatalogue('patch', `products/${product}/stock`, manager, { change: -2 }),
+  ]);
+  assert.deepEqual(statuses(taken), [200, 409]);
+  assert.equal((await productStock(product)).stock_quantity, 1);
+
+  const added = await staffCatalogue('patch', `products/${product}/stock`, manager, {
+    change: 4,
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  assert.equal(added.body.stock, 5);
+
+  const customerTry = await server()
+    .patch(`/api/staff/products/${product}/stock`)
+    .set('Authorization', `Bearer ${await tokenFor(customer.id)}`)
+    .send({ change: -5 });
+  assert.equal(customerTry.status, 403);
+  assert.equal((await productStock(product)).stock_quantity, 5);
+});
+
+void test('a manager adds a product with an optional cost, and archiving takes it out of the shop', async () => {
+  const manager = await catalogueManager();
+  const withCost = await staffCatalogue(
+    'post',
+    'products',
+    manager,
+    newProductBody(String(category), 'Catalogue cost product', { cost: 20.25 }),
+  );
+  assert.equal(withCost.status, 201, JSON.stringify(withCost.body));
+  const withoutCost = await staffCatalogue(
+    'post',
+    'products',
+    manager,
+    newProductBody(String(category), 'Catalogue no cost product'),
+  );
+  assert.equal(withoutCost.status, 201, JSON.stringify(withoutCost.body));
+
+  const rows = await sql(
+    `SELECT name, cost::text, warranty_term, is_active FROM public.products
+     WHERE id = ANY($1::bigint[]) ORDER BY id`,
+    [[withCost.body.id, withoutCost.body.id]],
+  );
+  assert.deepEqual(rows.rows, [
+    { name: 'Catalogue cost product', cost: '20.25', warranty_term: '24 months', is_active: true },
+    { name: 'Catalogue no cost product', cost: null, warranty_term: '24 months', is_active: true },
+  ]);
+  await server().get(`/api/products/${withCost.body.id}`).expect(200);
+
+  const duplicate = await staffCatalogue(
+    'post',
+    'products',
+    manager,
+    newProductBody(String(category), 'Catalogue cost product'),
+  );
+  assert.equal(duplicate.status, 409);
+
+  const archived = await staffCatalogue('delete', `products/${withCost.body.id}`, manager);
+  assert.equal(archived.status, 200);
+  await server().get(`/api/products/${withCost.body.id}`).expect(404);
+  const shop = await server().get('/api/products').expect(200);
+  assert.ok(!shop.body.some((item) => String(item.id) === String(withCost.body.id)));
+  // The row stays for orders, reviews and invoices.
+  assert.equal(
+    (await one('SELECT is_active FROM public.products WHERE id = $1', [withCost.body.id]))
+      .is_active,
+    false,
+  );
+});
+
+void test('a category with active products cannot be archived; an archived one leaves the shop', async () => {
+  const manager = await catalogueManager();
+  const created = await staffCatalogue('post', 'categories', manager, {
+    name: 'Catalogue Cycling',
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.slug, 'catalogue-cycling');
+  const sameName = await staffCatalogue('post', 'categories', manager, {
+    name: 'catalogue cycling',
+  });
+  assert.equal(sameName.status, 409);
+
+  const bike = await staffCatalogue(
+    'post',
+    'products',
+    manager,
+    newProductBody(created.body.id, 'Catalogue bike'),
+  );
+  assert.equal(bike.status, 201, JSON.stringify(bike.body));
+  assert.equal(
+    (await staffCatalogue('delete', `categories/${created.body.id}`, manager)).status,
+    409,
+  );
+
+  assert.equal(
+    (await staffCatalogue('delete', `products/${bike.body.id}`, manager)).status,
+    200,
+  );
+  const archived = await staffCatalogue('delete', `categories/${created.body.id}`, manager);
+  assert.equal(archived.status, 200, JSON.stringify(archived.body));
+
+  const shopCategories = await server().get('/api/categories').expect(200);
+  assert.ok(!shopCategories.body.some((row) => row.slug === 'catalogue-cycling'));
+  await server().get('/api/products?category=catalogue-cycling').expect(404);
+  const late = await staffCatalogue(
+    'post',
+    'products',
+    manager,
+    newProductBody(created.body.id, 'Catalogue late bike'),
+  );
+  assert.equal(late.status, 409);
+});
+
+void test('archiving a category and adding a product to it at the same moment leave no product for sale in an archived category', async () => {
+  const manager = await catalogueManager();
+  const created = await staffCatalogue('post', 'categories', manager, {
+    name: 'Catalogue Race',
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+
+  const [added, archived] = await whileRowIsLocked('categories', created.body.id, () => [
+    staffCatalogue(
+      'post',
+      'products',
+      manager,
+      newProductBody(created.body.id, 'Catalogue race product'),
+    ),
+    staffCatalogue('delete', `categories/${created.body.id}`, manager),
+  ]);
+
+  // Whichever went first wins; the other is refused with 409.
+  assert.deepEqual(
+    [added.status, archived.status].sort((a, b) => a - b),
+    added.status === 201 ? [201, 409] : [200, 409],
+  );
+  const { stranded } = await one(
+    `SELECT count(*)::int AS stranded
+     FROM public.products p JOIN public.categories c ON c.id = p.category_id
+     WHERE c.id = $1 AND p.is_active AND NOT c.is_active`,
+    [created.body.id],
+  );
+  assert.equal(stranded, 0);
+});
