@@ -5,7 +5,7 @@ import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
 import { addCartItem, cartErrorMessage, fetchCart, mergeGuestCart, removeCartItem, setCartQuantity } from "./services/cartApi";
-import { type View, roleDefaults, roleNav, staffViews } from "./app/navigation";
+import { type View, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
 import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
@@ -168,10 +168,16 @@ export default function App() {
     if (loading || restoredSession.current) return;
     restoredSession.current = true;
     // An emailed support link opens its page for anyone.
-    if (user && user.role !== "Customer" && view !== "support-request") {
+    if (user && user.role !== "Customer" && view !== "login" && view !== "support-request") {
       setView(roleDefaults[user.role]);
     }
-  }, [loading, user]);
+  }, [loading, user, view]);
+
+  useEffect(() => {
+    if (loading || view !== "login") return;
+    const destination = replaceSignedInLogin(user?.role, returnTo, supportRoute.requestId);
+    if (destination !== null) setView(destination);
+  }, [loading, user, view, returnTo, supportRoute.requestId]);
 
   // If the session ends while a staff page, orders or the profile is open (expired or revoked),
   // leave that page.
@@ -392,6 +398,13 @@ export default function App() {
     setSelected(product);
     navigate("product");
   };
+
+  if (loading || (view === "login" && user))
+    return (
+      <div className="app app--shop app--booting" aria-busy="true">
+        <span className="spinner" role="status" aria-label="Loading" />
+      </div>
+    );
 
   const screen = (() => {
     if (view === "home")
@@ -621,13 +634,6 @@ export default function App() {
     if (view === "sales-refunds") return <Refunds notify={notify} />;
     return <SupportDesk notify={notify} />;
   })();
-
-  if (loading)
-    return (
-      <div className="app app--shop app--booting" aria-busy="true">
-        <span className="spinner" role="status" aria-label="Loading" />
-      </div>
-    );
 
   return (
     <div className={`app ${staffViews.has(view) ? "app--staff" : "app--shop"}`}>

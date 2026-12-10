@@ -1,4 +1,6 @@
 import type { Role } from "../types/models";
+import type { SupportId } from "../services/supportApi";
+import { supportPath } from "../utils/supportRoutes";
 
 export type View =
   | "home"
@@ -64,3 +66,23 @@ export const staffViews = new Set<View>([
   "sales-refunds",
   "support",
 ]);
+
+export function replaceSignedInLogin(
+  role: Role | undefined,
+  returnTo: View,
+  requestId: SupportId | null,
+): View | null {
+  if (!role || window.location.pathname !== "/auth") return null;
+
+  const allowed = role === "Customer"
+    ? returnTo !== "login" && !staffViews.has(returnTo)
+    : roleNav[role].some(([, view]) => view === returnTo);
+  const destination = allowed ? returnTo : roleDefaults[role];
+  const path = destination === "support-request"
+    ? supportPath(requestId)
+    : destination === "support-requests"
+      ? supportPath()
+      : "/";
+  window.history.replaceState({}, "", path);
+  return destination;
+}
