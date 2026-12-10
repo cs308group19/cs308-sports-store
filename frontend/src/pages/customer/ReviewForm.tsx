@@ -3,6 +3,13 @@ import { Button } from "../../components/ui/Button";
 import { reviewErrorMessage, submitReview, type SubmittedReview } from "../../services/reviewApi";
 import type { OrderHistoryLine } from "../../types/orderHistory";
 
+export const RATING_HINT = "Pick 1 to 5 stars to save your review.";
+
+/** SCRUM-132. Save stays disabled until a star is picked; this says why. */
+export function showsRatingHint(rating: number, originalRating?: number): boolean {
+  return !rating && !originalRating;
+}
+
 export function ReviewForm({
   line,
   onSaved,
@@ -65,6 +72,7 @@ export function ReviewForm({
             </button>
           ))}
         </div>
+        {showsRatingHint(rating, originalRating) && <small className="field-hint">{RATING_HINT}</small>}
         {!hasComment && (
           <label>
             {originalRating ? "Comment" : "Comment (optional)"}
