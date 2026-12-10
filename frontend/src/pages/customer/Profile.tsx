@@ -8,7 +8,7 @@ import type { SupportList } from "../../components/support/useSupportList";
 import { Button } from "../../components/ui/Button";
 import { ApiError } from "../../lib/api";
 import type { SupportId } from "../../services/supportApi";
-import { profileDetails } from "./profileDetails";
+import { detailClass, profileDetails } from "./profileDetails";
 
 /**
  * SCRUM-43/65 and SCRUM-124. Profile of the signed-in customer. The data is the user that
@@ -148,11 +148,11 @@ export function Profile({
               </div>
               <div>
                 <dt>Tax ID</dt>
-                <dd className={user.taxId?.trim() ? "" : "empty"}>{details.taxId}</dd>
+                <dd className={detailClass(user.taxId)}>{details.taxId}</dd>
               </div>
               <div>
                 <dt>Home address</dt>
-                <dd className={user.homeAddress?.trim() ? "" : "empty"}>{details.address}</dd>
+                <dd className={detailClass(user.homeAddress)}>{details.address}</dd>
               </div>
             </dl>
             {saved && <p role="status">Your details were saved.</p>}
