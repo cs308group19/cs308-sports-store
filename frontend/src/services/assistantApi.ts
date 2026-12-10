@@ -1,7 +1,7 @@
 import { supabase } from "../lib/supabase";
 import type { Product } from "../types/models";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "/api";
+const API_URL = import.meta.env.VITE_API_URL || "/api";
 
 /** Longer than the backend's 30 seconds for a reply, so the backend's answer arrives first. */
 export const CHAT_TIMEOUT_MS = 35_000;

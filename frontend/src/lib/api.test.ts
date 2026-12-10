@@ -112,3 +112,21 @@ describe("owner-bound JSON requests", () => {
     }));
   });
 });
+
+describe("API base URL", () => {
+  it("falls back to /api when VITE_API_URL is set but empty", async () => {
+    // An empty value sent every call to the Vite dev server, which answered with index.html.
+    vi.stubEnv("VITE_API_URL", "");
+    vi.resetModules();
+    try {
+      const fresh = await import("./api");
+      fetchMock.mockResolvedValue(Response.json([]));
+
+      await fresh.apiFetch("/categories", { auth: false });
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/categories");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});
