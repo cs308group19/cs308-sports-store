@@ -4,6 +4,7 @@ import {
   DEMO_ORDERS,
   DEMO_SALES,
   HISTORY_CUSTOMER,
+  LOW_STOCK_MODEL,
   reviewedCartOf,
   SALES_BUYERS,
   seedDemoData,
@@ -255,6 +256,19 @@ function salesTools(buyersWithOrders: readonly string[] = []) {
           modelOf.set(id, where.model);
           return Promise.resolve({ id: BigInt(id) });
         }),
+        updateMany: vi.fn(
+          ({
+            where,
+            data,
+          }: {
+            where: { model: string };
+            data: { stockQuantity: number };
+          }) => {
+            if (!stock.has(where.model)) return Promise.resolve({ count: 0 });
+            stock.set(where.model, data.stockQuantity);
+            return Promise.resolve({ count: 1 });
+          },
+        ),
       },
       order: {
         count: vi.fn(({ where }: { where: { userId: string } }) =>
@@ -374,7 +388,7 @@ describe('the sales of the extra buyers', () => {
   });
 
   it('give the products these units sold, most popular first', async () => {
-    const { popularity, tools: t } = salesTools();
+    const { fake, popularity, tools: t } = salesTools();
     await seedDemoSales(t, BUYER_IDS);
 
     const top = [...popularity.entries()]
@@ -392,10 +406,18 @@ describe('the sales of the extra buyers', () => {
     expect(
       [...popularity.entries()].filter(([, units]) => units === 1),
     ).toHaveLength(popularity.size - 6);
-    // Never by writing the number: the fake products have no popularity update to call.
-    expect(Object.keys(salesTools().fake.prisma.product)).toEqual([
-      'findFirst',
+    // The only direct product write sets the demo stock quantity.
+    expect(fake.prisma.product.updateMany.mock.calls).toEqual([
+      [{ where: { model: LOW_STOCK_MODEL }, data: { stockQuantity: 1 } }],
     ]);
+  });
+
+  it('ends with exactly one unit of the demo watch without selling it', async () => {
+    const { stock, popularity, tools: t } = salesTools();
+    await seedDemoSales(t, BUYER_IDS);
+
+    expect(stock.get(LOW_STOCK_MODEL)).toBe(1);
+    expect(popularity.has(LOW_STOCK_MODEL)).toBe(false);
   });
 
   it('leaves the protected demo things as they are', async () => {
@@ -421,11 +443,13 @@ describe('the sales of the extra buyers', () => {
     }
   });
 
-  it('add nothing the second time', async () => {
-    const { fake, tools: t } = salesTools(Object.values(BUYER_IDS));
+  it('restores one demo watch without adding orders on reruns', async () => {
+    const { fake, stock, tools: t } = salesTools(Object.values(BUYER_IDS));
+    stock.set(LOW_STOCK_MODEL, 0);
     const result = await seedDemoSales(t, BUYER_IDS);
 
     expect(result).toEqual({ ordersCreated: 0, buyersSkipped: 3 });
+    expect(stock.get(LOW_STOCK_MODEL)).toBe(1);
     expect(fake.checkout.placeOrder).not.toHaveBeenCalled();
     expect(fake.carts.addItem).not.toHaveBeenCalled();
     expect(fake.deliveries.updateStatus).not.toHaveBeenCalled();
@@ -448,5 +472,13 @@ describe('the sales of the extra buyers', () => {
     const { fake, tools: t } = salesTools();
     fake.prisma.product.findFirst.mockResolvedValue(null as never);
     await expect(seedDemoSales(t, BUYER_IDS)).rejects.toThrow(/seed:catalogue/);
+  });
+
+  it('reports a missing demo watch even when all buyers already have orders', async () => {
+    const { stock, tools: t } = salesTools(Object.values(BUYER_IDS));
+    stock.delete(LOW_STOCK_MODEL);
+    await expect(seedDemoSales(t, BUYER_IDS)).rejects.toThrow(
+      `The product ${LOW_STOCK_MODEL} is missing. Run npm run seed:catalogue first.`,
+    );
   });
 });

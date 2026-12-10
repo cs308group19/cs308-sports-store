@@ -4,6 +4,7 @@ import { TiltCard } from "./TiltCard";
 import { brandOf } from "../../utils/brands";
 import { flyToCart } from "../../utils/flyToCart";
 import { shortMoney } from "../../utils/format";
+import { isLowStock, stockLabel } from "../../utils/stockLabel";
 
 export function ProductCard({
   product,
@@ -18,6 +19,7 @@ export function ProductCard({
   compact?: boolean;
 }) {
   const discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
+  const stockClass = isLowStock(product.stock) ? "low-stock" : product.stock ? "in-stock" : "out-stock";
   return (
     <TiltCard className="product-tilt">
       <article className="product-card">
@@ -33,9 +35,7 @@ export function ProductCard({
           {!compact && (
             <div className="product-meta">
               <Stars rating={product.rating} />
-              <span className={product.stock ? "in-stock" : "out-stock"}>
-                {product.stock ? `${product.stock} in stock` : "Out of stock"}
-              </span>
+              <span className={stockClass}>{stockLabel(product.stock)}</span>
             </div>
           )}
           <div className="price-row">
