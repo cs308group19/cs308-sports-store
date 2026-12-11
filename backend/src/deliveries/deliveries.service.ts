@@ -15,7 +15,10 @@ import {
   orderStatusFromDeliveries,
 } from './delivery.rules.js';
 
-/** What the list needs from a delivery, with its order number and product name. */
+/**
+ * What the list needs from a delivery, with its order number, product name and the customer's
+ * name and email. Only those two profile fields are read: never the tax ID or home address.
+ */
 export const deliverySelect = {
   id: true,
   deliveryNumber: true,
@@ -31,6 +34,7 @@ export const deliverySelect = {
   createdAt: true,
   order: { select: { orderNumber: true } },
   product: { select: { name: true } },
+  customer: { select: { fullName: true, email: true } },
 } as const;
 
 type DeliveryRecord = {
@@ -48,6 +52,8 @@ type DeliveryRecord = {
   createdAt: Date;
   order: { orderNumber: string };
   product: { name: string };
+  /** The customer's profile; a row without one shows no name or email instead of failing. */
+  customer?: { fullName: string; email: string } | null;
 };
 
 export function toDeliveryRow(record: DeliveryRecord): DeliveryRow {
@@ -57,6 +63,8 @@ export function toDeliveryRow(record: DeliveryRecord): DeliveryRow {
     orderId: catalogueId(record.orderId),
     orderNumber: record.order.orderNumber,
     customerId: record.customerId,
+    customerName: record.customer?.fullName ?? null,
+    customerEmail: record.customer?.email ?? null,
     productId: catalogueId(record.productId),
     productName: record.product.name,
     quantity: record.quantity,

@@ -27,6 +27,28 @@ import { money } from "../../utils/format";
 type LoadState = { status: "loading" } | { status: "ready" } | { status: "error"; message: string };
 
 /**
+ * SCRUM-127. The customer's name in bold, the email under it and the short ID in small text, with
+ * the full ID in the tooltip. Without a name (no profile) only the short ID is shown.
+ */
+export function CustomerCell({
+  delivery,
+}: {
+  delivery: Pick<Delivery, "customerId" | "customerName" | "customerEmail">;
+}) {
+  const shortId = shortCustomerId(delivery.customerId);
+  if (!delivery.customerName) return <td title={delivery.customerId}>{shortId}</td>;
+  return (
+    <td title={delivery.customerId}>
+      <span className="delivery-customer">
+        <b>{delivery.customerName}</b>
+        {delivery.customerEmail && <span>{delivery.customerEmail}</span>}
+        <small>{shortId}</small>
+      </span>
+    </td>
+  );
+}
+
+/**
  * SCRUM-34. The product manager's delivery list, from GET /api/staff/deliveries. A delivery only
  * moves forward (processing, in transit, delivered); the server enforces it and keeps the order's
  * status in line with its deliveries.
@@ -152,7 +174,7 @@ export function Deliveries({ notify }: { notify: (s: string) => void }) {
                   <tr>
                     <th>Delivery #</th>
                     <th>Order #</th>
-                    <th>Customer ID</th>
+                    <th>Customer</th>
                     <th>Product</th>
                     <th>Qty</th>
                     <th>Total</th>
@@ -169,7 +191,7 @@ export function Deliveries({ notify }: { notify: (s: string) => void }) {
                         <b>{d.deliveryNumber}</b>
                       </td>
                       <td>{d.orderNumber}</td>
-                      <td title={d.customerId}>{shortCustomerId(d.customerId)}</td>
+                      <CustomerCell delivery={d} />
                       <td>{d.productName}</td>
                       <td>{d.quantity}</td>
                       <td>{money(d.totalPrice)}</td>

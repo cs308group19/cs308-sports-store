@@ -60,6 +60,40 @@ describe('DeliveriesController (SCRUM-61 regression)', () => {
         [2, 'in_transit'],
       ]);
     });
+
+    it('lists each delivery with the customer name and email (SCRUM-127)', async () => {
+      db.addOrder([THREE_ITEMS[0]], { userId: 'customer-a' });
+      db.addOrder([THREE_ITEMS[1]], { userId: 'customer-b' });
+      // Only customer-a has a profile; customer-b's is missing.
+      const findMany = db.client.delivery.findMany.getMockImplementation();
+      if (!findMany) throw new Error('findMany has no implementation');
+      db.client.delivery.findMany.mockImplementationOnce(async (args) =>
+        (await findMany(args)).map((row) => ({
+          ...row,
+          customer:
+            row.customerId === 'customer-a'
+              ? { fullName: 'Ayse Yilmaz', email: 'ayse@example.com' }
+              : null,
+        })),
+      );
+
+      const rows = await controller.list(undefined);
+
+      expect(
+        rows.map(({ customerId, customerName, customerEmail }) => ({
+          customerId,
+          customerName,
+          customerEmail,
+        })),
+      ).toEqual([
+        {
+          customerId: 'customer-a',
+          customerName: 'Ayse Yilmaz',
+          customerEmail: 'ayse@example.com',
+        },
+        { customerId: 'customer-b', customerName: null, customerEmail: null },
+      ]);
+    });
   });
 
   describe('updateStatus forward-only and multi-item order rules', () => {

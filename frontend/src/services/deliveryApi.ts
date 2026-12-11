@@ -9,6 +9,9 @@ export interface Delivery {
   orderId: number | string;
   orderNumber: string;
   customerId: string;
+  /** The customer's profile name and email (SCRUM-127); null when the profile is missing. */
+  customerName?: string | null;
+  customerEmail?: string | null;
   productId: number | string;
   productName: string;
   quantity: number;

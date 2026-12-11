@@ -14,9 +14,33 @@ const TWO_ITEMS = [
 
 beforeEach(() => db.reset());
 
+/**
+ * SCRUM-127. The in-memory rows carry no customer profile, like a delivery whose profile is
+ * missing. These add one to the next rows Prisma returns, for the tests that need a name.
+ */
+const PROFILE = { fullName: 'Ayse Yilmaz', email: 'ayse@example.com' };
+
+function profileOnNextList() {
+  const findMany = db.client.delivery.findMany.getMockImplementation();
+  if (!findMany) throw new Error('findMany has no implementation');
+  db.client.delivery.findMany.mockImplementationOnce(async (args) =>
+    (await findMany(args)).map((row) => ({ ...row, customer: PROFILE })),
+  );
+}
+
+function profileOnNextRead() {
+  const read = db.client.delivery.findUniqueOrThrow.getMockImplementation();
+  if (!read) throw new Error('findUniqueOrThrow has no implementation');
+  db.client.delivery.findUniqueOrThrow.mockImplementationOnce(async (args) => ({
+    ...(await read(args)),
+    customer: PROFILE,
+  }));
+}
+
 describe('DeliveriesService.list', () => {
-  it('shows each row with its order number, product name and numbers', async () => {
+  it('shows each row with its order number, customer, product name and numbers', async () => {
     db.addOrder([TWO_ITEMS[0]], { orderNumber: 'RLY-000042' });
+    profileOnNextList();
 
     const [row] = await service.list();
 
@@ -26,6 +50,8 @@ describe('DeliveriesService.list', () => {
       orderId: 1,
       orderNumber: 'RLY-000042',
       customerId: 'customer-1',
+      customerName: 'Ayse Yilmaz',
+      customerEmail: 'ayse@example.com',
       productId: 1,
       productName: 'AeroStride Pro',
       quantity: 2,
@@ -35,6 +61,31 @@ describe('DeliveriesService.list', () => {
       isCompleted: false,
       deliveredAt: null,
       createdAt: expect.stringMatching(/^2026-11-20T/),
+    });
+  });
+
+  it('reads only the name and email from the customer profile, never the tax ID or address', async () => {
+    db.addOrder([TWO_ITEMS[0]]);
+
+    await service.list();
+
+    const [args] = db.client.delivery.findMany.mock.calls[0] as unknown as [
+      { select: Record<string, unknown> },
+    ];
+    expect(args.select.customer).toEqual({
+      select: { fullName: true, email: true },
+    });
+  });
+
+  it('shows null name and email when the customer profile is missing, and keeps the ID', async () => {
+    db.addOrder([TWO_ITEMS[0]]);
+
+    const [row] = await service.list();
+
+    expect(row).toMatchObject({
+      customerId: 'customer-1',
+      customerName: null,
+      customerEmail: null,
     });
   });
 
@@ -73,6 +124,19 @@ describe('DeliveriesService.updateStatus on one delivery', () => {
       status: 'in_transit',
       isCompleted: false,
       deliveredAt: null,
+    });
+  });
+
+  it('returns the updated row with the customer name and email, so the list keeps them', async () => {
+    db.addOrder([TWO_ITEMS[0]]);
+    profileOnNextRead();
+
+    const { delivery } = await service.updateStatus(1n, 'in_transit');
+
+    expect(delivery).toMatchObject({
+      customerId: 'customer-1',
+      customerName: 'Ayse Yilmaz',
+      customerEmail: 'ayse@example.com',
     });
   });
 

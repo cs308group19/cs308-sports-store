@@ -1065,6 +1065,16 @@ td {
   background: #e6eefb;
   color: #1f5fbf;
 }
+/* SCRUM-127. Deliveries: the customer's name, email and short ID stacked in one cell. */
+.delivery-customer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.delivery-customer small {
+  color: var(--muted);
+  font-size: 10px;
+}
 .orange-status {
   color: #a93a16;
   background: #ffede7;
