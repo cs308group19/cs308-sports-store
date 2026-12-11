@@ -9,12 +9,12 @@ import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Logo";
 
 /** Sections of the home page the header links to. */
-export type HomeSection = "drop" | "brands" | "sports" | "trending" | "journal" | "sale";
+export type HomeSection = "drop" | "brands" | "sports" | "trending" | "guides" | "sale";
 
 const SECTION_LINKS: Array<[string, NavHomeSection]> = [
   ["Brands", "brands"],
   ["Sports", "sports"],
-  ["Journal", "journal"],
+  ["Guides", "guides"],
   ["Sale", "sale"],
 ];
 

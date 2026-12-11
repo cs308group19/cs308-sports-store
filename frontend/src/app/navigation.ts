@@ -1,11 +1,14 @@
 import type { Role } from "../types/models";
 import type { SupportId } from "../services/supportApi";
-import { supportPath } from "../utils/supportRoutes";
+import { parseGuidePath } from "../utils/guideRoutes";
+import { parseSupportPath, type SupportRoute, supportPath } from "../utils/supportRoutes";
 
 export type View =
   | "home"
   | "shop"
   | "product"
+  /** SCRUM-134. One guide from the home page, at /guides/<slug>. A public customer page. */
+  | "guide"
   | "cart"
   | "login"
   | "checkout"
@@ -86,4 +89,20 @@ export function replaceSignedInLogin(
       : "/";
   window.history.replaceState({}, "", path);
   return destination;
+}
+
+/**
+ * The page an address opens: the login page, a support page (SCRUM-116), a guide (SCRUM-134) or
+ * home. An unknown guide opens home.
+ */
+export function pageOf(
+  location: Pick<Location, "pathname" | "search">,
+): { view: View; support: SupportRoute | null; guide: string | null } {
+  const support = parseSupportPath(location.pathname, location.search);
+  if (support) {
+    return { view: support.requestId === null ? "support-requests" : "support-request", support, guide: null };
+  }
+  const guide = parseGuidePath(location.pathname);
+  if (guide) return { view: "guide", support: null, guide };
+  return { view: location.pathname === "/auth" ? "login" : "home", support: null, guide: null };
 }
