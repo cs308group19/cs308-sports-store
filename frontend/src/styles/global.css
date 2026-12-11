@@ -5911,7 +5911,7 @@ html[data-tab-hidden="true"] *::after {
   flex-wrap: wrap;
   gap: 12px;
 }
-.profile-details dd.empty {
+.profile-details dd.missing {
   color: var(--muted);
   font-weight: 400;
 }

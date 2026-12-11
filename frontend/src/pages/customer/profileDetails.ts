@@ -36,3 +36,11 @@ export function profileDetails(user: SessionUser): ProfileDetails {
     address: shownOrEmpty(user.homeAddress, NO_HOME_ADDRESS),
   };
 }
+
+/**
+ * SCRUM-132. Class for a profile value that may be blank. "missing" rather than "empty", so it
+ * does not pick up the generic .empty rule (centred, 60px padding) meant for empty pages.
+ */
+export function detailClass(value: string | null | undefined): string | undefined {
+  return value?.trim() ? undefined : "missing";
+}
