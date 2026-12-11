@@ -4179,6 +4179,26 @@ html[data-tab-hidden="true"] *::after {
 .panel {
   padding: 32px;
 }
+/* SCRUM-133. A staff page that is planned for the final demo. */
+.planned-page {
+  max-width: 640px;
+}
+.planned-page-status {
+  margin: 0 0 12px;
+  font-weight: 700;
+}
+.planned-page ul {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.planned-page-cards {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
 .profile-form {
   display: flex;
   flex-direction: column;
