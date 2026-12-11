@@ -149,6 +149,7 @@
   }
   html {
     scroll-behavior: smooth;
+    scrollbar-gutter: stable;
   }
   body {
     margin: 0;
@@ -207,19 +208,23 @@
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: calc(4px * var(--logo-scale, 1));
 }
 .logo-name {
-  padding-left: 6px;
+  padding-left: calc(6px * var(--logo-scale, 1));
   font-family: var(--font-logo);
-  font-size: 25px;
+  font-size: calc(25px * var(--logo-scale, 1));
   font-weight: 400;
   line-height: 1;
-  letter-spacing: 6px;
+  letter-spacing: calc(6px * var(--logo-scale, 1));
+}
+.logo svg {
+  width: calc(56px * var(--logo-scale, 1));
+  height: calc(28px * var(--logo-scale, 1));
 }
 .logo-light .logo-name {
   color: #fff;
-  text-shadow: 0 0 18px rgba(56, 182, 240, 0.35);
+  text-shadow: 0 0 calc(18px * var(--logo-scale, 1)) rgba(56, 182, 240, 0.35);
 }
 .logo-dark .logo-name {
   color: var(--ink);
@@ -248,28 +253,23 @@
   max-width: 1280px;
   margin: 0 auto;
   padding: 18px 32px;
-  transition: padding var(--dur) var(--ease-out);
+  transition: padding-block var(--dur) var(--ease-out);
 }
 .header--page.header--compact .header-bar,
 .header--home.header--compact .header-bar,
 .header--staff.header--compact .header-bar {
   padding-block: 8px;
 }
-/* Customer pages: the header sits on the page background, on the same margins as the content. */
+/* Customer pages share one consistent header bar width so the logo and actions never shift between views. */
 .header--home {
   position: fixed;
   right: 0;
   left: 0;
 }
-.header--home .header-bar {
+.header--home .header-bar,
+.header--page .header-bar {
   max-width: 1360px;
   padding-inline: 40px;
-}
-.header--narrow .header-bar {
-  max-width: 1160px;
-}
-.header--invoice .header-bar {
-  max-width: 920px;
 }
 /* A full-width bar fades in behind it once the page scrolls. */
 .header--home::before,
@@ -295,6 +295,21 @@
   border: 0;
   background: none;
   color: inherit;
+}
+.header-logo--hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+.logo-flight {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  display: inline-flex;
+  width: max-content;
+  pointer-events: none;
+  transform-origin: center center;
+  will-change: transform;
 }
 .header-nav {
   display: flex;
@@ -585,9 +600,7 @@
 }
 @media (max-width: 700px) {
   .header--page .header-bar,
-  .header--page.header--compact .header-bar {
-    padding-inline: 16px;
-  }
+  .header--page.header--compact .header-bar,
   .header--home .header-bar,
   .header--home.header--compact .header-bar {
     padding-inline: 20px;
@@ -758,19 +771,45 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  align-items: center;
+  text-align: center;
   padding: 12%;
   position: sticky;
   top: 74px;
   height: calc(100vh - 74px);
 }
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  --logo-scale: 2;
+}
+.auth-brand--flying {
+  visibility: hidden;
+}
 .auth-art h2 {
   font-size: 60px;
   text-transform: uppercase;
   line-height: 0.9;
-  margin: 34px 0 18px;
+  margin: 32px 0 0;
 }
-.auth-art p {
-  color: #bac6d5;
+@media (prefers-reduced-motion: no-preference) {
+  .auth-art h2 {
+    animation: auth-headline-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+  }
+}
+@keyframes auth-headline-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .form-card {
   width: min(470px, 85%);
@@ -3252,7 +3291,8 @@ html[data-tab-hidden="true"] *::after {
   top: 0;
   height: 100vh;
   margin-top: calc(-1 * var(--header-h));
-  padding-top: calc(12% + var(--header-h));
+  padding-top: var(--header-h);
+  padding-bottom: calc(var(--header-h) + 6vh);
 }
 @media (max-width: 1000px) {
   .header--page + .glow-page {
