@@ -5,7 +5,7 @@ import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
 import { addCartItem, cartErrorMessage, fetchCart, mergeGuestCart, removeCartItem, setCartQuantity } from "./services/cartApi";
-import { type View, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
+import { type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
 import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
@@ -48,7 +48,7 @@ import { SupportRequestPage } from "./pages/customer/SupportRequestPage";
 import { SupportRequests } from "./pages/customer/SupportRequests";
 import { linkGuestRequests, type SupportId } from "./services/supportApi";
 import { openCount } from "./utils/supportList";
-import { guidePath, parseGuidePath } from "./utils/guideRoutes";
+import { guidePath } from "./utils/guideRoutes";
 import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
 
 const EMPTY_CART: CartView = { items: [], total: 0 };
@@ -58,22 +58,6 @@ type CartOwner = { userId: string | null; cart: CartView };
 interface CheckoutInvoice {
   id: string;
   customerId: string;
-}
-
-/**
- * The page an address opens: the login page, a support page (SCRUM-116), a guide (SCRUM-134) or
- * home. An unknown guide opens home.
- */
-export function pageOf(
-  location: Pick<Location, "pathname" | "search">,
-): { view: View; support: SupportRoute | null; guide: string | null } {
-  const support = parseSupportPath(location.pathname, location.search);
-  if (support) {
-    return { view: support.requestId === null ? "support-requests" : "support-request", support, guide: null };
-  }
-  const guide = parseGuidePath(location.pathname);
-  if (guide) return { view: "guide", support: null, guide };
-  return { view: location.pathname === "/auth" ? "login" : "home", support: null, guide: null };
 }
 
 export default function App() {

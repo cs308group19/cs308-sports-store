@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pageOf } from "../App";
+import { pageOf } from "../app/navigation";
 import type { Product } from "../types/models";
 import { guidePath, parseGuidePath } from "./guideRoutes";
 import { guidePicks } from "./guidePicks";
