@@ -26,7 +26,8 @@ export type View =
 
 export const roleDefaults: Record<Role, View> = {
   Customer: "home",
-  "Product Manager": "pm-products",
+  // SCRUM-131. The product manager starts on Deliveries, the first entry of their menu.
+  "Product Manager": "pm-deliveries",
   "Sales Manager": "sales-analytics",
   "Support Agent": "support",
 };
@@ -39,10 +40,10 @@ export const roleNav: Record<Role, Array<[string, View]>> = {
     ["Wishlist", "wishlist"],
   ],
   "Product Manager": [
-    ["Products", "pm-products"],
     ["Deliveries", "pm-deliveries"],
-    ["Invoices", "pm-invoices"],
     ["Review queue", "pm-reviews"],
+    ["Products", "pm-products"],
+    ["Invoices", "pm-invoices"],
   ],
   "Sales Manager": [
     ["Overview", "sales-analytics"],
