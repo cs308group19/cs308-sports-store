@@ -1,0 +1,147 @@
+import { createElement, type EffectCallback, useRef } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import App from "../App";
+import type { SessionUser } from "../auth/types";
+import type { Role } from "../types/models";
+import { type View, replaceSignedInLogin, roleDefaults, roleNav } from "./navigation";
+
+const auth = vi.hoisted(() => ({ user: null as SessionUser | null, loading: false }));
+const mount = vi.hoisted(() => ({ effects: null as EffectCallback[] | null }));
+vi.mock("react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("react")>(),
+  useEffect(effect: EffectCallback) {
+    mount.effects?.push(effect);
+  },
+}));
+vi.mock("../auth/AuthProvider", () => ({ useAuth: () => auth }));
+vi.mock("../components/support/useSupportList", () => ({
+  useSupportList: () => ({ conversations: [], reload: () => undefined }),
+}));
+vi.mock("../lib/supabase", () => ({ supabase: {} }));
+
+function openPage(pathname = "/auth") {
+  const location = { pathname, search: "" };
+  const history = {
+    replaceState: vi.fn((_state: unknown, _title: string, path: string) => {
+      location.pathname = path;
+    }),
+    pushState: vi.fn(),
+  };
+  vi.stubGlobal("window", {
+    location,
+    history,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    clearTimeout,
+    matchMedia: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+  });
+  return { location, history };
+}
+
+function signInAs(role: Role) {
+  auth.user = {
+    id: "signed-in",
+    name: "Test account",
+    email: "account@example.test",
+    role,
+    taxId: null,
+    homeAddress: null,
+  };
+}
+
+function renderAppAfterMount() {
+  function AppWithMountEffects() {
+    const mounted = useRef(false);
+    const effects: EffectCallback[] = [];
+    let app;
+    mount.effects = effects;
+    try {
+      app = App();
+    } finally {
+      mount.effects = null;
+    }
+    // Run the App's initial effects in the server test renderer so React applies their state updates.
+    if (!mounted.current) {
+      mounted.current = true;
+      const cleanups = effects.map((effect) => effect());
+      cleanups.forEach((cleanup) => cleanup?.());
+    }
+    return app;
+  }
+  return renderToStaticMarkup(createElement(AppWithMountEffects));
+}
+
+it("opens home and replaces a signed-in customer's login entry", () => {
+  const { location, history } = openPage();
+  signInAs("Customer");
+
+  const markup = renderAppAfterMount();
+
+  expect(markup).toContain("header--home");
+  expect(markup).not.toContain("Welcome back");
+  expect(location.pathname).toBe("/");
+  expect(history.replaceState).toHaveBeenCalledOnce();
+  expect(history.pushState).not.toHaveBeenCalled();
+});
+
+it.each<Role>(["Product Manager", "Sales Manager", "Support Agent"])(
+  "opens the %s dashboard and replaces the login entry",
+  (role) => {
+    const { location, history } = openPage();
+    signInAs(role);
+    const label = roleNav[role].find(([, view]) => view === roleDefaults[role])?.[0];
+
+    const markup = renderAppAfterMount();
+
+    expect(markup).toContain(`aria-current="page">${label}</button>`);
+    expect(markup).not.toContain("Welcome back");
+    expect(location.pathname).toBe("/");
+    expect(history.replaceState).toHaveBeenCalledOnce();
+    expect(history.pushState).not.toHaveBeenCalled();
+  },
+);
+
+it.each<[Role, View, View]>([
+  ["Customer", "checkout", "checkout"],
+  ["Customer", "pm-reviews", roleDefaults.Customer],
+  ["Product Manager", "pm-reviews", "pm-reviews"],
+  ["Product Manager", "checkout", roleDefaults["Product Manager"]],
+  ["Sales Manager", "pm-reviews", roleDefaults["Sales Manager"]],
+])("resolves %s returning to %s as %s", (role, from, to) => {
+  openPage();
+  expect(replaceSignedInLogin(role, from, null)).toBe(to);
+});
+
+it("keeps the address of a customer's support request", () => {
+  const { location } = openPage();
+
+  expect(replaceSignedInLogin("Customer", "support-request", 42)).toBe("support-request");
+  expect(location.pathname).toBe("/support/requests/42");
+});
+
+it("leaves an address already replaced by fresh login alone", () => {
+  const { history } = openPage("/");
+
+  expect(replaceSignedInLogin("Customer", "checkout", null)).toBeNull();
+  expect(history.replaceState).not.toHaveBeenCalled();
+});
+
+it("keeps login available to a guest", () => {
+  const { location, history } = openPage();
+  auth.user = null;
+
+  expect(renderAppAfterMount()).toContain("Welcome back");
+  expect(location.pathname).toBe("/auth");
+  expect(history.replaceState).not.toHaveBeenCalled();
+});
+
+it("hides the login form while resolving where a signed-in customer goes", () => {
+  openPage();
+  signInAs("Customer");
+
+  const markup = renderToStaticMarkup(createElement(App));
+
+  expect(markup).toContain('aria-label="Loading"');
+  expect(markup).not.toContain("Welcome back");
+});
