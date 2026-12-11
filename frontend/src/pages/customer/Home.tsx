@@ -9,7 +9,7 @@ import { BrandTiles } from "../../components/home/BrandTiles";
 import { CategoryTiles } from "../../components/home/CategoryTiles";
 import { DropRing } from "../../components/home/DropRing";
 import { GearCards } from "../../components/home/GearCards";
-import { JournalSection } from "../../components/home/JournalSection";
+import { GuidesSection } from "../../components/home/GuidesSection";
 import { RallyIntro } from "../../components/home/RallyIntro";
 import { Trending } from "../../components/home/Trending";
 import type { HomeSection } from "../../components/layout/Header";
@@ -22,6 +22,7 @@ export function Home({
   openShop,
   openCategory,
   openBrand,
+  openGuide,
   openProduct,
   addToCart,
   section = null,
@@ -30,6 +31,8 @@ export function Home({
 }: {
   openShop: () => void;
   openCategory: (slug: string) => void;
+  /** SCRUM-134. Opens one guide page. */
+  openGuide: (slug: string) => void;
   openBrand: (brand: string) => void;
   openProduct: (p: Product) => void;
   addToCart: (p: Product) => void;
@@ -97,7 +100,7 @@ export function Home({
         </>
       )}
       <GearCards />
-      <JournalSection openCategory={openCategory} />
+      <GuidesSection openGuide={openGuide} />
       <section id="sale" tabIndex={-1} className="sale-band" ref={whileVisible}>
         <div className="sale-glow" />
         <h2>

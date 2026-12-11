@@ -6,6 +6,8 @@ export type View =
   | "home"
   | "shop"
   | "product"
+  /** SCRUM-134. One guide from the home page, at /guides/<slug>. A public customer page. */
+  | "guide"
   | "cart"
   | "login"
   | "checkout"

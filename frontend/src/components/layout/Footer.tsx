@@ -53,7 +53,7 @@ export function Footer({
           <button onClick={() => navigate("orders")}>My orders</button>
           <button onClick={() => navigate("wishlist")}>Wishlist</button>
           <button onClick={() => navigate("cart")}>Cart</button>
-          <button onClick={() => goToSection("journal")}>Journal</button>
+          <button onClick={() => goToSection("guides")}>Guides</button>
         </div>
         <div>
           <b>RALLY</b>

@@ -10,6 +10,7 @@ import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
 import type { SessionUser } from "./auth/types";
+import { guideBySlug } from "./content/guides";
 import { Footer } from "./components/layout/Footer";
 import { Header, type HomeSection } from "./components/layout/Header";
 import { Button } from "./components/ui/Button";
@@ -19,6 +20,7 @@ import { Toast, type ToastContent } from "./components/ui/Toast";
 import { AuthPage } from "./pages/auth/AuthPage";
 import { Cart } from "./pages/customer/Cart";
 import { Checkout } from "./pages/customer/Checkout";
+import { GuidePage } from "./pages/customer/GuidePage";
 import { Home } from "./pages/customer/Home";
 import { Invoice } from "./pages/customer/Invoice";
 import { Orders } from "./pages/customer/Orders";
@@ -46,6 +48,7 @@ import { SupportRequestPage } from "./pages/customer/SupportRequestPage";
 import { SupportRequests } from "./pages/customer/SupportRequests";
 import { linkGuestRequests, type SupportId } from "./services/supportApi";
 import { openCount } from "./utils/supportList";
+import { guidePath, parseGuidePath } from "./utils/guideRoutes";
 import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
 
 const EMPTY_CART: CartView = { items: [], total: 0 };
@@ -57,13 +60,20 @@ interface CheckoutInvoice {
   customerId: string;
 }
 
-/** The page an address opens: the login page, a support page (SCRUM-116) or home. */
-function pageOf(location: Location): { view: View; support: SupportRoute | null } {
+/**
+ * The page an address opens: the login page, a support page (SCRUM-116), a guide (SCRUM-134) or
+ * home. An unknown guide opens home.
+ */
+export function pageOf(
+  location: Pick<Location, "pathname" | "search">,
+): { view: View; support: SupportRoute | null; guide: string | null } {
   const support = parseSupportPath(location.pathname, location.search);
   if (support) {
-    return { view: support.requestId === null ? "support-requests" : "support-request", support };
+    return { view: support.requestId === null ? "support-requests" : "support-request", support, guide: null };
   }
-  return { view: location.pathname === "/auth" ? "login" : "home", support: null };
+  const guide = parseGuidePath(location.pathname);
+  if (guide) return { view: "guide", support: null, guide };
+  return { view: location.pathname === "/auth" ? "login" : "home", support: null, guide: null };
 }
 
 export default function App() {
@@ -75,6 +85,8 @@ export default function App() {
     () => pageOf(window.location).support ?? { requestId: null, linkToken: null },
   );
   const [supportNotice, setSupportNotice] = useState<string | null>(null);
+  /** SCRUM-134. The slug of the guide on the guide page. */
+  const [guideSlug, setGuideSlug] = useState<string | null>(() => pageOf(window.location).guide);
   /** Staff accounts have no support requests of their own. */
   const support = useSupportList(user?.id ?? null, !loading && role === "Customer");
   const [returnTo, setReturnTo] = useState<View>("home");
@@ -142,6 +154,7 @@ export default function App() {
       setReviewTarget(null);
       const page = pageOf(window.location);
       if (page.support) setSupportRoute(page.support);
+      if (page.guide) setGuideSlug(page.guide);
       setSupportNotice(null);
       // Only restore public catalogue pages. Account and support navigation stay separate.
       const entry = window.location.pathname === "/" ? event.state : null;
@@ -243,7 +256,9 @@ export default function App() {
           ? supportPath()
           : next === "support-request"
             ? supportPath(supportRoute.requestId)
-            : "/",
+            : next === "guide" && guideSlug
+              ? guidePath(guideSlug)
+              : "/",
     );
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -291,7 +306,9 @@ export default function App() {
         ? supportPath()
         : next === "support-request"
           ? supportPath(supportRoute.requestId)
-          : "/",
+          : next === "guide" && guideSlug
+            ? guidePath(guideSlug)
+            : "/",
     );
     window.scrollTo({ top: 0, behavior: "instant" });
     notify(`Welcome, ${account.name}`);
@@ -399,6 +416,21 @@ export default function App() {
     navigate("product");
   };
 
+  /** SCRUM-134. Opens one guide on its own address, at the top of the page. */
+  const openGuide = (slug: string) => {
+    if (!guideBySlug(slug)) return;
+    setToast((current) => (current && "added" in current ? null : current));
+    setCheckoutInvoice(null);
+    setReviewTarget(null);
+    setHomeSection(null);
+    selectSection(null);
+    setGuideSlug(slug);
+    setView("guide");
+    window.history.pushState({}, "", guidePath(slug));
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
   if (loading || (view === "login" && user))
     return (
       <div className="app app--shop app--booting" aria-busy="true">
@@ -413,6 +445,7 @@ export default function App() {
           openShop={() => navigate("shop")}
           openCategory={openCategory}
           openBrand={openBrand}
+          openGuide={openGuide}
           openProduct={openProduct}
           addToCart={addToCart}
           section={homeSection}
@@ -420,6 +453,23 @@ export default function App() {
           refreshKey={catalogueVersion}
         />
       );
+    if (view === "guide") {
+      const guide = guideSlug ? guideBySlug(guideSlug) : undefined;
+      if (guide)
+        return (
+          <GuidePage
+            key={guide.slug}
+            guide={guide}
+            openGuide={openGuide}
+            openCategory={openCategory}
+            openProduct={openProduct}
+            addToCart={addToCart}
+            backToGuides={() => goToSection("guides")}
+          />
+        );
+      // Only known guides reach this view (pageOf and openGuide check the slug).
+      return null;
+    }
     if (view === "shop")
       return (
         <Shop
@@ -656,7 +706,7 @@ export default function App() {
       <main className={view !== "home" && !staffViews.has(view) ? "glow-page" : undefined}>
         {/* SCRUM-118. A page that fails to draw shows a message with "Try again"; the header, the
             footer and the chat stay. Opening another page starts it over. */}
-        <ErrorBoundary resetKey={`${view}:${supportRoute.requestId ?? ""}:${user?.id ?? ""}`}>
+        <ErrorBoundary resetKey={`${view}:${supportRoute.requestId ?? ""}:${view === "guide" ? guideSlug : ""}:${user?.id ?? ""}`}>
           {screen}
         </ErrorBoundary>
       </main>
