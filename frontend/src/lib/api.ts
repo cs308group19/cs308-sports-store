@@ -1,6 +1,6 @@
 import { supabase } from "./supabase";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "/api";
+const API_URL = import.meta.env.VITE_API_URL || "/api";
 
 /** SCRUM-118. A request that gets no answer ends after this long, so no page waits for ever. */
 export const REQUEST_TIMEOUT_MS = 15_000;
