@@ -20,9 +20,11 @@ function describeError(error: unknown): string {
 export function AuthPage({
   onAuthenticated,
   onCancel,
+  logoHidden = false,
 }: {
   onAuthenticated: (account: SessionUser) => void;
   onCancel: () => void;
+  logoHidden?: boolean;
 }) {
   const { signIn, register } = useAuth();
   const [tab, setTab] = useState<"login" | "signup">("login");
@@ -85,15 +87,19 @@ export function AuthPage({
   return (
     <div className="auth-page">
       <div className="auth-art">
-        <button className="auth-brand" onClick={onCancel}>
-          <Logo backdrop="#02070A" />
+        <button
+          type="button"
+          className={`auth-brand${logoHidden ? " auth-brand--flying" : ""}`}
+          aria-label="RALLY home"
+          onClick={onCancel}
+        >
+          <Logo backdrop="#02070A" brandSlot="auth" />
         </button>
         <h2>
           Every goal starts
           <br />
           with showing up.
         </h2>
-        <p>Your cart is waiting. Sign in without losing your picks.</p>
       </div>
       <div className="auth-panel">
         <button className="auth-close" onClick={onCancel}>

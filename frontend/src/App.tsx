@@ -13,6 +13,7 @@ import type { SessionUser } from "./auth/types";
 import { guideBySlug } from "./content/guides";
 import { Footer } from "./components/layout/Footer";
 import { Header, type HomeSection } from "./components/layout/Header";
+import { BrandLogoFlight, type LogoFlight } from "./components/ui/BrandLogoFlight";
 import { Button } from "./components/ui/Button";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { Skeleton } from "./components/ui/Skeleton";
@@ -35,6 +36,7 @@ import { consumePurchasedStock, rememberPurchasedStock } from "./utils/purchaseF
 import { createCartQueue, nextCartQuantity } from "./utils/cartUpdates";
 import { scrollToSection } from "./utils/scrollToSection";
 import { isInWishlist, toggleWishlistItem } from "./utils/wishlist";
+import { readBrandLogoRect } from "./utils/logoFlight";
 import { Deliveries } from "./pages/product-manager/Deliveries";
 import { ProductManagement } from "./pages/product-manager/ProductManagement";
 import { ReviewQueue } from "./pages/product-manager/ReviewQueue";
@@ -64,6 +66,41 @@ export default function App() {
   const { user, loading, signOut } = useAuth();
   const role: Role = user?.role ?? "Customer";
   const [view, setView] = useState<View>(() => pageOf(window.location).view);
+  const viewRef = useRef<View>(view);
+  viewRef.current = view;
+  const flightIdRef = useRef(0);
+  const [logoFlight, setLogoFlight] = useState<LogoFlight | null>(null);
+  const clearLogoFlight = useCallback(
+    (id: number) => setLogoFlight((current) => (current?.id === id ? null : current)),
+    [],
+  );
+  const switchView = useCallback((next: View) => {
+    const current = viewRef.current;
+    if (current === next) {
+      setView(next);
+      return;
+    }
+    const enteringAuth = current !== "login" && next === "login";
+    const leavingAuth = current === "login" && next !== "login";
+    if ((enteringAuth || leavingAuth) && !prefersReducedMotion()) {
+      const from = readBrandLogoRect(enteringAuth ? "header" : "auth");
+      if (from) {
+        flightIdRef.current += 1;
+        setLogoFlight({
+          id: flightIdRef.current,
+          from,
+          target: enteringAuth ? "auth" : "header",
+          backdrop: enteringAuth ? "#02070A" : "#070D12",
+        });
+      } else {
+        setLogoFlight(null);
+      }
+    } else {
+      setLogoFlight(null);
+    }
+    viewRef.current = next;
+    setView(next);
+  }, []);
   /** SCRUM-116. The request on the support page, and the token of the emailed link to it. */
   const [supportRoute, setSupportRoute] = useState<SupportRoute>(
     () => pageOf(window.location).support ?? { requestId: null, linkToken: null },
@@ -147,17 +184,17 @@ export default function App() {
         setShopCategory(entry.shop.category);
         setShopSearch(entry.shop.search);
         setShopSort(entry.shop.sort);
-        setView("shop");
+        switchView("shop");
       } else if (entry?.productId && /^\d+$/.test(entry.productId)) {
         setSelected(productStub({ id: entry.productId, name: "", price: 0, image: "" }));
-        setView("product");
+        switchView("product");
       } else {
-        setView(page.view);
+        switchView(page.view);
       }
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [switchView]);
 
   // After a page reload, send a signed-in staff member straight to their dashboard.
   const restoredSession = useRef(false);
@@ -166,22 +203,22 @@ export default function App() {
     restoredSession.current = true;
     // An emailed support link opens its page for anyone.
     if (user && user.role !== "Customer" && view !== "login" && view !== "support-request") {
-      setView(roleDefaults[user.role]);
+      switchView(roleDefaults[user.role]);
     }
-  }, [loading, user, view]);
+  }, [loading, user, view, switchView]);
 
   useEffect(() => {
     if (loading || view !== "login") return;
     const destination = replaceSignedInLogin(user?.role, returnTo, supportRoute.requestId);
-    if (destination !== null) setView(destination);
-  }, [loading, user, view, returnTo, supportRoute.requestId]);
+    if (destination !== null) switchView(destination);
+  }, [loading, user, view, returnTo, supportRoute.requestId, switchView]);
 
   // If the session ends while a staff page, orders or the profile is open (expired or revoked),
   // leave that page.
   useEffect(() => {
     if (!loading && !user && (staffViews.has(view) || view === "orders" || view === "profile" || view === "review"))
-      setView("home");
-  }, [loading, user, view]);
+      switchView("home");
+  }, [loading, user, view, switchView]);
 
   useEffect(() => {
     setCheckoutInvoice((invoice) => invoice?.customerId === user?.id ? invoice : null);
@@ -202,7 +239,7 @@ export default function App() {
     if ((next === "checkout" || next === "orders" || next === "profile") && !user) {
       setAuthOrigin((current) => (view === "login" ? current : view));
       setReturnTo(next);
-      setView("login");
+      switchView("login");
       if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
       setMobileOpen(false);
       window.scrollTo({ top: 0, behavior: "instant" });
@@ -211,7 +248,7 @@ export default function App() {
     if (staffViews.has(next) && (!user || user.role === "Customer")) {
       setAuthOrigin((current) => (view === "login" ? current : view));
       setReturnTo(next);
-      setView("login");
+      switchView("login");
       if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
       setMobileOpen(false);
       window.scrollTo({ top: 0, behavior: "instant" });
@@ -228,7 +265,7 @@ export default function App() {
       setShopCategory("");
       setShopSearch("");
     }
-    setView(next);
+    switchView(next);
     // The list has its own address, so it can be reloaded.
     if (next === "support-requests") setSupportRoute({ requestId: null, linkToken: null });
     window.history.pushState(
@@ -266,7 +303,7 @@ export default function App() {
     setSupportNotice(notice);
     setHomeSection(null);
     selectSection(null);
-    setView("support-request");
+    switchView("support-request");
     window.history.pushState({}, "", supportPath(id));
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -282,7 +319,7 @@ export default function App() {
   const finishAuthentication = (account: SessionUser) => {
     const destination = account.role === "Customer" ? returnTo : roleDefaults[account.role];
     const next = staffViews.has(destination) && account.role === "Customer" ? "home" : destination;
-    setView(next);
+    switchView(next);
     window.history.replaceState(
       {},
       "",
@@ -302,7 +339,7 @@ export default function App() {
     setMobileOpen(false);
     await signOut();
     setReviewTarget(null);
-    setView("home");
+    switchView("home");
     window.history.pushState({}, "", "/");
     notify("You have been logged out");
   };
@@ -409,7 +446,7 @@ export default function App() {
     setHomeSection(null);
     selectSection(null);
     setGuideSlug(slug);
-    setView("guide");
+    switchView("guide");
     window.history.pushState({}, "", guidePath(slug));
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -507,6 +544,7 @@ export default function App() {
         <AuthPage
           onAuthenticated={finishAuthentication}
           onCancel={() => navigate(authOrigin === "login" ? "home" : authOrigin)}
+          logoHidden={logoFlight?.target === "auth"}
         />
       );
     if (view === "checkout") {
@@ -685,6 +723,7 @@ export default function App() {
         onAccountMenu={support.reload}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
+        logoHidden={logoFlight?.target === "header"}
       />
       {/* Every shop page except the home page sits on two soft glows. */}
       <main className={view !== "home" && !staffViews.has(view) ? "glow-page" : undefined}>
@@ -709,6 +748,7 @@ export default function App() {
         </ErrorBoundary>
       )}
       {toast && <Toast toast={toast} onViewCart={() => navigate("cart")} />}
+      {logoFlight && <BrandLogoFlight flight={logoFlight} onDone={clearLogoFlight} />}
     </div>
   );
 }

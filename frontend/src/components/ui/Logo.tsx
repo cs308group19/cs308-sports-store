@@ -12,18 +12,27 @@ function Ribbon({
   backdrop,
   ball,
   ballSeconds = 4.5,
+  syncPhase = false,
 }: {
   backdrop: string;
   ball: boolean;
   ballSeconds?: number;
+  syncPhase?: boolean;
 }) {
   const gradient = `loop-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const stroke = `url(#${gradient})`;
   // The same function every render, or the ball would start again whenever the page re-draws.
   const startBall = useCallback(
-    (element: SVGCircleElement | null) =>
-      element ? moveAlong(element, RIBBON, ballSeconds, prefersReducedMotion()) : undefined,
-    [ballSeconds],
+    (element: SVGCircleElement | null) => {
+      if (!element) return undefined;
+      const phase =
+        syncPhase && typeof performance !== "undefined"
+          ? (performance.now() / 1000) % ballSeconds
+          : 0;
+      const lag = phase > 0 ? ballSeconds - phase : 0;
+      return moveAlong(element, RIBBON, ballSeconds, prefersReducedMotion(), lag);
+    },
+    [ballSeconds, syncPhase],
   );
   return (
     <>
@@ -56,16 +65,18 @@ export function LoopMark({
   backdrop,
   ball = false,
   ballSeconds,
+  syncPhase = false,
 }: {
   width: number;
   height: number;
   backdrop: string;
   ball?: boolean;
   ballSeconds?: number;
+  syncPhase?: boolean;
 }) {
   return (
     <svg width={width} height={height} viewBox="20 10 200 100" aria-hidden="true">
-      <Ribbon backdrop={backdrop} ball={ball} ballSeconds={ballSeconds} />
+      <Ribbon backdrop={backdrop} ball={ball} ballSeconds={ballSeconds} syncPhase={syncPhase} />
     </svg>
   );
 }
@@ -78,19 +89,21 @@ export function Logo({
   size = "nav",
   tone = "light",
   backdrop,
+  brandSlot,
 }: {
   size?: "nav" | "large";
   tone?: "light" | "dark";
   backdrop?: string;
+  brandSlot?: "header" | "auth" | "flight";
 }) {
   const behind = backdrop ?? (tone === "light" ? "#070D12" : "#ffffff");
   const ink = tone === "light" ? "#ffffff" : "#02070A";
 
   if (size === "nav") {
     return (
-      <span className={`logo logo-${tone}`}>
+      <span className={`logo logo-${tone}`} data-brand-logo={brandSlot}>
         <span className="logo-name">RALLY</span>
-        <LoopMark width={56} height={28} backdrop={behind} ball />
+        <LoopMark width={56} height={28} backdrop={behind} ball syncPhase={Boolean(brandSlot)} />
       </span>
     );
   }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Role } from "../../types/models";
 import { type View, roleDefaults } from "../../app/navigation";
 import type { SessionUser } from "../../auth/types";
@@ -36,6 +36,7 @@ export function Header({
   onAccountMenu,
   mobileOpen,
   setMobileOpen,
+  logoHidden = false,
 }: {
   role: Role;
   user: SessionUser | null;
@@ -52,28 +53,26 @@ export function Header({
   onAccountMenu?: () => void;
   mobileOpen: boolean;
   setMobileOpen: (v: boolean) => void;
+  logoHidden?: boolean;
 }) {
   const header = useRef<HTMLElement>(null);
   const account = useRef<HTMLDivElement>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const customer = role === "Customer";
   const variant = !customer ? "staff" : view === "home" ? "home" : "page";
-  // Pages with a narrower content column pull the header in to the same margins.
-  const column =
-    view === "cart" || view === "profile" || view === "support-requests" || view === "support-request"
-      ? " header--narrow"
-      : view === "invoice"
-        ? " header--invoice"
-        : "";
   const checkoutStep = view === "checkout" ? 2 : view === "invoice" ? 3 : 0;
+  const hideLogo = view === "login" || logoHidden;
 
-  useRafScroll(() => {
+  const syncScrollState = () => {
     const bar = header.current;
     if (!bar) return;
     const y = window.scrollY;
     bar.classList.toggle("header--compact", y > COMPACT_AFTER);
     bar.classList.toggle("header--scrolled", y > BAR_AFTER);
-  });
+  };
+
+  useLayoutEffect(syncScrollState, [view]);
+  useRafScroll(syncScrollState);
 
   useEffect(() => setAccountOpen(false), [view, user?.id]);
 
@@ -128,10 +127,16 @@ export function Header({
   );
 
   return (
-    <header ref={header} className={`header header--${variant}${customer ? column : ""}`}>
+    <header ref={header} className={`header header--${variant}`}>
       <div className="header-bar">
-        <button className="header-logo" aria-label="RALLY home" onClick={() => go(roleDefaults[role])}>
-          <Logo />
+        <button
+          className={`header-logo${hideLogo ? " header-logo--hidden" : ""}`}
+          aria-label="RALLY home"
+          aria-hidden={hideLogo || undefined}
+          tabIndex={hideLogo ? -1 : undefined}
+          onClick={() => go(roleDefaults[role])}
+        >
+          <Logo brandSlot="header" />
         </button>
 
         {checkoutStep > 0 && customer ? (

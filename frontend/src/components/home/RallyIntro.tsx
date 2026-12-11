@@ -111,13 +111,13 @@ export function RallyIntro({
       </svg>
 
       <div className="intro-content">
-        <span className="intro-label">RALLY / WINTER 26 — EVERY BRAND, EVERY GAME</span>
+        <span className="intro-label">WINTER 26 — EVERY BRAND, EVERY GAME</span>
         <h1>
           Keep the
           <br />
           <span className="outline">rally</span> <span className="gradient">going.</span>
         </h1>
-        <p>Authentic Nike, Adidas, Puma, Vans and more. One store for every sport, every point, every game.</p>
+        <p>Nike, Adidas, Puma, Vans and more. One store for every sport, every point, every game.</p>
         <div className="intro-actions">
           <button className="pill pill-white" onClick={() => scrollToSection("drop")}>
             Shop now →
