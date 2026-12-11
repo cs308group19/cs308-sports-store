@@ -15,6 +15,7 @@ import { fetchProductDetail } from "../../services/productApi";
 import { brandOf } from "../../utils/brands";
 import { flyToCart } from "../../utils/flyToCart";
 import { money } from "../../utils/format";
+import { isLowStock, stockLabel } from "../../utils/stockLabel";
 
 type LoadState =
   | { status: "loading" }
@@ -131,6 +132,7 @@ export function ProductDetail({
   }
 
   const inStock = product.stock > 0;
+  const stockCalloutClass = isLowStock(product.stock) ? " low-stock" : inStock ? "" : " none";
   const brand = brandOf(product.name);
   const saving = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
 
@@ -192,9 +194,9 @@ export function ProductDetail({
             )}
           </div>
           <p>{product.description}</p>
-          <div className={`stock-callout ${inStock ? "" : "none"}${highlightStock ? " feedback-value" : ""}`}>
+          <div className={`stock-callout${stockCalloutClass}${highlightStock ? " feedback-value" : ""}`}>
             <span></span>
-            {inStock ? `${product.stock} in stock · ready to ship` : "Currently out of stock"}
+            {stockLabel(product.stock)}{inStock && " · ready to ship"}
           </div>
           {state.status === "offline" && (
             <small className="return-status">

@@ -38,6 +38,8 @@ export const PRODUCT_MANAGER_EMAIL = 'product@rally.store';
 
 /** The product that is sold out (stock 0). The catalogue has it at 0; this keeps it there. */
 export const SOLD_OUT_MODEL = 'AD-FLTR-GRY';
+/** The watch shown with exactly one unit left in the demo. */
+export const LOW_STOCK_MODEL = 'AD-DIGI-WHT';
 
 export interface DemoReview {
   /** Which line of the order, from 0. */
@@ -384,6 +386,7 @@ export async function seedDemoData(
 /**
  * Places the past orders of the extra buyers, so the products have units sold. `buyerIds` maps
  * each buyer's email to their account id. A buyer who already has orders is left alone.
+ * The demo's low-stock product is set to one unit after sales.
  */
 export async function seedDemoSales(
   tools: DemoDataTools,
@@ -412,5 +415,16 @@ export async function seedDemoSales(
       result.ordersCreated++;
     }
   }
+
+  const lowStock = await prisma.product.updateMany({
+    where: { model: LOW_STOCK_MODEL },
+    data: { stockQuantity: 1 },
+  });
+  if (lowStock.count === 0) {
+    throw new Error(
+      `The product ${LOW_STOCK_MODEL} is missing. Run npm run seed:catalogue first.`,
+    );
+  }
+
   return result;
 }

@@ -699,6 +699,16 @@
 .in-stock {
   color: var(--green);
 }
+.low-stock,
+.stock-callout.low-stock {
+  color: var(--hot);
+}
+.stock-callout.low-stock {
+  background: color-mix(in srgb, var(--hot) 16%, transparent);
+}
+.stock-callout.low-stock span {
+  background: var(--hot);
+}
 .out-stock {
   color: #b73737;
 }
