@@ -284,7 +284,7 @@ export class AssistantTools {
             'The Orders page shows each order as processing, in transit or delivered.',
         },
         returns: {
-          window: `${RETURN_WINDOW_DAYS} days after delivery`,
+          window: `${RETURN_WINDOW_DAYS} days after purchase`,
           how: 'Contact the team by phone or email with the order number.',
         },
         payment:

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Product, ProductComment } from "../../types/models";
 import { type View } from "../../app/navigation";
 import { Button } from "../../components/ui/Button";
@@ -7,12 +7,15 @@ import { SectionHead } from "../../components/ui/SectionHead";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { ImageZoom } from "../../components/ui/ImageZoom";
 import { Stars } from "../../components/ui/Stars";
+import { ratingCount } from "../../components/ui/starRating";
 import { TiltCard } from "../../components/ui/TiltCard";
+import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
 import { ApiError } from "../../lib/api";
 import { fetchProductDetail } from "../../services/productApi";
 import { brandOf } from "../../utils/brands";
 import { flyToCart } from "../../utils/flyToCart";
 import { money } from "../../utils/format";
+import { isLowStock, stockLabel } from "../../utils/stockLabel";
 
 type LoadState =
   | { status: "loading" }
@@ -33,6 +36,7 @@ export function ProductDetail({
   openCategory,
   openBrand,
   refreshKey = 0,
+  onFreshProduct,
 }: {
   product: Product;
   addToCart: (p: Product) => void;
@@ -42,9 +46,16 @@ export function ProductDetail({
   openCategory: (slug: string) => void;
   openBrand: (brand: string) => void;
   refreshKey?: number;
+  onFreshProduct: (product: Product) => boolean;
 }) {
   const [product, setProduct] = useState<Product>(initial);
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [highlightStock, setHighlightStock] = useState(false);
+  const reducedMotion = useMediaQuery(REDUCED_MOTION);
+  useLayoutEffect(() => {
+    if (reducedMotion) setHighlightStock(false);
+  }, [reducedMotion]);
   const prevInitial = useRef(initial);
   const [zoomed, setZoomed] = useState(false);
   const photo = useRef<HTMLButtonElement>(null);
@@ -55,11 +66,13 @@ export function ProductDetail({
       prevInitial.current = initial;
       setProduct(initial);
     }
+    setHighlightStock(false);
     setState({ status: "loading" });
     fetchProductDetail(initial.id)
       .then((detail) => {
         if (cancelled) return;
         const { comments, ...fresh } = detail;
+        setHighlightStock(onFreshProduct(fresh) && !prefersReducedMotion());
         setProduct(fresh);
         setState({ status: "ready", comments });
       })
@@ -73,7 +86,7 @@ export function ProductDetail({
     return () => {
       cancelled = true;
     };
-  }, [initial, refreshKey]);
+  }, [initial, refreshKey, attempt, onFreshProduct]);
 
   if (state.status === "not-found") {
     return (
@@ -119,6 +132,7 @@ export function ProductDetail({
   }
 
   const inStock = product.stock > 0;
+  const stockCalloutClass = isLowStock(product.stock) ? " low-stock" : inStock ? "" : " none";
   const brand = brandOf(product.name);
   const saving = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
 
@@ -166,9 +180,9 @@ export function ProductDetail({
           <h1>{product.name}</h1>
           <div className="detail-rating">
             <Stars rating={product.rating} />
-            <span className="review-count">
-              {product.reviews} rating{product.reviews === 1 ? "" : "s"}
-            </span>
+            {ratingCount(product.reviews) && (
+              <span className="review-count">{ratingCount(product.reviews)}</span>
+            )}
           </div>
           <div className="detail-price">
             <b>{money(product.price)}</b>
@@ -180,9 +194,9 @@ export function ProductDetail({
             )}
           </div>
           <p>{product.description}</p>
-          <div className={`stock-callout ${inStock ? "" : "none"}`}>
+          <div className={`stock-callout${stockCalloutClass}${highlightStock ? " feedback-value" : ""}`}>
             <span></span>
-            {inStock ? `${product.stock} in stock · ready to ship` : "Currently out of stock"}
+            {stockLabel(product.stock)}{inStock && " · ready to ship"}
           </div>
           {state.status === "offline" && (
             <small className="return-status">
@@ -261,13 +275,13 @@ export function ProductDetail({
           action="Write a review"
           onAction={() => navigate("orders")}
         />
-        <ReviewList state={state} />
+        <ReviewList state={state} retry={() => setAttempt((n) => n + 1)} />
       </section>
     </div>
   );
 }
 
-function ReviewList({ state }: { state: LoadState }) {
+function ReviewList({ state, retry }: { state: LoadState; retry: () => void }) {
   if (state.status === "loading")
     return (
       <div className="review-cards">
@@ -278,7 +292,13 @@ function ReviewList({ state }: { state: LoadState }) {
         <Skeleton className="review-skeleton" />
       </div>
     );
-  if (state.status !== "ready") return <p className="empty">Reviews could not be loaded.</p>;
+  if (state.status !== "ready")
+    return (
+      <div className="empty" role="alert">
+        <p>Reviews could not be loaded.</p>
+        <Button onClick={retry}>Try again</Button>
+      </div>
+    );
   if (state.comments.length === 0)
     return <p className="empty">No approved comments yet. Customers can review after delivery.</p>;
 

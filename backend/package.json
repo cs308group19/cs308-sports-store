@@ -24,7 +24,8 @@
     "prisma:generate": "prisma generate",
     "user:set-role": "nest build && node dist/scripts/set-role.js",
     "seed:demo": "nest build && node dist/scripts/seed-demo.js",
-    "seed:catalogue": "nest build && node dist/scripts/seed-catalogue.js"
+    "seed:catalogue": "nest build && node dist/scripts/seed-catalogue.js",
+    "seed:demo-data": "nest build && node dist/scripts/seed-demo-data.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

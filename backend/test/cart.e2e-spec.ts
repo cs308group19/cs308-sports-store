@@ -171,6 +171,7 @@ describe('Cart (e2e)', () => {
     cartIds = new Map();
     lines = new Map();
     productRow.stockQuantity = 5;
+    productRow.discountRate = '20.00';
   });
 
   const server = () => request(app.getHttpServer());
@@ -212,6 +213,8 @@ describe('Cart (e2e)', () => {
             productId: '1',
             name: 'AeroStride Pro',
             model: 'AS-PRO-25',
+            listPrice: 159,
+            discountRate: 20,
             price: 127.2,
             imageUrl: null,
             stock: 5,
@@ -221,6 +224,11 @@ describe('Cart (e2e)', () => {
         ],
         total: 254.4,
       });
+      const loaded = await server()
+        .get('/api/cart')
+        .set('X-Cart-Token', TOKEN)
+        .expect(200);
+      expect(loaded.body).toEqual(res.body);
     });
 
     it('refuses to add more than the stock', async () => {
@@ -328,6 +336,32 @@ describe('Cart (e2e)', () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ items: [], total: 0 });
     });
+
+    it.each([
+      ['0.00', 0, 159, 318],
+      ['12.50', 12.5, 139.13, 278.26],
+      ['100.00', 100, 0, 0],
+    ])(
+      'returns pricing for a %s percent discount on the signed-in cart',
+      async (storedRate, discountRate, price, lineTotal) => {
+        productRow.discountRate = storedRate;
+        seed(`user:${CUSTOMER}`, [{ productId: 1n, quantity: 2 }]);
+
+        const res = await server()
+          .get('/api/me/cart')
+          .set('Authorization', await asCustomer())
+          .expect(200);
+
+        expect(res.body.items).toHaveLength(1);
+        expect(res.body.items[0]).toMatchObject({
+          listPrice: 159,
+          discountRate,
+          price,
+          lineTotal,
+        });
+        expect(res.body.total).toBe(lineTotal);
+      },
+    );
 
     it('adds to and changes the customer cart', async () => {
       const auth = await asCustomer();

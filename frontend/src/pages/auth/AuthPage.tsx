@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { demoAccounts } from "../../auth/demoAccounts";
 import { passwordProblem } from "../../auth/passwordPolicy";
 import type { SessionUser } from "../../auth/types";
-import { AccountCreatedError, useAuth } from "../../auth/AuthProvider";
+import { useAuth } from "../../auth/AuthProvider";
+import { registerInput } from "../../auth/signIn";
 import { Button } from "../../components/ui/Button";
 import { Icon } from "../../components/ui/Icon";
 import { Logo } from "../../components/ui/Logo";
@@ -19,15 +20,18 @@ function describeError(error: unknown): string {
 export function AuthPage({
   onAuthenticated,
   onCancel,
+  logoHidden = false,
 }: {
   onAuthenticated: (account: SessionUser) => void;
   onCancel: () => void;
+  logoHidden?: boolean;
 }) {
   const { signIn, register } = useAuth();
   const [tab, setTab] = useState<"login" | "signup">("login");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState("");
 
   const switchTab = (next: "login" | "signup") => {
     setTab(next);
@@ -62,19 +66,20 @@ export function AuthPage({
     }
     setSubmitting(true);
     setError("");
+    const input = registerInput({
+      fullName: String(data.get("fullName")),
+      email: String(data.get("email")),
+      password,
+    });
+    const email = input.email;
     try {
-      const account = await register({
-        fullName: String(data.get("fullName")),
-        taxId: String(data.get("taxId")),
-        email: String(data.get("email")),
-        homeAddress: String(data.get("address")),
-        password,
-      });
-      onAuthenticated(account);
+      await register(input);
+      setRegisteredEmail(email);
+      setShowPassword(false);
+      switchTab("login");
     } catch (failure) {
-      // The account exists now, so submitting the signup form again would only answer 409.
-      if (failure instanceof AccountCreatedError) setTab("login");
       setError(describeError(failure));
+    } finally {
       setSubmitting(false);
     }
   };
@@ -82,40 +87,64 @@ export function AuthPage({
   return (
     <div className="auth-page">
       <div className="auth-art">
-        <button className="auth-brand" onClick={onCancel}>
-          <Logo backdrop="#02070A" />
+        <button
+          type="button"
+          className={`auth-brand${logoHidden ? " auth-brand--flying" : ""}`}
+          aria-label="RALLY home"
+          onClick={onCancel}
+        >
+          <Logo backdrop="#02070A" brandSlot="auth" />
         </button>
         <h2>
           Every goal starts
           <br />
           with showing up.
         </h2>
-        <p>Your cart is waiting. Sign in without losing your picks.</p>
       </div>
       <div className="auth-panel">
         <button className="auth-close" onClick={onCancel}>
           ← Back to store
         </button>
         <div className="auth-tabs" role="tablist" aria-label="Authentication">
-          <button className={tab === "login" ? "active" : ""} onClick={() => switchTab("login")}>
+          <button
+            className={tab === "login" ? "active" : ""}
+            disabled={submitting}
+            onClick={() => switchTab("login")}
+          >
             Log in
           </button>
-          <button className={tab === "signup" ? "active" : ""} onClick={() => switchTab("signup")}>
+          <button
+            className={tab === "signup" ? "active" : ""}
+            disabled={submitting}
+            onClick={() => switchTab("signup")}
+          >
             Sign up
           </button>
         </div>
 
         {tab === "login" ? (
-          <form className="form-card auth-form" onSubmit={login}>
+          <form key="login" className="form-card auth-form" onSubmit={login}>
             <span className="eyebrow">Member access</span>
             <h1>Welcome back</h1>
             <p>
               Log in to check out, track orders, and manage your RALLY account. Store team members
               are taken to their dashboard.
             </p>
+            {registeredEmail && (
+              <p role="status">
+                Check your inbox at {registeredEmail}. Open the confirmation link to activate your
+                account.
+              </p>
+            )}
             <label>
               Email
-              <input name="email" required type="email" placeholder="you@example.com" />
+              <input
+                name="email"
+                required
+                type="email"
+                defaultValue={registeredEmail}
+                placeholder="you@example.com"
+              />
             </label>
             <label>
               Password
@@ -141,46 +170,26 @@ export function AuthPage({
             </Button>
             <div className="form-switch">
               New to RALLY?{" "}
-              <button type="button" onClick={() => switchTab("signup")}>
+              <button type="button" disabled={submitting} onClick={() => switchTab("signup")}>
                 Sign up
               </button>
             </div>
           </form>
         ) : (
-          <form className="form-card auth-form" onSubmit={signup}>
+          <form key="signup" className="form-card auth-form" onSubmit={signup}>
             <span className="eyebrow">Start your journey</span>
             <h1>Create account</h1>
             <p>
-              Everyone starts as a customer. Store team roles are assigned by an administrator after
-              sign-up.
+              We’ll send a link to confirm your email address and activate your account. We ask
+              for your tax ID and address when you place your first order.
             </p>
             <label>
               Full name
               <input name="fullName" required maxLength={120} placeholder="Alex Morgan" />
             </label>
             <label>
-              Tax ID
-              <input
-                name="taxId"
-                required
-                minLength={5}
-                maxLength={32}
-                placeholder="Tax identification number"
-              />
-            </label>
-            <label>
               Email
               <input name="email" required type="email" placeholder="alex@example.com" />
-            </label>
-            <label>
-              Home address
-              <textarea
-                name="address"
-                required
-                minLength={5}
-                maxLength={500}
-                placeholder="Street, city, postal code"
-              />
             </label>
             <label>
               Password
@@ -219,7 +228,7 @@ export function AuthPage({
             </Button>
             <div className="form-switch">
               Already have an account?{" "}
-              <button type="button" onClick={() => switchTab("login")}>
+              <button type="button" disabled={submitting} onClick={() => switchTab("login")}>
                 Log in
               </button>
             </div>

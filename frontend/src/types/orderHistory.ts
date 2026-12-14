@@ -12,6 +12,9 @@ export interface OrderHistoryLine {
   model: string | null;
   imageUrl: string | null;
   quantity: number;
+  /** The original unit price and discount stored at checkout. */
+  unitListPrice?: number;
+  discountRate?: number;
   /** What the customer paid for one unit, after any discount. */
   unitPricePaid: number;
   lineTotal: number;

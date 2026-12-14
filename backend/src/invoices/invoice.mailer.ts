@@ -27,7 +27,7 @@ export class InvoiceMailer {
         `Thank you for your order ${invoice.orderNumber}. We received your payment of ${total}.`,
         `Your invoice ${invoice.invoiceNumber} is attached as a PDF.`,
         '',
-        'Returns are accepted within 30 days of delivery.',
+        'Returns are accepted within 30 days of purchase.',
         '',
         invoice.seller.name,
       ].join('\n'),

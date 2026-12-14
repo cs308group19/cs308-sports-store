@@ -149,6 +149,7 @@
   }
   html {
     scroll-behavior: smooth;
+    scrollbar-gutter: stable;
   }
   body {
     margin: 0;
@@ -207,19 +208,23 @@
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: calc(4px * var(--logo-scale, 1));
 }
 .logo-name {
-  padding-left: 6px;
+  padding-left: calc(6px * var(--logo-scale, 1));
   font-family: var(--font-logo);
-  font-size: 25px;
+  font-size: calc(25px * var(--logo-scale, 1));
   font-weight: 400;
   line-height: 1;
-  letter-spacing: 6px;
+  letter-spacing: calc(6px * var(--logo-scale, 1));
+}
+.logo svg {
+  width: calc(56px * var(--logo-scale, 1));
+  height: calc(28px * var(--logo-scale, 1));
 }
 .logo-light .logo-name {
   color: #fff;
-  text-shadow: 0 0 18px rgba(56, 182, 240, 0.35);
+  text-shadow: 0 0 calc(18px * var(--logo-scale, 1)) rgba(56, 182, 240, 0.35);
 }
 .logo-dark .logo-name {
   color: var(--ink);
@@ -248,28 +253,23 @@
   max-width: 1280px;
   margin: 0 auto;
   padding: 18px 32px;
-  transition: padding var(--dur) var(--ease-out);
+  transition: padding-block var(--dur) var(--ease-out);
 }
 .header--page.header--compact .header-bar,
 .header--home.header--compact .header-bar,
 .header--staff.header--compact .header-bar {
   padding-block: 8px;
 }
-/* Customer pages: the header sits on the page background, on the same margins as the content. */
+/* Customer pages share one consistent header bar width so the logo and actions never shift between views. */
 .header--home {
   position: fixed;
   right: 0;
   left: 0;
 }
-.header--home .header-bar {
+.header--home .header-bar,
+.header--page .header-bar {
   max-width: 1360px;
   padding-inline: 40px;
-}
-.header--narrow .header-bar {
-  max-width: 1160px;
-}
-.header--invoice .header-bar {
-  max-width: 920px;
 }
 /* A full-width bar fades in behind it once the page scrolls. */
 .header--home::before,
@@ -295,6 +295,21 @@
   border: 0;
   background: none;
   color: inherit;
+}
+.header-logo--hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+.logo-flight {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 40;
+  display: inline-flex;
+  width: max-content;
+  pointer-events: none;
+  transform-origin: center center;
+  will-change: transform;
 }
 .header-nav {
   display: flex;
@@ -585,9 +600,7 @@
 }
 @media (max-width: 700px) {
   .header--page .header-bar,
-  .header--page.header--compact .header-bar {
-    padding-inline: 16px;
-  }
+  .header--page.header--compact .header-bar,
   .header--home .header-bar,
   .header--home.header--compact .header-bar {
     padding-inline: 20px;
@@ -689,8 +702,25 @@
 .stars .empty-star {
   color: #d5dbe2;
 }
+/* A product nobody has rated yet: quiet empty stars and "No ratings yet". */
+.stars-none .empty-star {
+  opacity: 0.6;
+}
+.stars-none small {
+  font-style: italic;
+}
 .in-stock {
   color: var(--green);
+}
+.low-stock,
+.stock-callout.low-stock {
+  color: var(--hot);
+}
+.stock-callout.low-stock {
+  background: color-mix(in srgb, var(--hot) 16%, transparent);
+}
+.stock-callout.low-stock span {
+  background: var(--hot);
 }
 .out-stock {
   color: #b73737;
@@ -741,19 +771,45 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  align-items: center;
+  text-align: center;
   padding: 12%;
   position: sticky;
   top: 74px;
   height: calc(100vh - 74px);
 }
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  --logo-scale: 2;
+}
+.auth-brand--flying {
+  visibility: hidden;
+}
 .auth-art h2 {
   font-size: 60px;
   text-transform: uppercase;
   line-height: 0.9;
-  margin: 34px 0 18px;
+  margin: 32px 0 0;
 }
-.auth-art p {
-  color: #bac6d5;
+@media (prefers-reduced-motion: no-preference) {
+  .auth-art h2 {
+    animation: auth-headline-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+  }
+}
+@keyframes auth-headline-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .form-card {
   width: min(470px, 85%);
@@ -829,7 +885,7 @@ textarea:focus {
 .password-hint {
   margin-top: -8px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.45;
 }
 .auth-error {
@@ -1058,6 +1114,16 @@ td {
   background: #e6eefb;
   color: #1f5fbf;
 }
+/* SCRUM-127. Deliveries: the customer's name, email and short ID stacked in one cell. */
+.delivery-customer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.delivery-customer small {
+  color: var(--muted);
+  font-size: 10px;
+}
 .orange-status {
   color: #a93a16;
   background: #ffede7;
@@ -1105,6 +1171,9 @@ td {
 .review-queue p {
   line-height: 1.6;
   color: #445063;
+}
+.review-queue--exiting {
+  pointer-events: none;
 }
 .review-queue > div:last-child {
   display: flex;
@@ -2159,9 +2228,9 @@ td {
   height: 100%;
 }
 .rally-trail {
-  stroke-dasharray: 260 2958;
-  filter: drop-shadow(0 0 8px var(--accent));
-  animation: rallydash 7s linear infinite;
+  /* SCRUM-118. Dots moved with transform, not a dash redrawn every frame (see RallyIntro.tsx). A
+     blur on the group would be redrawn every frame too, so the dots have none. */
+  pointer-events: none;
 }
 .rally-ball {
   filter: drop-shadow(0 0 14px var(--hot));
@@ -2225,8 +2294,7 @@ td {
   padding: 10px 20px 10px 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--r-md);
-  background: rgba(12, 20, 27, 0.7);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 20, 27, 0.8);
   color: #fff;
   text-align: left;
   opacity: calc(1 - var(--sink, 0) * 0.85);
@@ -2265,8 +2333,7 @@ td {
   left: 0;
   overflow: hidden;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(2, 7, 10, 0.55);
-  backdrop-filter: blur(8px);
+  background: rgba(2, 7, 10, 0.7);
 }
 .ticker-run {
   display: flex;
@@ -2294,12 +2361,9 @@ td {
   --ring-w: 190px;
   --ring-h: 270px;
   --ring-r: 320px;
-  height: 220vh;
   scroll-margin-top: 0;
 }
 .drop-stage {
-  position: sticky;
-  top: 0;
   height: 100vh;
   height: 100svh;
   min-height: 620px;
@@ -2347,13 +2411,16 @@ td {
   align-items: center;
   justify-content: center;
   perspective: 1400px;
+  /* Up and down swipes scroll the page; sideways ones turn the ring. */
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
 }
 .ring {
   position: relative;
   width: var(--ring-w);
   height: var(--ring-h);
   transform-style: preserve-3d;
-  transform: rotateX(-10deg) rotateY(var(--spin, 0deg)) scale(var(--zoom, 1));
+  transform: rotateX(-10deg) rotateY(var(--spin, 0deg));
 }
 .ring-slot {
   position: absolute;
@@ -2408,30 +2475,23 @@ td {
 .ring-price {
   color: var(--blue-light);
 }
-/* Reduced motion: no pinning and no ring, just the six cards in a grid. */
-.drop--static {
-  height: auto;
+/* Narrower desktops: a smaller ring that leaves the right edge to the Rally bubble. */
+@media (min-width: 1060.02px) and (max-width: 1439.98px) {
+  .drop-inner {
+    padding-right: 106px;
+  }
+  .drop-copy {
+    flex-basis: 360px;
+  }
+  .ring-viewport {
+    flex-basis: 480px;
+    scale: 0.82;
+  }
 }
-.drop--static .drop-stage {
-  position: static;
-  height: auto;
-  min-height: 0;
-}
-.drop--static .ring-viewport {
-  height: auto;
-  perspective: none;
-}
-.drop--static .ring {
-  width: 100%;
-  height: auto;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  transform: none;
-}
-.drop--static .ring-slot {
-  position: static;
-  transform: none;
+@media (min-width: 1060.02px) and (max-width: 1199.98px) {
+  .ring-viewport {
+    scale: 0.72;
+  }
 }
 
 /* ---------- Home: sections ---------- */
@@ -2753,8 +2813,7 @@ td {
   left: 14px;
   padding: 6px 12px;
   border-radius: var(--r-pill);
-  background: rgba(2, 7, 10, 0.6);
-  backdrop-filter: blur(8px);
+  background: rgba(2, 7, 10, 0.75);
   font-size: 12px;
   font-weight: 600;
 }
@@ -2768,6 +2827,100 @@ td {
 .journal-card small {
   color: var(--muted-dark);
   font-size: 14px;
+}
+
+/* SCRUM-134. A guide page: one readable column in the dark storefront style. */
+.guide {
+  max-width: 720px;
+  margin: 0 auto;
+  color: #e6edf3;
+}
+.guide .back-link {
+  padding: 0;
+  margin-bottom: 20px;
+}
+.guide-photo {
+  height: 340px;
+  margin-bottom: 28px;
+}
+.guide h1 {
+  margin-bottom: 10px;
+  color: #fff;
+  font-family: var(--font-head);
+  font-size: clamp(34px, 5vw, 48px);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -1px;
+}
+.guide h2 {
+  margin: 36px 0 10px;
+  color: #fff;
+  font-family: var(--font-head);
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.3px;
+}
+.guide p {
+  font-size: 17px;
+  line-height: 1.7;
+}
+.guide .guide-meta {
+  margin-bottom: 24px;
+  color: var(--muted-dark);
+  font-size: 14px;
+}
+.guide .guide-intro {
+  font-size: 19px;
+}
+.guide-tip {
+  margin: 36px 0 8px;
+  padding: 4px 0 4px 18px;
+  border-left: 3px solid var(--blue-light);
+}
+.guide-tip b {
+  color: var(--blue-light);
+}
+.product-grid.guide-picks {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.guide-shop-all {
+  margin-top: 24px;
+}
+.guide-sources ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+  color: var(--muted-dark);
+  font-size: 14px;
+}
+.guide-sources a {
+  color: var(--muted-dark);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.guide-sources a:hover {
+  color: var(--blue-light);
+}
+.guide-more-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.guide-more-grid .journal-photo {
+  height: 160px;
+  border-radius: 18px;
+}
+.guide-more-grid .journal-card > b {
+  font-size: 19px;
+}
+@media (max-width: 700px) {
+  .product-grid.guide-picks,
+  .guide-more-grid {
+    grid-template-columns: 1fr;
+  }
+  .guide-photo {
+    height: 220px;
+  }
 }
 .sale-band {
   position: relative;
@@ -2871,8 +3024,7 @@ footer {
   padding: 10px 18px 10px 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--r-pill);
-  background: rgba(12, 20, 27, 0.94);
-  backdrop-filter: blur(14px);
+  background: rgba(12, 20, 27, 0.96);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   color: #fff;
   font-size: 14px;
@@ -2904,8 +3056,74 @@ footer {
   border-radius: 50%;
   background: var(--green);
 }
+.toast--review {
+  padding: 10px 18px;
+  animation: none;
+}
+.review-toast-copy {
+  display: grid;
+  gap: 2px;
+}
+.review-toast-copy > span {
+  justify-self: start;
+}
+.review-toast-copy .stars small {
+  color: inherit;
+}
 .cart-count {
   animation: pop 0.45s ease-out;
+}
+
+/* SCRUM-121. Keep success feedback in place and respect the system motion preference. */
+@media (prefers-reduced-motion: no-preference) {
+  .review-stars-pop .stars > span:not(.empty-star) {
+    display: inline-block;
+    animation: review-stars-pop 220ms ease-out;
+  }
+  .feedback-value {
+    position: relative;
+  }
+  .feedback-value::after {
+    position: absolute;
+    inset: -2px -5px;
+    border-radius: 8px;
+    pointer-events: none;
+    background: rgba(56, 182, 240, 0.26);
+    content: "";
+    opacity: 0;
+    animation: feedback-value 220ms ease-out;
+  }
+  .stock-callout.feedback-value::after {
+    inset: 0;
+    border-radius: inherit;
+  }
+  .review-queue--exiting {
+    animation: review-queue-exit 220ms ease-out both;
+  }
+}
+@keyframes review-stars-pop {
+  45% { transform: scale(1.25); }
+}
+@keyframes feedback-value {
+  25% { opacity: 1; }
+}
+@keyframes review-queue-exit {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+/* SCRUM-118. Looping animations stop while their section is scrolled away (useWhileVisible) and
+   while the tab is hidden (main.tsx). Nobody can see them, and they still cost paint time. */
+[data-offscreen="true"],
+[data-offscreen="true"] *,
+[data-offscreen="true"] *::before,
+[data-offscreen="true"] *::after,
+html[data-tab-hidden="true"] *,
+html[data-tab-hidden="true"] *::before,
+html[data-tab-hidden="true"] *::after {
+  animation-play-state: paused !important;
 }
 
 @keyframes drift1 {
@@ -3012,7 +3230,6 @@ footer {
     --ring-w: 128px;
     --ring-h: 198px;
     --ring-r: 150px;
-    height: 200vh;
   }
   .drop-inner {
     padding: 72px 20px 12px;
@@ -3045,9 +3262,6 @@ footer {
   }
   .ring-line b:first-child {
     -webkit-line-clamp: 2;
-  }
-  .drop--static .ring {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .home-section {
     padding: 56px 18px;
@@ -3186,7 +3400,8 @@ footer {
   top: 0;
   height: 100vh;
   margin-top: calc(-1 * var(--header-h));
-  padding-top: calc(12% + var(--header-h));
+  padding-top: var(--header-h);
+  padding-bottom: calc(var(--header-h) + 6vh);
 }
 @media (max-width: 1000px) {
   .header--page + .glow-page {
@@ -3340,9 +3555,12 @@ footer {
   font-weight: 700;
 }
 .result-count {
+  /* A fixed height, so the grid below does not move when the count replaces its placeholder. */
+  min-height: 20px;
   margin-bottom: 16px;
   color: var(--muted);
   font-size: 13px;
+  line-height: 20px;
 }
 
 /* Product page */
@@ -3614,8 +3832,28 @@ footer {
 .app--shop .form-card {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 26px;
-  background: rgba(12, 20, 27, 0.85);
-  backdrop-filter: blur(12px);
+  /* SCRUM-118. No backdrop blur on cards and lists: it is redrawn for every card on every scroll
+     frame. The background is a little more solid instead. */
+  background: rgba(12, 20, 27, 0.9);
+}
+
+.line-discount,
+.cart-line-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.line-discount {
+  color: var(--muted);
+  font-size: 13px;
+}
+.line-discount s,
+.line-discount .saving {
+  white-space: nowrap;
+}
+.line-discount .saving {
+  padding: 1px 7px;
 }
 
 /* Cart */
@@ -4203,6 +4441,26 @@ footer {
 /* Profile */
 .panel {
   padding: 32px;
+}
+/* SCRUM-133. A staff page that is planned for the final demo. */
+.planned-page {
+  max-width: 640px;
+}
+.planned-page-status {
+  margin: 0 0 12px;
+  font-weight: 700;
+}
+.planned-page ul {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.planned-page-cards {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
 }
 .profile-form {
   display: flex;
@@ -4866,9 +5124,22 @@ footer {
     bottom 0.55s var(--ease-out),
     background 0.4s;
 }
-/* The breathing glow is on the container: inside it, overflow: hidden would cut it off. */
+/* The closed bubble breathes (transform only). SCRUM-118. Its ring used to be a box-shadow that grew
+   and faded, which repainted every frame; it is now a pseudo-element moved with transform and
+   opacity. overflow: clip lets the ring show a little outside the bubble. */
 .rally:not(.is-open) {
   animation: rally-breathe 3s ease-in-out infinite;
+  overflow: clip;
+  overflow-clip-margin: 16px;
+}
+.rally:not(.is-open)::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border: 6px solid rgba(56, 182, 240, 0.35);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: rally-pulse 3s ease-in-out infinite;
 }
 .rally.is-open {
   width: 400px;
@@ -5147,15 +5418,20 @@ footer {
   0%,
   100% {
     transform: scale(1);
-    box-shadow:
-      0 30px 80px rgba(0, 0, 0, 0.55),
-      0 0 0 0 rgba(56, 182, 240, 0.35);
   }
   50% {
     transform: scale(1.05);
-    box-shadow:
-      0 30px 80px rgba(0, 0, 0, 0.55),
-      0 0 0 12px rgba(56, 182, 240, 0);
+  }
+}
+@keyframes rally-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 0;
   }
 }
 @keyframes rally-fade {
@@ -5227,7 +5503,8 @@ footer {
 }
 @media (prefers-reduced-motion: reduce) {
   .rally,
-  .rally:not(.is-open) {
+  .rally:not(.is-open),
+  .rally:not(.is-open)::before {
     animation: none;
     transition: none;
   }
@@ -6045,4 +6322,69 @@ footer {
   background: var(--soft);
   padding: 2px 6px;
   border-radius: 4px;
+}
+
+/* ---------- A page or the chat that failed to draw (components/ui/ErrorBoundary.tsx, SCRUM-118) ---------- */
+.boundary-page {
+  padding-top: 120px;
+  padding-bottom: 120px;
+}
+.boundary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+.boundary-chat {
+  position: fixed;
+  z-index: 50;
+  right: 28px;
+  bottom: 28px;
+  display: grid;
+  gap: 10px;
+  max-width: min(320px, calc(100vw - 56px));
+  padding: 16px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  background: rgba(11, 22, 32, 0.96);
+  color: #fff;
+}
+.boundary-chat p {
+  margin: 0;
+}
+
+/* While the saved session is checked: a spinner, never a blank screen (SCRUM-118). */
+.app--booting {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+}
+
+/* SCRUM-118. A shop page is always at least one screen tall, so the footer stays below the fold
+   while a page is still loading and does not jump up and down when its content arrives. */
+.app--shop > main {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+/* SCRUM-124. One-line help under a checkout or profile field. */
+.field-hint {
+  margin-top: -8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.profile-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.profile-details dd.missing {
+  color: var(--muted);
+  font-weight: 400;
 }

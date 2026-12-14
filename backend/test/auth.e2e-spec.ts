@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { JWKS } from '../src/auth/jwks.js';
 import { FieldEncryptionService } from '../src/common/crypto/field-encryption.service.js';
+import { MAIL_TRANSPORT } from '../src/mail/mail.transport.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js';
 
@@ -21,12 +22,30 @@ describe('Authentication and role protection (e2e)', () => {
           profiles.get(where.id) ?? null,
       ),
       create: vi.fn(async ({ data }: { data: object }) => makeProfile(data)),
+      update: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: Partial<ReturnType<typeof makeProfile>>;
+        }) => {
+          const profile = profiles.get(where.id)!;
+          if (data.taxIdEncrypted !== undefined)
+            profile.taxIdEncrypted = data.taxIdEncrypted;
+          if (data.homeAddress !== undefined)
+            profile.homeAddress = data.homeAddress;
+          return profile;
+        },
+      ),
     },
     onModuleInit: () => undefined,
     onModuleDestroy: () => undefined,
   };
   const createUser = vi.fn();
+  const generateLink = vi.fn();
   const deleteUser = vi.fn();
+  const sendMail = vi.fn();
   let encryption: InstanceType<typeof FieldEncryptionService>;
 
   const bearer = async (id: string) => `Bearer ${await jwt.sign({ sub: id })}`;
@@ -39,7 +58,9 @@ describe('Authentication and role protection (e2e)', () => {
       .overrideProvider(PrismaService)
       .useValue(prisma)
       .overrideProvider(SupabaseAdminService)
-      .useValue({ auth: { createUser, deleteUser } })
+      .useValue({ auth: { createUser, generateLink, deleteUser } })
+      .overrideProvider(MAIL_TRANSPORT)
+      .useValue({ sendMail })
       .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
@@ -54,8 +75,11 @@ describe('Authentication and role protection (e2e)', () => {
   beforeEach(() => {
     profiles.clear();
     createUser.mockReset();
+    generateLink.mockReset();
     deleteUser.mockReset();
+    sendMail.mockReset();
     prisma.profile.create.mockClear();
+    prisma.profile.update.mockClear();
     profiles.set(
       'customer-1',
       makeProfile({ id: 'customer-1', role: 'customer', taxIdEncrypted: null }),
@@ -164,6 +188,68 @@ describe('Authentication and role protection (e2e)', () => {
       .expect(401);
   });
 
+  describe('PATCH /api/auth/me', () => {
+    it('requires a signed-in customer', async () => {
+      const data = { taxId: 'TR-308' };
+      await request(app.getHttpServer())
+        .patch('/api/auth/me')
+        .send(data)
+        .expect(401);
+      await request(app.getHttpServer())
+        .patch('/api/auth/me')
+        .set('Authorization', await bearer('sales-1'))
+        .send(data)
+        .expect(403);
+      expect(prisma.profile.update).not.toHaveBeenCalled();
+    });
+
+    it('edits one field at a time and returns the updated profile', async () => {
+      const token = await bearer('customer-1');
+      const { homeAddress } = profiles.get('customer-1')!;
+      const tax = await request(app.getHttpServer())
+        .patch('/api/auth/me')
+        .set('Authorization', token)
+        .send({ taxId: '  TR-308  ' })
+        .expect(200);
+      expect(tax.body).toMatchObject({
+        id: 'customer-1',
+        taxId: 'TR-308',
+        homeAddress,
+      });
+      expect(tax.body).not.toHaveProperty('taxIdEncrypted');
+      const encrypted = profiles.get('customer-1')!.taxIdEncrypted!;
+      expect(encryption.decrypt(encrypted)).toBe('TR-308');
+
+      const address = await request(app.getHttpServer())
+        .patch('/api/auth/me')
+        .set('Authorization', token)
+        .send({ homeAddress: '  Updated address, Istanbul  ' })
+        .expect(200);
+      expect(address.body).toMatchObject({
+        id: 'customer-1',
+        taxId: 'TR-308',
+        homeAddress: 'Updated address, Istanbul',
+      });
+      expect(profiles.get('customer-1')!.taxIdEncrypted).toBe(encrypted);
+    });
+
+    it.each([
+      { taxId: 'bad/id' },
+      { homeAddress: '   ' },
+      { taxId: null },
+      { homeAddress: null },
+      { id: 'sales-1', taxId: 'TR-308' },
+      { role: 'sales_manager' },
+    ])('rejects invalid or non-editable profile fields (%j)', async (data) => {
+      await request(app.getHttpServer())
+        .patch('/api/auth/me')
+        .set('Authorization', await bearer('customer-1'))
+        .send(data)
+        .expect(400);
+      expect(prisma.profile.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe.each([
     ['product-manager', 'product-1'],
     ['sales-manager', 'sales-1'],
@@ -226,29 +312,66 @@ describe('Authentication and role protection (e2e)', () => {
       password: 'Rally1234',
     };
 
-    it('creates a customer and returns no secrets', async () => {
-      createUser.mockResolvedValue({
-        data: { user: { id: 'new-user' } },
-        error: null,
-      });
+    it.each([true, false])(
+      'creates an unconfirmed customer and emails the token (with profile details: %s)',
+      async (withDetails) => {
+        createUser.mockResolvedValue({
+          data: { user: { id: 'new-user' } },
+          error: null,
+        });
+        generateLink.mockResolvedValue({
+          data: {
+            user: { id: 'new-user' },
+            properties: { hashed_token: 'new-user-token' },
+          },
+          error: null,
+        });
 
-      const response = await request(app.getHttpServer())
-        .post('/api/auth/register')
-        .send(body)
-        .expect(201);
+        const response = await request(app.getHttpServer())
+          .post('/api/auth/register')
+          .send(
+            withDetails
+              ? body
+              : {
+                  fullName: body.fullName,
+                  email: body.email,
+                  password: body.password,
+                },
+          )
+          .expect(201);
 
-      expect(response.body).toEqual({
-        id: 'new-user',
-        email: 'alex@example.com',
-        role: 'customer',
-      });
-      const stored = prisma.profile.create.mock.calls[0][0].data as Record<
-        string,
-        unknown
-      >;
-      expect(stored.role).toBe('customer');
-      expect(String(stored.taxIdEncrypted)).toMatch(/^v1:/);
-    });
+        expect(response.body).toEqual({
+          id: 'new-user',
+          email: 'alex@example.com',
+          role: 'customer',
+        });
+        expect(createUser).toHaveBeenCalledWith({
+          email: 'alex@example.com',
+          email_confirm: false,
+          password: body.password,
+        });
+        expect(sendMail).toHaveBeenCalledWith(
+          expect.objectContaining({
+            to: { address: 'alex@example.com', name: '' },
+            text: expect.stringContaining(
+              '/auth/confirm#confirm-email=new-user-token',
+            ),
+          }),
+        );
+        const stored = prisma.profile.create.mock.calls[0][0].data as Record<
+          string,
+          unknown
+        >;
+        expect(stored.role).toBe('customer');
+        if (withDetails) {
+          expect(String(stored.taxIdEncrypted)).toMatch(/^v1:/);
+          expect(stored.homeAddress).toBe(body.homeAddress);
+        } else {
+          expect(stored.taxIdEncrypted).toBeNull();
+          expect(stored.homeAddress).toBeNull();
+        }
+      },
+    );
 
     it('rejects an attempt to choose a role', async () => {
       await request(app.getHttpServer())

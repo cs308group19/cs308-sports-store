@@ -99,6 +99,7 @@ describe('checkout (e2e)', () => {
       },
       { cardBrand: 'Visa', cardLast4: '4242' },
       input.reviewedCart,
+      undefined,
     );
     expect(sendInvoiceEmail).toHaveBeenCalledExactlyOnceWith(result.invoiceId);
     expect(sendInvoiceEmail.mock.invocationCallOrder[0]).toBeGreaterThan(
@@ -106,6 +107,24 @@ describe('checkout (e2e)', () => {
     );
     expectNoCardDetails(res.text);
   });
+
+  it('passes a supplied tax ID to the order service after trimming', async () => {
+    await post(customerToken)
+      .send({ ...input, taxId: '  TR-308  ' })
+      .expect(201);
+    expect(placeOrder.mock.calls[0]?.[4]).toBe('TR-308');
+  });
+
+  it.each([null, '   ', 'invalid/id'])(
+    'rejects an invalid tax ID (%j)',
+    async (taxId) => {
+      await post(customerToken)
+        .send({ ...input, taxId })
+        .expect(400);
+      expect(placeOrder).not.toHaveBeenCalled();
+      expect(sendInvoiceEmail).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns the order while invoice email is still pending', async () => {
     let finishEmail!: () => void;
@@ -119,28 +138,38 @@ describe('checkout (e2e)', () => {
         .send(input)
         .timeout({ deadline: 2_000 })
         .expect(201, result);
-      expect(sendInvoiceEmail).toHaveBeenCalledExactlyOnceWith(result.invoiceId);
+      expect(sendInvoiceEmail).toHaveBeenCalledExactlyOnceWith(
+        result.invoiceId,
+      );
     } finally {
       finishEmail();
     }
   });
 
-  it('declines the demo decline card and other valid numbers before calling the order service', async () => {
-    for (const cardNumber of ['4000000000000002', '4012888888881881']) {
+  it.each(['4012 8888 8888 1881', '5555 5555 5555 4444', '3782 822463 10005'])(
+    'accepts a valid fictional card %s',
+    async (cardNumber) => {
       const res = await post(customerToken)
         .send({ ...input, cardNumber })
-        .expect(402);
-      expect(res.body).toEqual({
-        statusCode: 402,
-        message: 'Payment was declined.',
-        error: 'Payment Required',
-      });
+        .expect(201);
+      expect(res.body).toEqual(result);
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+      expect(res.text).not.toContain(cardNumber);
+    },
+  );
+
+  it.each(['4242 4242 4242 4243', '0000 0000 0000 0000'])(
+    'rejects an invalid fictional card %s before calling the order service',
+    async (cardNumber) => {
+      const res = await post(customerToken)
+        .send({ ...input, cardNumber })
+        .expect(400);
       expect(res.text).not.toContain(cardNumber);
       expectNoCardDetails(res.text);
-    }
-    expect(placeOrder).not.toHaveBeenCalled();
-    expect(sendInvoiceEmail).not.toHaveBeenCalled();
-  });
+      expect(placeOrder).not.toHaveBeenCalled();
+      expect(sendInvoiceEmail).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns a fixed validation error for invalid fields, unknown keys and malformed JSON', async () => {
     const invalid = await post(customerToken)
@@ -175,7 +204,9 @@ describe('checkout (e2e)', () => {
         items: [{ productId: '10', quantity: 1, lineTotalCents: -1 }],
       },
     ]) {
-      await post(customerToken).send({ ...input, reviewedCart }).expect(400);
+      await post(customerToken)
+        .send({ ...input, reviewedCart })
+        .expect(400);
     }
     expect(placeOrder).not.toHaveBeenCalled();
     expect(sendInvoiceEmail).not.toHaveBeenCalled();

@@ -8,6 +8,8 @@ export interface CartLineResponse {
   productId: string;
   name: string;
   model: string;
+  listPrice: number;
+  discountRate: number;
   /** The price the customer pays: the list price after the product's discount. */
   price: number;
   imageUrl: string | null;
@@ -64,14 +66,15 @@ export class CartViewService {
       // A product a manager removed from the store is no longer for sale.
       .filter((item) => item.product.isActive)
       .map(({ product, quantity }) => {
-        const price = applyDiscount(
-          toNumber(product.price),
-          toNumber(product.discountRate),
-        );
+        const listPrice = toNumber(product.price);
+        const discountRate = toNumber(product.discountRate);
+        const price = applyDiscount(listPrice, discountRate);
         return {
           productId: product.id.toString(),
           name: product.name,
           model: product.model,
+          listPrice,
+          discountRate,
           price,
           imageUrl: product.imageUrl,
           stock: product.stockQuantity,

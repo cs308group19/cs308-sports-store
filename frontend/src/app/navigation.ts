@@ -1,9 +1,14 @@
 import type { Role } from "../types/models";
+import type { SupportId } from "../services/supportApi";
+import { parseGuidePath } from "../utils/guideRoutes";
+import { parseSupportPath, type SupportRoute, supportPath } from "../utils/supportRoutes";
 
 export type View =
   | "home"
   | "shop"
   | "product"
+  /** SCRUM-134. One guide from the home page, at /guides/<slug>. A public customer page. */
+  | "guide"
   | "cart"
   | "login"
   | "checkout"
@@ -26,7 +31,8 @@ export type View =
 
 export const roleDefaults: Record<Role, View> = {
   Customer: "home",
-  "Product Manager": "pm-products",
+  // SCRUM-131. The product manager starts on Deliveries, the first entry of their menu.
+  "Product Manager": "pm-deliveries",
   "Sales Manager": "sales-analytics",
   "Support Agent": "support",
 };
@@ -39,10 +45,10 @@ export const roleNav: Record<Role, Array<[string, View]>> = {
     ["Wishlist", "wishlist"],
   ],
   "Product Manager": [
-    ["Products", "pm-products"],
     ["Deliveries", "pm-deliveries"],
-    ["Invoices", "pm-invoices"],
     ["Review queue", "pm-reviews"],
+    ["Products", "pm-products"],
+    ["Invoices", "pm-invoices"],
   ],
   "Sales Manager": [
     ["Overview", "sales-analytics"],
@@ -64,3 +70,39 @@ export const staffViews = new Set<View>([
   "sales-refunds",
   "support",
 ]);
+
+export function replaceSignedInLogin(
+  role: Role | undefined,
+  returnTo: View,
+  requestId: SupportId | null,
+): View | null {
+  if (!role || window.location.pathname !== "/auth") return null;
+
+  const allowed = role === "Customer"
+    ? returnTo !== "login" && !staffViews.has(returnTo)
+    : roleNav[role].some(([, view]) => view === returnTo);
+  const destination = allowed ? returnTo : roleDefaults[role];
+  const path = destination === "support-request"
+    ? supportPath(requestId)
+    : destination === "support-requests"
+      ? supportPath()
+      : "/";
+  window.history.replaceState({}, "", path);
+  return destination;
+}
+
+/**
+ * The page an address opens: the login page, a support page (SCRUM-116), a guide (SCRUM-134) or
+ * home. An unknown guide opens home.
+ */
+export function pageOf(
+  location: Pick<Location, "pathname" | "search">,
+): { view: View; support: SupportRoute | null; guide: string | null } {
+  const support = parseSupportPath(location.pathname, location.search);
+  if (support) {
+    return { view: support.requestId === null ? "support-requests" : "support-request", support, guide: null };
+  }
+  const guide = parseGuidePath(location.pathname);
+  if (guide) return { view: "guide", support: null, guide };
+  return { view: location.pathname === "/auth" ? "login" : "home", support: null, guide: null };
+}

@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import type { CartView } from "../../types/models";
+import type { CartView, CartViewItem } from "../../types/models";
+import { useAuth } from "../../auth/AuthProvider";
 import type { SessionUser } from "../../auth/types";
 import { PaymentCard } from "../../components/checkout/PaymentCard";
 import { Button } from "../../components/ui/Button";
 import { ApiError } from "../../lib/api";
-import { fetchCart } from "../../services/cartApi";
-import { placeOrder } from "../../services/checkoutApi";
+import { isTaxIdRequired, placeOrder } from "../../services/checkoutApi";
 import { cartLineImage } from "../../services/productPhotos";
 import { cardDigits, formatCardNumber, formatExpiry } from "../../utils/cardFormat";
 import { cartTotals } from "../../utils/cartTotals";
@@ -18,33 +18,33 @@ const PAID_PAUSE_MS = 900;
 export function Checkout({
   cart,
   customer,
+  onOrderPlaced,
   onSuccess,
-  onCartRefresh,
+  refreshCart,
+  openOrders,
   backToCart,
 }: {
   cart: CartView;
   customer: SessionUser;
+  onOrderPlaced: (items: readonly CartViewItem[]) => void;
   onSuccess: (invoiceId: string) => void;
-  onCartRefresh: (cart: CartView) => void;
+  refreshCart: () => Promise<boolean>;
+  openOrders: () => void;
   backToCart: () => void;
 }) {
   const { subtotal, delivery, tax, total } = cartTotals(cart.items);
+  const { refreshUser } = useAuth();
+  // SCRUM-124. The tax ID is asked for only while the profile has none (normally the first order).
+  const [askTaxId, setAskTaxId] = useState(!customer.taxId?.trim());
   const [submitting, setSubmitting] = useState(false);
   const [paid, setPaid] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [orderUnconfirmed, setOrderUnconfirmed] = useState(false);
+  const unavailable = cart.items.some((line) => line.quantity > line.stock);
   const [card, setCard] = useState({ name: "", number: "", expiry: "", cvv: "" });
   const [showBack, setShowBack] = useState(false);
   const pending = useRef(false);
-  /** Set once the order is saved, until the invoice has been opened. */
-  const unfinished = useRef(false);
-  const refreshCart = useRef(onCartRefresh);
-  refreshCart.current = onCartRefresh;
-
-  useLayoutEffect(() => () => {
-    pending.current = false;
-    // Left during the check mark: the order is placed, so the cart is empty.
-    if (unfinished.current) refreshCart.current({ items: [], total: 0 });
-  }, []);
+  useLayoutEffect(() => () => { pending.current = false; }, []);
 
   /** Reformats a field as it is typed and keeps the cursor behind the same digit. */
   const format = (event: ChangeEvent<HTMLInputElement>, field: "number" | "expiry", formatter: (v: string) => string) => {
@@ -64,7 +64,7 @@ export function Checkout({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending.current || cart.items.length === 0) return;
+    if (pending.current || orderUnconfirmed || unavailable || cart.items.length === 0) return;
 
     const form = new FormData(event.currentTarget);
     const field = (name: string) => String(form.get(name) ?? "").trim();
@@ -76,6 +76,7 @@ export function Checkout({
       cardNumber: cardDigits(field("cardNumber")),
       expiry: field("expiry"),
       cvv: field("cvv"),
+      ...(askTaxId ? { taxId: field("taxId") } : {}),
     };
     const invalid = checkoutValidationError(input);
     setError(invalid);
@@ -84,25 +85,35 @@ export function Checkout({
     pending.current = true;
     setSubmitting(true);
     try {
-      const { invoiceId } = await placeOrder(input, cart.items, total);
-      if (!pending.current) return;
-      unfinished.current = true;
-      setPaid(true);
-      await new Promise((resolve) => window.setTimeout(resolve, PAID_PAUSE_MS));
-      if (!pending.current) return;
-      unfinished.current = false;
-      onSuccess(invoiceId);
+      const { invoiceId } = await placeOrder(input, cart.items, total, customer.id);
+      // The first order saves the tax ID and the address to the profile; show them from now on.
+      if (askTaxId || !customer.homeAddress?.trim()) void refreshUser().catch(() => undefined);
+      if (pending.current) {
+        onOrderPlaced(cart.items);
+        setPaid(true);
+        await new Promise((resolve) => window.setTimeout(resolve, PAID_PAUSE_MS));
+      }
+      if (pending.current) onSuccess(invoiceId);
+      else await refreshCart();
     } catch (failure) {
-      if (!pending.current) return;
-      if (failure instanceof ApiError && failure.status === 409) {
-        const refreshed = await fetchCart(true).catch(() => null);
-        if (!pending.current) return;
-        if (refreshed) onCartRefresh(refreshed);
-        setError(refreshed
-          ? `${failure.message} Review your updated cart before trying again.`
-          : `${failure.message} Could not refresh your cart. Please try again.`);
-      } else {
-        setError(failure instanceof ApiError ? failure.message : "Could not place the order. Please try again.");
+      const unknownResult = !(failure instanceof ApiError) || failure.status === 0 || failure.status >= 500;
+      if (unknownResult) {
+        if (pending.current) {
+          setOrderUnconfirmed(true);
+          setError("We could not confirm your order. Check My orders before trying again.");
+        }
+        await refreshCart();
+      } else if (failure.status === 409) {
+        const refreshed = await refreshCart();
+        if (pending.current) {
+          setError(refreshed
+            ? `${failure.message} Review your updated cart before trying again.`
+            : `${failure.message} Could not refresh your cart. Please try again.`);
+        }
+      } else if (pending.current) {
+        // The profile on this page was out of date: ask for the tax ID and let them try again.
+        if (isTaxIdRequired(failure)) setAskTaxId(true);
+        setError(failure.message);
       }
     } finally {
       if (pending.current) setSubmitting(false);
@@ -192,12 +203,32 @@ export function Checkout({
             Full delivery address
             <textarea name="deliveryAddress" required maxLength={500} rows={3} defaultValue={customer.homeAddress ?? ""} />
           </label>
+          {askTaxId && (
+            <>
+              <h2>Billing details</h2>
+              <label>
+                Tax ID
+                <input
+                  name="taxId"
+                  required
+                  minLength={5}
+                  maxLength={32}
+                  autoComplete="off"
+                  placeholder="Tax identification number"
+                />
+              </label>
+              <small className="field-hint">
+                We ask for this once. It is saved to your profile with this order and printed on
+                your invoices.
+              </small>
+            </>
+          )}
         </section>
         <aside className="summary">
           <h2>Your order</h2>
           {cart.items.map((line) => (
             <div className="summary-line" key={line.productId}>
-              <img src={cartLineImage(line)} alt="" width="64" height="64" />
+              <img src={cartLineImage(line)} alt="" width="64" height="64" loading="lazy" />
               <span>
                 <b>{line.name}</b>
                 <small>Qty {line.quantity}</small>
@@ -225,10 +256,12 @@ export function Checkout({
             <b>{money(total)}</b>
           </div>
           {error && <p className="auth-error" role="alert">{error}</p>}
+          {unavailable && <p className="auth-error" role="alert">Update the unavailable quantities in your cart before placing an order.</p>}
+          {orderUnconfirmed && <Button type="button" onClick={openOrders}>My orders</Button>}
           <Button
             type="submit"
             className={`place-order ${paid ? "paid" : ""}`}
-            disabled={submitting || cart.items.length === 0}
+            disabled={submitting || orderUnconfirmed || unavailable || cart.items.length === 0}
           >
             {paid ? (
               <>
@@ -250,7 +283,7 @@ export function Checkout({
             Back to cart
           </button>
           <small className="secure-note">
-            Test card 4242 4242 4242 4242 is approved, any other number is declined.
+            Use fictional card details for this simulation. For example, 4242 4242 4242 4242.
           </small>
         </aside>
       </form>

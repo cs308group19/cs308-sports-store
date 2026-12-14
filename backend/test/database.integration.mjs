@@ -25,10 +25,11 @@ const SEARCH_MIGRATION = '20261122160038_product_search_indexes.sql';
 const POPULARITY_MIGRATION = '20261126194500_reset_popularity_to_sales.sql';
 const GUEST = randomUUID();
 
-let app, prisma, privateKey, customer, category, uploadsFolder;
+let app, prisma, encryption, privateKey, customer, category, uploadsFolder;
 const invoiceEmailFailures = new Set();
 const invoiceEmails = [];
 const supportEmails = [];
+const confirmationEmails = [];
 /** Product ids by name, filled by the catalogue test. */
 const ids = {};
 
@@ -128,16 +129,20 @@ before(async () => {
     { configureApp },
     { JWKS },
     { PrismaService },
+    { FieldEncryptionService },
     { SupabaseAdminService },
     { MAIL_TRANSPORT },
+    { INVOICE_RETRY_DELAYS },
   ] = await Promise.all([
     import('@nestjs/testing'),
     import('../dist/app.module.js'),
     import('../dist/app.setup.js'),
     import('../dist/auth/jwks.js'),
     import('../dist/prisma/prisma.service.js'),
+    import('../dist/common/crypto/field-encryption.service.js'),
     import('../dist/supabase/supabase-admin.service.js'),
     import('../dist/mail/mail.transport.js'),
+    import('../dist/invoices/invoices.service.js'),
   ]);
   const keys = await generateKeyPair('ES256');
   privateKey = keys.privateKey;
@@ -152,10 +157,22 @@ before(async () => {
     .overrideProvider(SupabaseAdminService)
     .useValue({
       auth: {
-        async createUser() {
+        async createUser({ email_confirm }) {
+          assert.equal(email_confirm, false);
           const id = randomUUID();
           await sql('INSERT INTO auth.users (id) VALUES ($1)', [id]);
           return { data: { user: { id } }, error: null };
+        },
+        async generateLink({ type, email }) {
+          assert.equal(type, 'signup');
+          const user = await one(
+            'SELECT id FROM public.profiles WHERE email = $1',
+            [email],
+          );
+          return {
+            data: { user, properties: { hashed_token: 'signup-token' } },
+            error: null,
+          };
         },
         async deleteUser(id) {
           await sql('DELETE FROM auth.users WHERE id = $1', [id]);
@@ -175,10 +192,15 @@ before(async () => {
         },
       },
     })
+    .overrideProvider(INVOICE_RETRY_DELAYS)
+    .useValue([0, 0, 0])
     .overrideProvider(MAIL_TRANSPORT)
     .useValue({
       async sendMail(message) {
-        // Support emails have no attachment.
+        if (message.subject === 'Confirm your RALLY email address') {
+          confirmationEmails.push(message);
+          return;
+        }
         if (!message.attachments) {
           supportEmails.push(message);
           return;
@@ -199,6 +221,7 @@ before(async () => {
   configureApp(app);
   await app.init();
   prisma = app.get(PrismaService);
+  encryption = app.get(FieldEncryptionService);
 });
 
 after(async () => {
@@ -220,6 +243,12 @@ void test('registration and a signed JWT reach /me through the real UUID profile
     .expect(201);
   customer = created.body;
   assert.match(customer.id, /^[0-9a-f-]{36}$/);
+  assert.equal(confirmationEmails.length, 1);
+  assert.equal(confirmationEmails[0].to.address, customer.email);
+  assert.match(
+    confirmationEmails[0].text,
+    /\/auth\/confirm#confirm-email=signup-token/,
+  );
 
   const me = await server()
     .get('/api/auth/me')
@@ -523,6 +552,7 @@ async function checkoutCustomer() {
       id,
       email: `${id}@example.test`,
       fullName: 'Checkout Customer',
+      taxIdEncrypted: encryption.encrypt('TEST-ONLY-308'),
       homeAddress: 'Original profile address, Istanbul',
     },
     select: { email: true },
@@ -604,6 +634,67 @@ async function waitForInvoiceEmail(invoiceId) {
   }
   assert.fail(`Invoice ${invoiceId} email remained pending.`);
 }
+
+void test('registration defers profile details to a successful first order and lets the customer edit them', async () => {
+  const { body: account } = await server()
+    .post('/api/auth/register')
+    .send({
+      fullName: 'First Order Customer',
+      email: 'first-order@example.invalid',
+      password: 'TestPassword308',
+    })
+    .expect(201);
+  account.authorization = `Bearer ${await tokenFor(account.id)}`;
+  const me = () =>
+    server().get('/api/auth/me').set('Authorization', account.authorization);
+  const patchMe = (details) =>
+    server()
+      .patch('/api/auth/me')
+      .set('Authorization', account.authorization)
+      .send(details);
+  const profile = () =>
+    prisma.profile.findUniqueOrThrow({ where: { id: account.id } });
+  const product = await checkoutProduct('First order product');
+  await cartAdd(account, product);
+  const reviewedCart = await reviewedCartFor(account);
+  const missing = await me().expect(200);
+  assert.equal(missing.body.taxId, null);
+  assert.equal(missing.body.homeAddress, null);
+
+  const refused = await checkout(account, reviewedCart).expect(400);
+  assert.equal(refused.body.message, 'Enter your tax ID to place an order.');
+  const taxId = 'TR-FIRST-308';
+  await checkout(account, { ...reviewedCart, totalCents: 1 }, { taxId }).expect(
+    409,
+  );
+  assert.equal((await checkoutCounts(account)).orders, 0);
+  const stillMissing = await profile();
+  assert.equal(stillMissing.taxIdEncrypted, null);
+  assert.equal(stillMissing.homeAddress, null);
+
+  const first = await checkout(account, reviewedCart, { taxId }).expect(201);
+  const saved = await me().expect(200);
+  assert.equal(saved.body.taxId, taxId);
+  assert.equal(saved.body.homeAddress, checkoutInput.deliveryAddress);
+  assert.equal(encryption.decrypt((await profile()).taxIdEncrypted), taxId);
+  await waitForInvoiceEmail(first.body.invoiceId);
+
+  const edited = {
+    taxId: 'TR-EDIT-308',
+    homeAddress: 'Edited home address, Istanbul',
+  };
+  const updated = await patchMe(edited).expect(200);
+  assert.equal(updated.body.taxId, edited.taxId);
+  assert.equal(updated.body.homeAddress, edited.homeAddress);
+  await cartAdd(account, product);
+  const repeat = await checkout(account, await reviewedCartFor(account), {
+    deliveryAddress: 'Different delivery address, Istanbul',
+  }).expect(201);
+  const afterRepeat = await me().expect(200);
+  assert.equal(afterRepeat.body.taxId, edited.taxId);
+  assert.equal(afterRepeat.body.homeAddress, edited.homeAddress);
+  await waitForInvoiceEmail(repeat.body.invoiceId);
+});
 
 void test('checkout commits product and address snapshots, payment, deliveries and invoice before sending email', async () => {
   const account = await checkoutCustomer();
@@ -776,7 +867,7 @@ void test('the last item sold makes the product out of stock on the page and in 
   assert.equal(item.stock, 0);
 });
 
-void test('declined checkout changes no records, product stock or cart items', async () => {
+void test('checkout with an invalid card changes no records, product stock or cart items', async () => {
   const account = await checkoutCustomer();
   const product = await checkoutProduct('Checkout decline product');
   await cartAdd(account, product, 2);
@@ -789,8 +880,8 @@ void test('declined checkout changes no records, product stock or cart items', a
   const mailCount = invoiceEmails.length;
 
   await checkout(account, await reviewedCartFor(account), {
-    cardNumber: '4000 0000 0000 0002',
-  }).expect(402);
+    cardNumber: '4242 4242 4242 4243',
+  }).expect(400);
 
   assert.deepEqual(await checkoutCounts(account), counts);
   assert.deepEqual(await productStock(product), stock);
@@ -895,7 +986,8 @@ void test('same-cart submissions are serialized and an email failure leaves the 
     .get(`/api/me/invoices/${invoiceId}`)
     .set('Authorization', account.authorization)
     .expect(200);
-  assert.equal(invoiceEmails.length, mailCount + 1);
+  // A refused connection is tried three times, then the invoice stays failed.
+  assert.equal(invoiceEmails.length, mailCount + 3);
 });
 
 void test('stock failure on a later cart line rolls back earlier product changes', async () => {
@@ -1368,7 +1460,9 @@ void test('the deliveries of a real two-item checkout are listed and the order s
 void test('GET /api/me/orders returns only the customer’s own orders, newest first (SCRUM-27)', async () => {
   const firstCustomer = await checkoutCustomer();
   const secondCustomer = await checkoutCustomer();
-  const product = await checkoutProduct('Order history product');
+  const product = await checkoutProduct('Order history product', {
+    discount_rate: '12.50',
+  });
 
   const empty = await server()
     .get('/api/me/orders')
@@ -1383,6 +1477,10 @@ void test('GET /api/me/orders returns only the customer’s own orders, newest f
   ).expect(201);
   await waitForInvoiceEmail(older.invoiceId);
 
+  await sql(
+    'UPDATE public.products SET price = $1, discount_rate = $2 WHERE id = $3',
+    ['30.00', '0.00', product],
+  );
   await cartAdd(firstCustomer, product, 2);
   const { body: newer } = await checkout(
     firstCustomer,
@@ -1400,6 +1498,22 @@ void test('GET /api/me/orders returns only the customer’s own orders, newest f
   );
   assert.equal(firstList.body[0].items[0].quantity, 2);
   assert.equal(firstList.body[0].items[0].model, 'MODEL-Order history product');
+  assert.deepEqual(
+    firstList.body.map(({ items }) => {
+      const { unitListPrice, discountRate, unitPricePaid, lineTotal } =
+        items[0];
+      return { unitListPrice, discountRate, unitPricePaid, lineTotal };
+    }),
+    [
+      { unitListPrice: 30, discountRate: 0, unitPricePaid: 30, lineTotal: 60 },
+      {
+        unitListPrice: 20,
+        discountRate: 12.5,
+        unitPricePaid: 17.5,
+        lineTotal: 17.5,
+      },
+    ],
+  );
 
   const secondList = await server()
     .get('/api/me/orders')
@@ -1598,7 +1712,9 @@ void test('reviews use the purchased line and its delivery; ratings publish befo
   await moderateReview(managerAuth, comment.id, 'approved').expect(200);
   await moderateReview(managerAuth, comment.id, 'rejected').expect(409);
   const audited = await prisma.review.findUnique({
-    where: { orderItemId: BigInt(orderItemId) },
+    where: {
+      userId_productId: { userId: buyer.id, productId: BigInt(product) },
+    },
   });
   assert.equal(audited.moderatedBy, manager);
   assert.ok(audited.moderatedAt instanceof Date);
@@ -1611,8 +1727,9 @@ void test('reviews use the purchased line and its delivery; ratings publish befo
   );
 });
 
-void test('repeated purchases can receive separate ratings and concurrent writes preserve totals', async () => {
+void test('a customer gets one rating per product across repeat deliveries and concurrent writes preserve totals', async () => {
   const buyer = await checkoutCustomer();
+  const secondBuyer = await checkoutCustomer();
   const manager = await insertStaff(
     'product_manager',
     'review-concurrency@example.invalid',
@@ -1631,41 +1748,60 @@ void test('repeated purchases can receive separate ratings and concurrent writes
     itemIds.push(String(delivery.orderItemId));
   }
 
-  const results = await Promise.all([
-    submitReview(buyer, itemIds[0], 2, 'Keep this comment hidden.'),
-    submitReview(buyer, itemIds[0], 3),
-    submitReview(buyer, itemIds[1], 5),
-  ]);
-  assert.deepEqual(
-    results.map((result) => result.status).sort((left, right) => left - right),
-    [201, 201, 409],
+  const { body: firstRating } = await submitReview(buyer, itemIds[0], 4).expect(
+    201,
   );
+  // Both delivered orders show the existing product rating so My orders does not offer a second rating.
+  const linesAfterRating = (await orderHistory(buyer)).flatMap((order) =>
+    order.items.filter((line) => String(line.productId) === product),
+  );
+  assert.equal(linesAfterRating.length, 2);
+  for (const line of linesAfterRating) {
+    assert.deepEqual(line.review, {
+      rating: 4,
+      hasComment: false,
+      commentStatus: null,
+    });
+  }
+
+  // A second delivery of the same product cannot create another rating or change the score.
+  await submitReview(buyer, itemIds[1], 5).expect(409);
+  await submitReview(buyer, itemIds[1], 4).expect(409);
+  await submitReview(buyer, itemIds[1], 5, 'Trying to change rating.').expect(
+    409,
+  );
+
+  // The customer can still attach one written comment to the existing rating from the later delivery.
+  const { body: deferredComment } = await submitReview(
+    buyer,
+    itemIds[1],
+    4,
+    'Keep this comment hidden.',
+  ).expect(201);
+  assert.equal(deferredComment.id, firstRating.id);
+  assert.equal(deferredComment.commentStatus, 'pending');
+  await submitReview(buyer, itemIds[0], 4, 'Second comment.').expect(409);
+
+  const linesAfterComment = (await orderHistory(buyer)).flatMap((order) =>
+    order.items.filter((line) => String(line.productId) === product),
+  );
+  for (const line of linesAfterComment) {
+    assert.deepEqual(line.review, {
+      rating: 4,
+      hasComment: true,
+      commentStatus: 'pending',
+    });
+  }
+
   const { body: detail } = await server()
     .get(`/api/products/${product}`)
     .expect(200);
-  const stored = await prisma.review.findMany({
-    where: { productId: BigInt(product) },
-  });
-  assert.equal(detail.reviews, 2);
-  assert.equal(detail.rating, (stored[0].rating + stored[1].rating) / 2);
+  assert.equal(detail.reviews, 1);
+  assert.equal(detail.rating, 4);
 
-  // Ensure there is a pending comment regardless of which concurrent request won.
-  let comment = stored.find((row) => row.comment);
-  if (!comment) {
-    const firstLine = stored.find(
-      (row) => String(row.orderItemId) === itemIds[0],
-    );
-    const { body } = await submitReview(
-      buyer,
-      itemIds[0],
-      firstLine.rating,
-      'Keep this comment hidden.',
-    ).expect(201);
-    comment = { id: body.id };
-  }
   const rejected = await moderateReview(
     managerAuth,
-    comment.id,
+    deferredComment.id,
     'rejected',
   ).expect(200);
   assert.equal(rejected.body.status, 'rejected');
@@ -1673,8 +1809,58 @@ void test('repeated purchases can receive separate ratings and concurrent writes
     .get(`/api/products/${product}`)
     .expect(200);
   assert.deepEqual(afterRejection.comments, []);
-  assert.equal(afterRejection.rating, detail.rating);
-  assert.equal(afterRejection.reviews, 2);
+  assert.equal(afterRejection.rating, 4);
+  assert.equal(afterRejection.reviews, 1);
+
+  // Database enforces one review per (user_id, product_id).
+  await assert.rejects(
+    () =>
+      sql(
+        `INSERT INTO public.reviews (product_id, user_id, rating) VALUES ($1, $2, 5)`,
+        [product, buyer.id],
+      ),
+    (error) => error?.code === '23505',
+  );
+
+  // Concurrent writes: one customer across two delivered purchases still gets one rating,
+  // while another customer's concurrent rating is preserved in the product aggregate.
+  const concurrentProduct = await checkoutProduct(
+    'Concurrent purchase review product',
+  );
+  const concurrentPurchases = [
+    await purchaseReviewItems(buyer, [concurrentProduct]),
+    await purchaseReviewItems(buyer, [concurrentProduct]),
+    await purchaseReviewItems(secondBuyer, [concurrentProduct]),
+  ];
+  const concurrentItemIds = [];
+  for (const {
+    deliveries: [delivery],
+  } of concurrentPurchases) {
+    await deliverReviewItem(managerAuth, delivery.id);
+    concurrentItemIds.push(String(delivery.orderItemId));
+  }
+
+  const results = await Promise.all([
+    submitReview(buyer, concurrentItemIds[0], 2, 'First concurrent.'),
+    submitReview(buyer, concurrentItemIds[1], 3),
+    submitReview(secondBuyer, concurrentItemIds[2], 5),
+  ]);
+  assert.deepEqual(
+    results.map((result) => result.status).sort((left, right) => left - right),
+    [201, 201, 409],
+  );
+  const { body: concurrentDetail } = await server()
+    .get(`/api/products/${concurrentProduct}`)
+    .expect(200);
+  const stored = await prisma.review.findMany({
+    where: { productId: BigInt(concurrentProduct) },
+  });
+  assert.equal(stored.length, 2);
+  assert.equal(concurrentDetail.reviews, 2);
+  assert.equal(
+    concurrentDetail.rating,
+    (stored[0].rating + stored[1].rating) / 2,
+  );
 });
 
 void test('a deferred comment appears among recent comments as soon as it is approved', async () => {
@@ -1698,15 +1884,18 @@ void test('a deferred comment appears among recent comments as soon as it is app
     "UPDATE public.reviews SET created_at = '2026-10-01T00:00:00Z' WHERE id = $1",
     [rating.id],
   );
-  await sql(
-    `INSERT INTO public.reviews
-       (product_id, user_id, rating, comment, comment_status, moderated_by, moderated_at, created_at)
-     SELECT reviews.product_id, reviews.user_id, 5, 'Earlier comment ' || series.n,
-       'approved', $2, now() - interval '1 day', now() - interval '2 days'
-     FROM public.reviews AS reviews CROSS JOIN generate_series(1, 20) AS series(n)
-     WHERE reviews.id = $1`,
-    [rating.id, manager],
-  );
+  for (let n = 1; n <= 20; n++) {
+    const reviewerId = await insertStaff(
+      'customer',
+      `review-earlier-${n}@example.invalid`,
+    );
+    await sql(
+      `INSERT INTO public.reviews
+         (product_id, user_id, rating, comment, comment_status, moderated_by, moderated_at, created_at)
+       VALUES ($1, $2, 5, $3, 'approved', $4, now() - interval '1 day', now() - interval '2 days')`,
+      [product, reviewerId, `Earlier comment ${n}`, manager],
+    );
+  }
 
   const detail = async () =>
     (await server().get(`/api/products/${product}`).expect(200)).body;
@@ -1853,6 +2042,17 @@ async function whileRowIsLocked(table, id, send) {
 
 const statuses = (responses) =>
   responses.map((response) => response.status).sort((a, b) => a - b);
+
+void test('deleting a customer deletes their support requests', async () => {
+  const customer = await supportUser();
+  const id = await openRequest(customer);
+  await sql('DELETE FROM auth.users WHERE id = $1', [customer.id]);
+  const { count } = await one(
+    'SELECT count(*) FROM public.support_conversations WHERE id = $1',
+    [id],
+  );
+  assert.equal(count, '0');
+});
 
 void test('two agents claiming the same support request at once: exactly one wins', async () => {
   const customer = await supportUser();
@@ -2698,4 +2898,170 @@ void test('the customer details come from the real cart, orders and wishlist', a
     buyer,
   );
   assert.equal(forBuyer.status, 403);
+});
+
+// SCRUM-118. The demo seed on the real tables: orders in every delivery status through the real
+// checkout, a comment waiting for approval, a sold-out product, and nothing new the second time.
+void test('the demo seed fills a database once and changes nothing the second time', async () => {
+  const [
+    demo,
+    { CartService },
+    { CartViewService },
+    { CheckoutService },
+    { DeliveriesService },
+    { ReviewsService },
+  ] = await Promise.all([
+    import('../dist/scripts/demo-data.js'),
+    import('../dist/cart/cart.service.js'),
+    import('../dist/cart/cart.view.js'),
+    import('../dist/checkout/checkout.service.js'),
+    import('../dist/deliveries/deliveries.service.js'),
+    import('../dist/reviews/reviews.service.js'),
+  ]);
+
+  const managerId = await insertStaff(
+    'product_manager',
+    demo.PRODUCT_MANAGER_EMAIL,
+  );
+  const casey = randomUUID();
+  await sql('INSERT INTO auth.users (id) VALUES ($1)', [casey]);
+  await sql(
+    `INSERT INTO public.profiles (id, email, full_name, role)
+     VALUES ($1, $2, $3, 'customer')`,
+    [casey, demo.HISTORY_CUSTOMER.email, demo.HISTORY_CUSTOMER.fullName],
+  );
+  const { id: demoCategory } = await one(
+    `INSERT INTO public.categories (name, slug, display_order)
+     VALUES ('Demo seed', 'demo-seed', 99) RETURNING id`,
+  );
+  const models = [
+    ...new Set([
+      ...demo.DEMO_ORDERS.flatMap((order) => order.models),
+      demo.SOLD_OUT_MODEL,
+    ]),
+  ];
+  for (const model of models) {
+    await sql(
+      `INSERT INTO public.products
+         (sku, name, model, serial_number, description, category_id,
+          stock_quantity, price, discount_rate, popularity, distributor)
+       VALUES ($1, $2, $3, $4, 'Demo seed product', $5, $6, 60, 0, 0, 'Test distributor')`,
+      [
+        `SEED-${model}`,
+        `Seed ${model}`,
+        model,
+        `SN-${model}`,
+        demoCategory,
+        model === demo.SOLD_OUT_MODEL ? 0 : 10,
+      ],
+    );
+  }
+
+  const tools = {
+    prisma,
+    carts: app.get(CartService, { strict: false }),
+    cartView: app.get(CartViewService, { strict: false }),
+    checkout: app.get(CheckoutService, { strict: false }),
+    deliveries: app.get(DeliveriesService, { strict: false }),
+    reviews: app.get(ReviewsService, { strict: false }),
+  };
+  const state = async () => ({
+    orders: (
+      await sql(
+        'SELECT status, delivery_fee, total_amount FROM public.orders WHERE user_id = $1 ORDER BY id',
+        [casey],
+      )
+    ).rows,
+    deliveries: (
+      await sql(
+        `SELECT d.status FROM public.deliveries d WHERE d.customer_id = $1 ORDER BY d.id`,
+        [casey],
+      )
+    ).rows.map((row) => row.status),
+    reviews: (
+      await sql(
+        `SELECT comment_status, rating FROM public.reviews WHERE user_id = $1 ORDER BY id`,
+        [casey],
+      )
+    ).rows,
+    invoices: (
+      await one(
+        'SELECT count(*)::int AS n FROM public.invoices WHERE user_id = $1',
+        [casey],
+      )
+    ).n,
+    payments: (
+      await one(
+        `SELECT count(*)::int AS n FROM public.payments p JOIN public.orders o ON o.id = p.order_id WHERE o.user_id = $1`,
+        [casey],
+      )
+    ).n,
+    stock: (
+      await sql(
+        'SELECT model, stock_quantity FROM public.products WHERE category_id = $1 ORDER BY model',
+        [demoCategory],
+      )
+    ).rows,
+    cart: (
+      await one(
+        `SELECT count(*)::int AS n FROM public.cart_items ci JOIN public.carts c ON c.id = ci.cart_id WHERE c.user_id = $1`,
+        [casey],
+      )
+    ).n,
+  });
+
+  const first = await demo.seedDemoData(tools, casey);
+  assert.deepEqual(first, {
+    ordersCreated: 3,
+    ordersAlreadyThere: false,
+    soldOut: demo.SOLD_OUT_MODEL,
+  });
+  const afterFirst = await state();
+  assert.deepEqual(
+    afterFirst.orders
+      .map((row) => row.status)
+      .sort((a, b) => a.localeCompare(b)),
+    ['delivered', 'in_transit', 'processing'],
+  );
+  // One delivery row per product: 1 + 2 + 2, in every status.
+  assert.deepEqual(
+    [...afterFirst.deliveries].sort((a, b) => a.localeCompare(b)),
+    ['delivered', 'delivered', 'in_transit', 'in_transit', 'processing'],
+  );
+  assert.deepEqual(
+    afterFirst.reviews.map((row) => row.comment_status),
+    ['approved', 'pending'],
+  );
+  assert.deepEqual(
+    [afterFirst.invoices, afterFirst.payments, afterFirst.cart],
+    [3, 3, 0],
+  );
+  assert.equal(
+    afterFirst.stock.find((row) => row.model === demo.SOLD_OUT_MODEL)
+      .stock_quantity,
+    0,
+  );
+  assert.equal(
+    afterFirst.stock.find((row) => row.model === 'NK-AF1-WHT').stock_quantity,
+    9,
+  );
+  const pending = await one(
+    `SELECT comment FROM public.reviews WHERE user_id = $1 AND comment_status = 'pending'`,
+    [casey],
+  );
+  assert.match(pending.comment, /darker than in the photo/);
+  assert.equal(
+    (
+      await one(
+        `SELECT moderated_by FROM public.reviews WHERE user_id = $1 AND comment_status = 'approved'`,
+        [casey],
+      )
+    ).moderated_by,
+    managerId,
+  );
+
+  const second = await demo.seedDemoData(tools, casey);
+  assert.equal(second.ordersAlreadyThere, true);
+  assert.equal(second.ordersCreated, 0);
+  assert.deepEqual(await state(), afterFirst);
 });

@@ -8,6 +8,7 @@ import {
   MinLength,
   ValidateBy,
 } from 'class-validator';
+import { ProfileDetailsDto } from './profile-details.dto.js';
 
 /** Limits the UTF-8 size of a string, which is what bcrypt counts (not characters). */
 const MaxUtf8Bytes = (max: number, message: string) =>
@@ -29,29 +30,16 @@ const normalizeEmail = ({ value }: { value: unknown }) =>
  * Customer registration. There is deliberately no role field: the ValidationPipe runs with
  * forbidNonWhitelisted, so a request that sends one is rejected, and every new account is a customer.
  */
-export class RegisterDto {
+export class RegisterDto extends ProfileDetailsDto {
   @Transform(trim)
   @IsString()
   @Length(1, 120)
   fullName!: string;
 
-  @Transform(trim)
-  @IsString()
-  @Length(5, 32)
-  @Matches(/^[A-Za-z0-9][A-Za-z0-9 -]*$/, {
-    message: 'taxId may only contain letters, digits, spaces and hyphens',
-  })
-  taxId!: string;
-
   @Transform(normalizeEmail)
   @IsEmail()
   @MaxLength(254)
   email!: string;
-
-  @Transform(trim)
-  @IsString()
-  @Length(5, 500)
-  homeAddress!: string;
 
   // bcrypt (used by Supabase Auth) only reads 72 bytes, so the upper limit is in UTF-8 bytes:
   // a letter such as "ğ" takes two. Supabase rejects longer passwords.

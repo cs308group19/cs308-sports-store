@@ -1,27 +1,67 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CartView, CartViewItem, Product } from "../../types/models";
 import { type View } from "../../app/navigation";
 import { Button } from "../../components/ui/Button";
+import { DiscountDetails } from "../../components/ui/DiscountDetails";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
 import { cartLineImage } from "../../services/productPhotos";
-import { cartTotals } from "../../utils/cartTotals";
+import { cartTotals, type CartTotals } from "../../utils/cartTotals";
+import { nextCartQuantity } from "../../utils/cartUpdates";
 import { money } from "../../utils/format";
 import { productStub } from "../../utils/productStub";
+import { cartQuantityFeedback } from "../../utils/purchaseFeedback";
+
+type CartFeedback = {
+  cart: CartView;
+  id: number;
+  productId: string;
+  amounts: (keyof CartTotals)[];
+};
 
 export function Cart({
   cart,
   changeQuantity,
+  mutating,
   removeItem,
   navigate,
   openProduct,
 }: {
   cart: CartView;
-  changeQuantity: (productId: string, quantity: number) => void;
+  changeQuantity: (productId: string, delta: -1 | 1, onUpdated: (cart: CartView) => void) => void;
+  mutating: boolean;
   removeItem: (productId: string) => void;
   navigate: (v: View) => void;
   openProduct: (p: Product) => void;
 }) {
+  const [feedback, setFeedback] = useState<CartFeedback | null>(null);
+  const displayedCart = useRef(cart);
+  const reducedMotion = useMediaQuery(REDUCED_MOTION);
+  useLayoutEffect(() => {
+    displayedCart.current = cart;
+  }, [cart]);
+  useLayoutEffect(() => {
+    if (reducedMotion) setFeedback(null);
+  }, [reducedMotion]);
+
+  const updateQuantity = (productId: string, delta: -1 | 1) => {
+    changeQuantity(productId, delta, (updated) => {
+      if (prefersReducedMotion()) return;
+      const changes = cartQuantityFeedback(displayedCart.current, updated, productId);
+      if (changes) {
+        setFeedback((current) => ({ ...changes, cart: updated, id: (current?.id ?? 0) + 1 }));
+      }
+    });
+  };
+
+  const pulse = feedback?.cart === cart ? feedback : null;
   // The same amounts as the checkout page, worked out in cents (utils/cartTotals.ts).
-  const { subtotal, delivery, tax, total } = cartTotals(cart.items);
+  const totals = cartTotals(cart.items);
+  const amount = (field: keyof CartTotals) => {
+    const key = pulse?.amounts.includes(field) ? pulse.id : null;
+    const text = field === "delivery" && totals.delivery === 0 ? "Free" : money(totals[field]);
+    return <b key={key ?? "steady"} className={key === null ? undefined : "feedback-value"}>{text}</b>;
+  };
   const open = (line: CartViewItem) =>
     openProduct(
       productStub({
@@ -58,22 +98,30 @@ export function Cart({
                   <h3>
                     <button onClick={() => open(line)}>{line.name}</button>
                   </h3>
-                  <b>{money(line.price)}</b>
+                  <div className="cart-line-price">
+                    <b><span className="sr-only">Unit price </span>{money(line.price)}</b>
+                    <DiscountDetails listPrice={line.listPrice} discountRate={line.discountRate} />
+                  </div>
                   {line.quantity >= line.stock && <small>Only {line.stock} left in stock</small>}
                 </div>
                 <div className="quantity">
                   <button
                     aria-label="Decrease quantity"
-                    disabled={line.quantity <= 1}
-                    onClick={() => changeQuantity(line.productId, line.quantity - 1)}
+                    disabled={nextCartQuantity(line, -1) === null}
+                    onClick={() => updateQuantity(line.productId, -1)}
                   >
                     −
                   </button>
-                  <span>{line.quantity}</span>
+                  <span
+                    key={pulse?.productId === line.productId ? pulse.id : "steady"}
+                    className={pulse?.productId === line.productId ? "feedback-value" : undefined}
+                  >
+                    {line.quantity}
+                  </span>
                   <button
                     aria-label="Increase quantity"
-                    disabled={line.quantity >= line.stock}
-                    onClick={() => changeQuantity(line.productId, line.quantity + 1)}
+                    disabled={nextCartQuantity(line, 1) === null}
+                    onClick={() => updateQuantity(line.productId, 1)}
                   >
                     +
                   </button>
@@ -88,21 +136,21 @@ export function Cart({
             <h2>Order summary</h2>
             <div>
               <span>Subtotal</span>
-              <b>{money(subtotal)}</b>
+              {amount("subtotal")}
             </div>
             <div>
               <span>Delivery</span>
-              <b>{delivery === 0 ? "Free" : money(delivery)}</b>
+              {amount("delivery")}
             </div>
             <div>
               <span>Taxes</span>
-              <b>{money(tax)}</b>
+              {amount("tax")}
             </div>
             <div className="total">
               <span>Total</span>
-              <b>{money(total)}</b>
+              {amount("total")}
             </div>
-            <Button disabled={!cart.items.length} onClick={() => navigate("checkout")}>
+            <Button disabled={mutating || !cart.items.length} onClick={() => navigate("checkout")}>
               Continue to checkout
             </Button>
             <button className="text-button" onClick={() => navigate("shop")}>

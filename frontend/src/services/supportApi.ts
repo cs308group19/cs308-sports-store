@@ -7,7 +7,7 @@ import { ALLOWED_TYPES, type FileCategory } from "../utils/supportFiles";
 import { supportTokens } from "./supportTokens";
 import { postForm, uploadForm } from "./supportUpload";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "/api";
+const API_URL = import.meta.env.VITE_API_URL || "/api";
 
 /** How long to wait for an answer before saying the connection failed. */
 export const SUPPORT_TIMEOUT_MS = 10_000;

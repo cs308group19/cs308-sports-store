@@ -96,21 +96,31 @@ export function productListPath({ category, search, sort }: ProductListOptions =
   return query ? `/products?${query}` : "/products";
 }
 
+// Share identical public reads from the same render turn (including Strict Mode).
+// Drop the entry before waiting for the response so a later refresh never reuses stale stock.
+const reads = new Map<string, Promise<unknown>>();
+function readCatalogue<T>(path: string): Promise<T> {
+  const pending = reads.get(path);
+  if (pending) return pending as Promise<T>;
+  const request = apiFetch<T>(path, { auth: false });
+  reads.set(path, request);
+  queueMicrotask(() => reads.delete(path));
+  return request;
+}
+
 /** SCRUM-13, 28 and 29. Public endpoint: filter, search and sort happen on the server. */
 export async function fetchProducts(options: ProductListOptions = {}): Promise<Product[]> {
-  const response = await apiFetch<ProductSummaryResponse[]>(productListPath(options), {
-    auth: false,
-  });
+  const response = await readCatalogue<ProductSummaryResponse[]>(productListPath(options));
   return response.map(toProduct);
 }
 
 /** SCRUM-13. Public endpoint: categories in display order with their product counts. */
 export async function fetchCategories(): Promise<CategorySummary[]> {
-  return apiFetch<CategorySummary[]>("/categories", { auth: false });
+  return readCatalogue<CategorySummary[]>("/categories");
 }
 
 /** SCRUM-14. Public endpoint: works for guests too. */
 export async function fetchProductDetail(id: Product["id"]): Promise<ProductDetail> {
-  const response = await apiFetch<ProductDetailResponse>(`/products/${id}`, { auth: false });
+  const response = await readCatalogue<ProductDetailResponse>(`/products/${id}`);
   return toProductDetail(response);
 }

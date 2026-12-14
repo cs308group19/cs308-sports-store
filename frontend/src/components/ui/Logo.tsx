@@ -1,4 +1,6 @@
-import { useId } from "react";
+import { useCallback, useId } from "react";
+import { prefersReducedMotion } from "../../hooks/useMediaQuery";
+import { moveAlong } from "../../utils/ballMotion";
 
 export const RIBBON =
   "M30 60 C30 15, 95 15, 120 60 C145 105, 210 105, 210 60 C210 15, 145 15, 120 60 C95 105, 30 105, 30 60";
@@ -10,13 +12,28 @@ function Ribbon({
   backdrop,
   ball,
   ballSeconds = 4.5,
+  syncPhase = false,
 }: {
   backdrop: string;
   ball: boolean;
   ballSeconds?: number;
+  syncPhase?: boolean;
 }) {
   const gradient = `loop-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const stroke = `url(#${gradient})`;
+  // The same function every render, or the ball would start again whenever the page re-draws.
+  const startBall = useCallback(
+    (element: SVGCircleElement | null) => {
+      if (!element) return undefined;
+      const phase =
+        syncPhase && typeof performance !== "undefined"
+          ? (performance.now() / 1000) % ballSeconds
+          : 0;
+      const lag = phase > 0 ? ballSeconds - phase : 0;
+      return moveAlong(element, RIBBON, ballSeconds, prefersReducedMotion(), lag);
+    },
+    [ballSeconds, syncPhase],
+  );
   return (
     <>
       <defs>
@@ -30,9 +47,12 @@ function Ribbon({
       <path d={CROSSING} fill="none" stroke={backdrop} strokeWidth="24" strokeLinecap="butt" />
       <path d={CROSSING} fill="none" stroke={stroke} strokeWidth="16" strokeLinecap="round" />
       {ball && (
-        <circle className="logo-ball" r="8" fill="#ffffff">
-          <animateMotion dur={`${ballSeconds}s`} repeatCount="indefinite" path={RIBBON} />
-        </circle>
+        <circle
+          className="logo-ball"
+          r="8"
+          fill="#ffffff"
+          ref={startBall}
+        />
       )}
     </>
   );
@@ -45,16 +65,18 @@ export function LoopMark({
   backdrop,
   ball = false,
   ballSeconds,
+  syncPhase = false,
 }: {
   width: number;
   height: number;
   backdrop: string;
   ball?: boolean;
   ballSeconds?: number;
+  syncPhase?: boolean;
 }) {
   return (
     <svg width={width} height={height} viewBox="20 10 200 100" aria-hidden="true">
-      <Ribbon backdrop={backdrop} ball={ball} ballSeconds={ballSeconds} />
+      <Ribbon backdrop={backdrop} ball={ball} ballSeconds={ballSeconds} syncPhase={syncPhase} />
     </svg>
   );
 }
@@ -67,19 +89,21 @@ export function Logo({
   size = "nav",
   tone = "light",
   backdrop,
+  brandSlot,
 }: {
   size?: "nav" | "large";
   tone?: "light" | "dark";
   backdrop?: string;
+  brandSlot?: "header" | "auth" | "flight";
 }) {
   const behind = backdrop ?? (tone === "light" ? "#070D12" : "#ffffff");
   const ink = tone === "light" ? "#ffffff" : "#02070A";
 
   if (size === "nav") {
     return (
-      <span className={`logo logo-${tone}`}>
+      <span className={`logo logo-${tone}`} data-brand-logo={brandSlot}>
         <span className="logo-name">RALLY</span>
-        <LoopMark width={56} height={28} backdrop={behind} ball />
+        <LoopMark width={56} height={28} backdrop={behind} ball syncPhase={Boolean(brandSlot)} />
       </span>
     );
   }

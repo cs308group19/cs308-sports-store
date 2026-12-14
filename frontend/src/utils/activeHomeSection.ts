@@ -1,9 +1,9 @@
 import type { HomeSection } from "../components/layout/Header";
 
 /** Home page sections that have a matching tab in the main header navigation. */
-export type NavHomeSection = "brands" | "sports" | "journal" | "sale";
+export type NavHomeSection = "brands" | "sports" | "guides" | "sale";
 
-export const NAV_HOME_SECTIONS: readonly NavHomeSection[] = ["brands", "sports", "journal", "sale"];
+export const NAV_HOME_SECTIONS: readonly NavHomeSection[] = ["brands", "sports", "guides", "sale"];
 
 /** Viewport Y offset (just below the sticky header) used to decide which section is active. */
 export const NAV_SCROLL_OFFSET = 140;

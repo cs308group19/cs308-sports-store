@@ -7,9 +7,16 @@ import { AuthService } from './auth.service.js';
 describe('AuthService', () => {
   const encryption = new FieldEncryptionService(fakeConfig());
   const createAccount = vi.fn();
-  const service = new AuthService({ createAccount } as never, encryption);
+  const updateProfileDetails = vi.fn();
+  const service = new AuthService(
+    { createAccount, updateProfileDetails } as never,
+    encryption,
+  );
 
-  beforeEach(() => createAccount.mockReset());
+  beforeEach(() => {
+    createAccount.mockReset();
+    updateProfileDetails.mockReset();
+  });
 
   it('always registers a customer', async () => {
     createAccount.mockResolvedValue(
@@ -18,9 +25,7 @@ describe('AuthService', () => {
 
     const result = await service.register({
       fullName: 'Alex',
-      taxId: 'TR-308-58-991',
       email: 'alex@example.com',
-      homeAddress: '12 Main Street',
       password: 'Rally1234',
     });
 
@@ -30,6 +35,33 @@ describe('AuthService', () => {
       email: 'alex@example.com',
       role: 'customer',
     });
+  });
+
+  it('returns the updated profile for the authenticated customer', async () => {
+    const user = makeProfile({ homeAddress: null });
+    const details = { homeAddress: '12 Main Street' };
+    updateProfileDetails.mockResolvedValue({ ...user, ...details });
+
+    await expect(service.updateMe(user, details)).resolves.toEqual({
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+      taxId: null,
+      homeAddress: details.homeAddress,
+    });
+    expect(updateProfileDetails).toHaveBeenCalledExactlyOnceWith(
+      user.id,
+      details,
+    );
+  });
+
+  it('returns the profile without writing for an empty patch', async () => {
+    const user = makeProfile();
+    await expect(service.updateMe(user, {})).resolves.toEqual(
+      service.toMe(user),
+    );
+    expect(updateProfileDetails).not.toHaveBeenCalled();
   });
 
   it('never puts the password or the tax ID in the registration response', async () => {

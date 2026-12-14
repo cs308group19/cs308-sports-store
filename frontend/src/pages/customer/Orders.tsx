@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
+import { DiscountDetails } from "../../components/ui/DiscountDetails";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { Tracker } from "../../components/ui/Tracker";
@@ -30,9 +31,12 @@ export function Orders({
 }) {
   const [orders, setOrders] = useState<OrderHistoryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setError(null);
+    setOrders(null);
     fetchOrderHistory()
       .then((list) => {
         if (active) setOrders(list);
@@ -43,7 +47,7 @@ export function Orders({
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <div className="page orders-page">
@@ -54,7 +58,12 @@ export function Orders({
         </button>
       </div>
 
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <div className="empty" role="alert">
+          <p>{error}</p>
+          <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+        </div>
+      )}
       {!error && orders === null && (
         <div className="order-list">
           <span className="sr-only" role="status">
@@ -119,6 +128,7 @@ export function Orders({
                           Qty {line.quantity} · Paid {money(line.unitPricePaid)} each ·{" "}
                           {money(line.lineTotal)}
                         </small>
+                        <DiscountDetails listPrice={line.unitListPrice} discountRate={line.discountRate} />
                         {line.review && (
                           <small>
                             Your rating: {line.review.rating}/5

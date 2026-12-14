@@ -222,6 +222,20 @@ describe('toInvoiceResponse', () => {
     expect(json).not.toMatch(/cvv|cardNumber/i);
   });
 
+  it('copies emailStatus and treats an unknown value as pending', () => {
+    expect(
+      toInvoiceResponse(makeInvoiceRecord({ emailStatus: 'sent' })).emailStatus,
+    ).toBe('sent');
+    expect(
+      toInvoiceResponse(makeInvoiceRecord({ emailStatus: 'failed' }))
+        .emailStatus,
+    ).toBe('failed');
+    expect(
+      toInvoiceResponse(makeInvoiceRecord({ emailStatus: 'queued' }))
+        .emailStatus,
+    ).toBe('pending');
+  });
+
   it('orders the lines by their id', () => {
     const record = makeInvoiceRecord();
     record.order.items.reverse();

@@ -131,3 +131,29 @@ describe("fetchProductDetail", () => {
     expect(detail).toMatchObject({ id: 3, stock: 0, comments: [comment] });
   });
 });
+
+describe("same-turn public catalogue reads", () => {
+  beforeEach(() => { vi.mocked(apiFetch).mockReset(); });
+  it("coalesces identical reads but fetches fresh stock on the next visit", async () => {
+    vi.mocked(apiFetch).mockResolvedValue([{ ...SHOE }]);
+    await Promise.all([fetchProducts(), fetchProducts({ sort: "popularity" })]);
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    vi.mocked(apiFetch).mockResolvedValueOnce([{ ...SHOE, stock: 0 }]);
+    expect((await fetchProducts())[0].stock).toBe(0);
+  });
+
+  it("keeps different filters separate", async () => {
+    vi.mocked(apiFetch).mockResolvedValue([]);
+    await Promise.all([fetchProducts({ search: "Nike" }), fetchProducts({ search: "Adidas" })]);
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not reuse a failed detail request for a retry", async () => {
+    vi.mocked(apiFetch).mockRejectedValueOnce(new Error("network"));
+    vi.mocked(apiFetch).mockResolvedValue({ ...SHOE, comments: [] });
+    const pair = await Promise.allSettled([fetchProductDetail(3), fetchProductDetail(3)]);
+    expect(pair.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect((await fetchProductDetail(3)).name).toBe(SHOE.name);
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+  });
+});

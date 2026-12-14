@@ -39,6 +39,7 @@ export function makeInvoiceRecord(
     issuedAt: new Date('2026-11-24T10:30:00Z'),
     billedToName: 'Jamie Taylor',
     billedToAddress: '123 Fast Lane, Istanbul',
+    emailStatus: 'pending',
     user: { email: 'jamie@rally.store' },
     order: {
       orderNumber: 'RLY-2026-000042',

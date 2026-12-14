@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getSession = vi.fn();
 vi.mock("./supabase", () => ({ supabase: { auth: { getSession } } }));
 
-const { ApiError, apiFetchFile, filenameFromDisposition } = await import("./api");
+const { ApiError, apiFetch, apiFetchFile, filenameFromDisposition } = await import("./api");
 
 const fetchMock = vi.fn();
 
@@ -46,6 +46,7 @@ describe("apiFetchFile", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("/api/me/invoices/7/pdf", {
       headers: { Authorization: "Bearer token-123" },
+      signal: expect.any(AbortSignal),
     });
     expect(file.filename).toBe("INV-2026-000007.pdf");
     expect(await file.blob.text()).toBe("%PDF-1.3");
@@ -60,7 +61,10 @@ describe("apiFetchFile", () => {
     getSession.mockResolvedValue({ data: { session: null } });
     fetchMock.mockResolvedValue(new Response("x", { status: 200 }));
     await apiFetchFile("/me/invoices/7/pdf");
-    expect(fetchMock).toHaveBeenCalledWith("/api/me/invoices/7/pdf", { headers: {} });
+    expect(fetchMock).toHaveBeenCalledWith("/api/me/invoices/7/pdf", {
+      headers: {},
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it("turns a 404 into an ApiError with the server's message", async () => {
@@ -78,5 +82,51 @@ describe("apiFetchFile", () => {
       status: 0,
       message: expect.stringMatching(/cannot reach the server/i),
     });
+  });
+});
+
+
+describe("owner-bound JSON requests", () => {
+  it("stops a queued request when the current token belongs to another account", async () => {
+    getSession.mockResolvedValue({
+      data: { session: { access_token: "other-token", user: { id: "other-customer" } } },
+    });
+
+    await expect(apiFetch("/me/cart/items", {
+      method: "POST",
+      body: { productId: "3" },
+      expectedUserId: "original-customer",
+    })).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("uses the matching authentication token", async () => {
+    getSession.mockResolvedValue({
+      data: { session: { access_token: "original-token", user: { id: "original-customer" } } },
+    });
+    fetchMock.mockResolvedValue(Response.json({ items: [], total: 0 }));
+
+    await expect(apiFetch("/me/cart", { expectedUserId: "original-customer" })).resolves.toEqual({ items: [], total: 0 });
+    expect(fetchMock).toHaveBeenCalledWith("/api/me/cart", expect.objectContaining({
+      headers: { Authorization: "Bearer original-token" },
+    }));
+  });
+});
+
+describe("API base URL", () => {
+  it("falls back to /api when VITE_API_URL is set but empty", async () => {
+    // An empty value sent every call to the Vite dev server, which answered with index.html.
+    vi.stubEnv("VITE_API_URL", "");
+    vi.resetModules();
+    try {
+      const fresh = await import("./api");
+      fetchMock.mockResolvedValue(Response.json([]));
+
+      await fresh.apiFetch("/categories", { auth: false });
+      expect(fetchMock.mock.calls[0][0]).toBe("/api/categories");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 });

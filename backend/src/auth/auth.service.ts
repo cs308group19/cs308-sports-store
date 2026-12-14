@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { FieldEncryptionService } from '../common/crypto/field-encryption.service.js';
 import { UsersService } from '../users/users.service.js';
 import type { AuthUser } from './auth.types.js';
+import type { ProfileDetailsDto } from './dto/profile-details.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import { UserRole } from './roles.js';
 
@@ -37,6 +38,14 @@ export class AuthService {
       role: UserRole.customer,
     });
     return { id: profile.id, email: profile.email, role: profile.role };
+  }
+
+  async updateMe(user: AuthUser, dto: ProfileDetailsDto): Promise<MeResponse> {
+    if (dto.taxId === undefined && dto.homeAddress === undefined) {
+      return this.toMe(user);
+    }
+    const profile = await this.users.updateProfileDetails(user.id, dto);
+    return this.toMe(profile);
   }
 
   toMe(user: AuthUser): MeResponse {

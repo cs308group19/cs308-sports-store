@@ -5,7 +5,7 @@ import type { Env } from '../config/env.js';
 /** Injection token for the nodemailer transport, so tests can replace it. */
 export const MAIL_TRANSPORT = Symbol('MAIL_TRANSPORT');
 
-/** The one thing the invoice mailer needs from a transport. */
+/** The part of the transporter used by the store's mailers. */
 export type MailTransport = Pick<Transporter, 'sendMail'>;
 
 /**

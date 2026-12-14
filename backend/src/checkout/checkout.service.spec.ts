@@ -1,7 +1,10 @@
 import { ConflictException } from '@nestjs/common';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createCheckoutDb } from '../../test/helpers/checkout-db.js';
+import { fakeConfig } from '../../test/helpers/test-env.js';
+import { FieldEncryptionService } from '../common/crypto/field-encryption.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { TaxIdRequiredException } from './checkout-errors.js';
 import { CheckoutService } from './checkout.service.js';
 
 /**
@@ -36,7 +39,11 @@ const db = createCheckoutDb([
     isActive: true,
   },
 ]);
-const service = new CheckoutService(db.client as unknown as PrismaService);
+const encryption = new FieldEncryptionService(fakeConfig());
+const service = new CheckoutService(
+  db.client as unknown as PrismaService,
+  encryption,
+);
 
 const CUSTOMER = '11111111-1111-4111-8111-111111111111';
 const OTHER_CUSTOMER = '22222222-2222-4222-8222-222222222222';
@@ -45,6 +52,11 @@ const DELIVERY = {
   deliveryAddress: '123 Fast Lane, Istanbul',
 };
 const CARD = { cardBrand: 'Visa', cardLast4: '4242' };
+const TAX_ID = 'TR-308-58-991';
+const EXISTING_PROFILE = {
+  taxIdEncrypted: encryption.encrypt('TR-OLD-308'),
+  homeAddress: 'Existing address, Istanbul',
+};
 
 /** 2 shoes at 90.00 after the 10% discount and 1 pair of socks at 12.00. */
 const BOTH_LINES = [
@@ -67,7 +79,11 @@ const SOCKS_REVIEWED = {
   totalCents: 2_096,
 };
 
-beforeEach(() => db.reset());
+beforeEach(() => {
+  db.reset();
+  db.state.profiles.set(CUSTOMER, { ...EXISTING_PROFILE });
+  db.state.profiles.set(OTHER_CUSTOMER, { ...EXISTING_PROFILE });
+});
 
 /** Everything an approved order writes is still empty, and stock and cart are untouched. */
 function expectNothingWritten(cartBefore: { productId: bigint; quantity: number }[]) {
@@ -82,6 +98,43 @@ function expectNothingWritten(cartBefore: { productId: bigint; quantity: number 
 }
 
 describe('CheckoutService.placeOrder, approved payment', () => {
+  it.each([
+    ['both fields missing', { taxIdEncrypted: null, homeAddress: null }],
+    ['only tax ID missing', { ...EXISTING_PROFILE, taxIdEncrypted: null }],
+    ['only address missing', { ...EXISTING_PROFILE, homeAddress: null }],
+    ['both fields set', EXISTING_PROFILE],
+  ] as const)(
+    'fills only the missing profile details when %s',
+    async (_description, profile) => {
+      db.state.profiles.set(CUSTOMER, { ...profile });
+      db.fillCart(CUSTOMER, BOTH_LINES);
+
+      await service.placeOrder(CUSTOMER, DELIVERY, CARD, BOTH_REVIEWED, TAX_ID);
+
+      const updated = db.state.profiles.get(CUSTOMER)!;
+      expect(encryption.decrypt(updated.taxIdEncrypted!)).toBe(
+        profile.taxIdEncrypted ? 'TR-OLD-308' : TAX_ID,
+      );
+      expect(updated.homeAddress).toBe(
+        profile.homeAddress ?? DELIVERY.deliveryAddress,
+      );
+      expect(db.state.orders[0]).not.toHaveProperty('taxId');
+      expect(db.state.invoices[0]).not.toHaveProperty('taxId');
+    },
+  );
+
+  it('copies the delivery address when a tax ID is already on file and omitted from checkout', async () => {
+    db.state.profiles.set(CUSTOMER, { ...EXISTING_PROFILE, homeAddress: null });
+    db.fillCart(CUSTOMER, BOTH_LINES);
+
+    await service.placeOrder(CUSTOMER, DELIVERY, CARD, BOTH_REVIEWED);
+
+    expect(db.state.profiles.get(CUSTOMER)).toEqual({
+      taxIdEncrypted: EXISTING_PROFILE.taxIdEncrypted,
+      homeAddress: DELIVERY.deliveryAddress,
+    });
+  });
+
   it('returns the order number and the ids of the order and the invoice', async () => {
     db.fillCart(CUSTOMER, BOTH_LINES);
 
@@ -241,6 +294,35 @@ describe('CheckoutService.placeOrder, approved payment', () => {
 });
 
 describe('CheckoutService.placeOrder, refused orders change nothing', () => {
+  it('requires the tax ID when there is none on file', async () => {
+    const profile = { taxIdEncrypted: null, homeAddress: null };
+    db.state.profiles.set(CUSTOMER, profile);
+    db.fillCart(CUSTOMER, BOTH_LINES);
+
+    await expect(
+      service.placeOrder(CUSTOMER, DELIVERY, CARD, BOTH_REVIEWED),
+    ).rejects.toThrow(TaxIdRequiredException);
+
+    expectNothingWritten(BOTH_LINES);
+    expect(db.state.profiles.get(CUSTOMER)).toEqual(profile);
+  });
+
+  it('rolls back the order and profile changes if saving the home address fails', async () => {
+    const profile = { taxIdEncrypted: null, homeAddress: null };
+    db.state.profiles.set(CUSTOMER, { ...profile });
+    db.fillCart(CUSTOMER, BOTH_LINES);
+    const update = db.tx.profile.updateMany.getMockImplementation()!;
+    db.tx.profile.updateMany.mockImplementationOnce(update);
+    db.tx.profile.updateMany.mockRejectedValueOnce(new Error('Write failed'));
+
+    await expect(
+      service.placeOrder(CUSTOMER, DELIVERY, CARD, BOTH_REVIEWED, TAX_ID),
+    ).rejects.toThrow('Write failed');
+
+    expectNothingWritten(BOTH_LINES);
+    expect(db.state.profiles.get(CUSTOMER)).toEqual(profile);
+  });
+
   it('refuses a quantity above the stock with 409 and rolls back the products already taken', async () => {
     // The shoes are taken first (lower id), then the socks fail: the shoes must be put back.
     const cart = [

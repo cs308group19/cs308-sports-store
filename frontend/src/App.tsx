@@ -1,21 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { ProductSort } from "./services/productApi";
+import { productStub } from "./utils/productStub";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
 import { addCartItem, cartErrorMessage, fetchCart, mergeGuestCart, removeCartItem, setCartQuantity } from "./services/cartApi";
-import { type View, roleDefaults, roleNav, staffViews } from "./app/navigation";
+import { type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
 import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
 import type { SessionUser } from "./auth/types";
+import { guideBySlug } from "./content/guides";
 import { Footer } from "./components/layout/Footer";
 import { Header, type HomeSection } from "./components/layout/Header";
+import { BrandLogoFlight, type LogoFlight } from "./components/ui/BrandLogoFlight";
 import { Button } from "./components/ui/Button";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { Skeleton } from "./components/ui/Skeleton";
 import { Toast, type ToastContent } from "./components/ui/Toast";
 import { AuthPage } from "./pages/auth/AuthPage";
 import { Cart } from "./pages/customer/Cart";
 import { Checkout } from "./pages/customer/Checkout";
+import { GuidePage } from "./pages/customer/GuidePage";
 import { Home } from "./pages/customer/Home";
 import { Invoice } from "./pages/customer/Invoice";
 import { Orders } from "./pages/customer/Orders";
@@ -25,8 +31,12 @@ import { ReviewForm } from "./pages/customer/ReviewForm";
 import { Shop } from "./pages/customer/Shop";
 import { Wishlist } from "./pages/customer/Wishlist";
 import { useHomeSectionSpy } from "./hooks/useHomeSectionSpy";
+import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "./hooks/useMediaQuery";
+import { consumePurchasedStock, rememberPurchasedStock } from "./utils/purchaseFeedback";
+import { createCartQueue, nextCartQuantity } from "./utils/cartUpdates";
 import { scrollToSection } from "./utils/scrollToSection";
 import { isInWishlist, toggleWishlistItem } from "./utils/wishlist";
+import { readBrandLogoRect } from "./utils/logoFlight";
 import { Deliveries } from "./pages/product-manager/Deliveries";
 import { ProductManagement } from "./pages/product-manager/ProductManagement";
 import { ReviewQueue } from "./pages/product-manager/ReviewQueue";
@@ -40,47 +50,119 @@ import { SupportRequestPage } from "./pages/customer/SupportRequestPage";
 import { SupportRequests } from "./pages/customer/SupportRequests";
 import { linkGuestRequests, type SupportId } from "./services/supportApi";
 import { openCount } from "./utils/supportList";
+import { guidePath } from "./utils/guideRoutes";
 import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
+
+const EMPTY_CART: CartView = { items: [], total: 0 };
+
+type CartOwner = { userId: string | null; cart: CartView };
 
 interface CheckoutInvoice {
   id: string;
   customerId: string;
 }
 
-/** The page an address opens: the login page, a support page (SCRUM-116) or home. */
-function pageOf(location: Location): { view: View; support: SupportRoute | null } {
-  const support = parseSupportPath(location.pathname, location.search);
-  if (support) {
-    return { view: support.requestId === null ? "support-requests" : "support-request", support };
-  }
-  return { view: location.pathname === "/auth" ? "login" : "home", support: null };
-}
-
 export default function App() {
   const { user, loading, signOut } = useAuth();
   const role: Role = user?.role ?? "Customer";
   const [view, setView] = useState<View>(() => pageOf(window.location).view);
+  const viewRef = useRef<View>(view);
+  viewRef.current = view;
+  const flightIdRef = useRef(0);
+  const [logoFlight, setLogoFlight] = useState<LogoFlight | null>(null);
+  const clearLogoFlight = useCallback(
+    (id: number) => setLogoFlight((current) => (current?.id === id ? null : current)),
+    [],
+  );
+  const switchView = useCallback((next: View) => {
+    const current = viewRef.current;
+    if (current === next) {
+      setView(next);
+      return;
+    }
+    const enteringAuth = current !== "login" && next === "login";
+    const leavingAuth = current === "login" && next !== "login";
+    if ((enteringAuth || leavingAuth) && !prefersReducedMotion()) {
+      const from = readBrandLogoRect(enteringAuth ? "header" : "auth");
+      if (from) {
+        flightIdRef.current += 1;
+        setLogoFlight({
+          id: flightIdRef.current,
+          from,
+          target: enteringAuth ? "auth" : "header",
+          backdrop: enteringAuth ? "#02070A" : "#070D12",
+        });
+      } else {
+        setLogoFlight(null);
+      }
+    } else {
+      setLogoFlight(null);
+    }
+    viewRef.current = next;
+    setView(next);
+  }, []);
   /** SCRUM-116. The request on the support page, and the token of the emailed link to it. */
   const [supportRoute, setSupportRoute] = useState<SupportRoute>(
     () => pageOf(window.location).support ?? { requestId: null, linkToken: null },
   );
   const [supportNotice, setSupportNotice] = useState<string | null>(null);
+  /** SCRUM-134. The slug of the guide on the guide page. */
+  const [guideSlug, setGuideSlug] = useState<string | null>(() => pageOf(window.location).guide);
   /** Staff accounts have no support requests of their own. */
   const support = useSupportList(user?.id ?? null, !loading && role === "Customer");
   const [returnTo, setReturnTo] = useState<View>("home");
   const [authOrigin, setAuthOrigin] = useState<View>("home");
   /** The product on the product page; set by openProduct. */
   const [selected, setSelected] = useState<Product | null>(null);
-  const [cart, setCart] = useState<CartView>({ items: [], total: 0 });
-  const [cartLoad, setCartLoad] = useState<{ userId: string; status: "ready" | "failed" } | null>(null);
+  const cartOwner = useMemo<CartOwner>(() => ({ userId: user?.id ?? null, cart: EMPTY_CART }), [loading, user?.id]);
+  const activeCartOwner = useRef<CartOwner | null>(cartOwner);
+  useLayoutEffect(() => {
+    activeCartOwner.current = cartOwner;
+    return () => { activeCartOwner.current = null; };
+  }, [cartOwner]);
+  const [cartQueue] = useState(createCartQueue);
+  const [cartSnapshot, setCartSnapshot] = useState<{ owner: CartOwner; cart: CartView } | null>(null);
+  const cart = cartSnapshot?.owner === cartOwner ? cartSnapshot.cart : EMPTY_CART;
+  const [cartMutationCount, setCartMutationCount] = useState(0);
+  const applyCart = (updated: CartView) => {
+    // Keep the queued guest writes coherent while they drain ahead of the login merge.
+    cartOwner.cart = updated;
+    if (activeCartOwner.current === cartOwner) setCartSnapshot({ owner: cartOwner, cart: updated });
+  };
+  const purchasedStock = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    purchasedStock.current.clear();
+  }, [user?.id]);
+  const onFreshProduct = useCallback(
+    (product: Product) => consumePurchasedStock(purchasedStock.current, product),
+    [],
+  );
+  const [cartLoad, setCartLoad] = useState<{ owner: CartOwner; status: "ready" | "failed" } | null>(null);
   const [cartRetry, setCartRetry] = useState(0);
   const [reviewTarget, setReviewTarget] = useState<{ customerId: string; line: OrderHistoryLine } | null>(null);
   const [checkoutInvoice, setCheckoutInvoice] = useState<CheckoutInvoice | null>(null);
   const [catalogueVersion, setCatalogueVersion] = useState(0);
   const [wishlist, setWishlist] = useState<Product[]>([]);
+  // Guest saves can follow sign-in, but a signed-in customer's list ends with their session.
+  const wishlistOwner = useRef(user?.id);
+  useLayoutEffect(() => {
+    if (wishlistOwner.current && wishlistOwner.current !== user?.id) setWishlist([]);
+    wishlistOwner.current = user?.id;
+  }, [user?.id]);
+  // Separate Shop entries can be adjacent in history. Each owns its own filter controls.
+  const [shopEntry, setShopEntry] = useState(0);
+  const [shopSort, setShopSort] = useState<ProductSort>("popularity");
   const [shopCategory, setShopCategory] = useState("");
   const [shopSearch, setShopSearch] = useState("");
   const [toast, setToast] = useState<ToastContent | null>(null);
+  const reducedMotion = useMediaQuery(REDUCED_MOTION);
+  useLayoutEffect(() => {
+    if (reducedMotion) {
+      setToast((current) => current && "review" in current && current.animate
+        ? { ...current, animate: false }
+        : current);
+    }
+  }, [reducedMotion]);
   const toastTimer = useRef(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   /** A home page section waiting to be scrolled to once the home page has its products. */
@@ -88,17 +170,31 @@ export default function App() {
   const { activeSection, selectSection, startSettle } = useHomeSectionSpy(view === "home", homeSection);
 
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       setCheckoutInvoice(null);
       setReviewTarget(null);
       const page = pageOf(window.location);
       if (page.support) setSupportRoute(page.support);
+      if (page.guide) setGuideSlug(page.guide);
       setSupportNotice(null);
-      setView(page.view);
+      // Only restore public catalogue pages. Account and support navigation stay separate.
+      const entry = window.location.pathname === "/" ? event.state : null;
+      if (entry?.shop) {
+        setShopEntry((key) => key + 1);
+        setShopCategory(entry.shop.category);
+        setShopSearch(entry.shop.search);
+        setShopSort(entry.shop.sort);
+        switchView("shop");
+      } else if (entry?.productId && /^\d+$/.test(entry.productId)) {
+        setSelected(productStub({ id: entry.productId, name: "", price: 0, image: "" }));
+        switchView("product");
+      } else {
+        switchView(page.view);
+      }
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [switchView]);
 
   // After a page reload, send a signed-in staff member straight to their dashboard.
   const restoredSession = useRef(false);
@@ -106,24 +202,35 @@ export default function App() {
     if (loading || restoredSession.current) return;
     restoredSession.current = true;
     // An emailed support link opens its page for anyone.
-    if (user && user.role !== "Customer" && view !== "support-request") {
-      setView(roleDefaults[user.role]);
+    if (user && user.role !== "Customer" && view !== "login" && view !== "support-request") {
+      switchView(roleDefaults[user.role]);
     }
-  }, [loading, user]);
+  }, [loading, user, view, switchView]);
+
+  useEffect(() => {
+    if (loading || view !== "login") return;
+    const destination = replaceSignedInLogin(user?.role, returnTo, supportRoute.requestId);
+    if (destination !== null) switchView(destination);
+  }, [loading, user, view, returnTo, supportRoute.requestId, switchView]);
 
   // If the session ends while a staff page, orders or the profile is open (expired or revoked),
   // leave that page.
   useEffect(() => {
     if (!loading && !user && (staffViews.has(view) || view === "orders" || view === "profile" || view === "review"))
-      setView("home");
-  }, [loading, user, view]);
+      switchView("home");
+  }, [loading, user, view, switchView]);
 
   useEffect(() => {
     setCheckoutInvoice((invoice) => invoice?.customerId === user?.id ? invoice : null);
     setReviewTarget((target) => target?.customerId === user?.id ? target : null);
   }, [user?.id]);
 
-  const navigate = (next: View, invoice: CheckoutInvoice | null = null, smooth = true) => {
+  // SCRUM-118. A new page starts at the top at once. Scrolling up slowly while the new page draws
+  // showed the bottom of a short page for a moment, and the footer jumped about.
+  const navigate = (next: View, invoice: CheckoutInvoice | null = null, _smooth = true) => {
+    // SCRUM-118. "Added to your cart" belongs to the page it was said on: on a phone it would sit
+    // over the Log in button of the next page. "View cart" itself comes through here too.
+    setToast((current) => (current && "added" in current ? null : current));
     setCheckoutInvoice(invoice);
     setHomeSection(null);
     selectSection(null);
@@ -132,19 +239,19 @@ export default function App() {
     if ((next === "checkout" || next === "orders" || next === "profile") && !user) {
       setAuthOrigin((current) => (view === "login" ? current : view));
       setReturnTo(next);
-      setView("login");
+      switchView("login");
       if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
       setMobileOpen(false);
-      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
       return;
     }
     if (staffViews.has(next) && (!user || user.role === "Customer")) {
       setAuthOrigin((current) => (view === "login" ? current : view));
       setReturnTo(next);
-      setView("login");
+      switchView("login");
       if (window.location.pathname !== "/auth") window.history.pushState({}, "", "/auth");
       setMobileOpen(false);
-      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
       return;
     }
     if (next === "login") {
@@ -153,10 +260,12 @@ export default function App() {
       setReturnTo(origin);
     }
     if (next === "shop") {
+      setShopEntry((key) => key + 1);
+      setShopSort("popularity");
       setShopCategory("");
       setShopSearch("");
     }
-    setView(next);
+    switchView(next);
     // The list has its own address, so it can be reloaded.
     if (next === "support-requests") setSupportRoute({ requestId: null, linkToken: null });
     window.history.pushState(
@@ -168,10 +277,12 @@ export default function App() {
           ? supportPath()
           : next === "support-request"
             ? supportPath(supportRoute.requestId)
-            : "/",
+            : next === "guide" && guideSlug
+              ? guidePath(guideSlug)
+              : "/",
     );
     setMobileOpen(false);
-    window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "instant" });
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   /** Scrolls to a section of the home page, opening the home page first when needed. */
@@ -192,10 +303,10 @@ export default function App() {
     setSupportNotice(notice);
     setHomeSection(null);
     selectSection(null);
-    setView("support-request");
+    switchView("support-request");
     window.history.pushState({}, "", supportPath(id));
     setMobileOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   /** The emailed link was used (or cannot work): its token leaves the address bar. */
@@ -208,7 +319,7 @@ export default function App() {
   const finishAuthentication = (account: SessionUser) => {
     const destination = account.role === "Customer" ? returnTo : roleDefaults[account.role];
     const next = staffViews.has(destination) && account.role === "Customer" ? "home" : destination;
-    setView(next);
+    switchView(next);
     window.history.replaceState(
       {},
       "",
@@ -216,7 +327,9 @@ export default function App() {
         ? supportPath()
         : next === "support-request"
           ? supportPath(supportRoute.requestId)
-          : "/",
+          : next === "guide" && guideSlug
+            ? guidePath(guideSlug)
+            : "/",
     );
     window.scrollTo({ top: 0, behavior: "instant" });
     notify(`Welcome, ${account.name}`);
@@ -226,7 +339,7 @@ export default function App() {
     setMobileOpen(false);
     await signOut();
     setReviewTarget(null);
-    setView("home");
+    switchView("home");
     window.history.pushState({}, "", "/");
     notify("You have been logged out");
   };
@@ -239,61 +352,68 @@ export default function App() {
 
   const notify = (message: string) => showToast({ message });
 
-  // Load the cart on page load and after login. A guest cart is merged into the customer cart first.
+  // Load the cart on page load and after login, after any pending guest writes.
   useEffect(() => {
-    if (loading) return;
+    if (loading || role !== "Customer") return;
     let cancelled = false;
     setCartLoad(null);
-    void (async () => {
-      // SCRUM-116. This browser's guest support requests move to the account the same way the
-      // guest cart does. A failure only leaves them for the next sign-in.
-      if (user?.role === "Customer") void linkGuestRequests().catch(() => undefined);
+    if (cartOwner.userId) void linkGuestRequests().catch(() => undefined);
+    void cartQueue.enqueue(async () => {
+      if (cancelled || activeCartOwner.current !== cartOwner) return;
       try {
-        if (user) await mergeGuestCart();
-        const currentCart = await fetchCart(Boolean(user));
-        if (cancelled) return;
-        setCart(currentCart);
-        if (user) setCartLoad({ userId: user.id, status: "ready" });
+        const updated = cartOwner.userId
+          ? await mergeGuestCart(cartOwner.userId)
+          : await fetchCart(null);
+        if (cancelled || activeCartOwner.current !== cartOwner) return;
+        applyCart(updated);
+        setCartLoad({ owner: cartOwner, status: "ready" });
       } catch (error) {
-        if (cancelled) return;
-        if (user) setCartLoad({ userId: user.id, status: "failed" });
+        if (cancelled || activeCartOwner.current !== cartOwner) return;
+        setCartLoad({ owner: cartOwner, status: "failed" });
         notify(cartErrorMessage(error));
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // The cart depends on who is signed in, not on the rest of the user object.
-  }, [loading, user?.id, cartRetry]);
+    });
+    return () => { cancelled = true; };
+  }, [loading, role, cartOwner, cartQueue, cartRetry]);
 
-  const addToCart = async (product: Product) => {
-    try {
-      setCart(await addCartItem(product.id, Boolean(user)));
-      showToast({ added: product });
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 400 || error.status === 409)) {
-        // SCRUM-15. Stock may have changed in another session; refresh visible catalogue data.
-        setCatalogueVersion((version) => version + 1);
+  const mutateCart = (run: () => Promise<CartView | null>, onUpdated?: (cart: CartView) => void) => {
+    setCartMutationCount((count) => count + 1);
+    return cartQueue.enqueue(async () => {
+      try {
+        // Old guest writes still belong to this browser's guest cart. A stale signed-in write
+        // must never be sent with a different account's access token.
+        if (cartOwner.userId && activeCartOwner.current !== cartOwner) return;
+        const updated = await run();
+        if (updated === null) return;
+        if (activeCartOwner.current === cartOwner) onUpdated?.(updated);
+        applyCart(updated);
+      } catch (error) {
+        if (activeCartOwner.current !== cartOwner) return;
+        if (error instanceof ApiError && [400, 404, 409].includes(error.status)) {
+          setCatalogueVersion((version) => version + 1);
+          const refreshed = await fetchCart(cartOwner.userId).catch(() => null);
+          if (refreshed) applyCart(refreshed);
+        }
+        if (activeCartOwner.current === cartOwner) notify(cartErrorMessage(error));
+      } finally {
+        setCartMutationCount((count) => count - 1);
       }
-      notify(cartErrorMessage(error));
-    }
+    });
   };
 
-  const changeCartQuantity = async (productId: string, quantity: number) => {
-    try {
-      setCart(await setCartQuantity(productId, quantity, Boolean(user)));
-    } catch (error) {
-      notify(cartErrorMessage(error));
-    }
-  };
+  const addToCart = (product: Product) => mutateCart(
+    () => addCartItem(product.id, cartOwner.userId),
+    () => showToast({ added: product }),
+  );
 
-  const removeFromCart = async (productId: string) => {
-    try {
-      setCart(await removeCartItem(productId, Boolean(user)));
-    } catch (error) {
-      notify(cartErrorMessage(error));
-    }
-  };
+  const changeCartQuantity = (productId: string, delta: -1 | 1, onUpdated: (cart: CartView) => void) =>
+    mutateCart(async () => {
+      const line = cartOwner.cart.items.find((item) => item.productId === productId);
+      const quantity = line ? nextCartQuantity(line, delta) : null;
+      return quantity === null ? null : setCartQuantity(productId, quantity, cartOwner.userId);
+    }, onUpdated);
+
+  const removeFromCart = (productId: string) => mutateCart(() => removeCartItem(productId, cartOwner.userId));
 
   /** Opens the shop on one category (slug from GET /api/categories). */
   const openCategory = (slug: string) => {
@@ -317,6 +437,28 @@ export default function App() {
     navigate("product");
   };
 
+  /** SCRUM-134. Opens one guide on its own address, at the top of the page. */
+  const openGuide = (slug: string) => {
+    if (!guideBySlug(slug)) return;
+    setToast((current) => (current && "added" in current ? null : current));
+    setCheckoutInvoice(null);
+    setReviewTarget(null);
+    setHomeSection(null);
+    selectSection(null);
+    setGuideSlug(slug);
+    switchView("guide");
+    window.history.pushState({}, "", guidePath(slug));
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  if (loading || (view === "login" && user))
+    return (
+      <div className="app app--shop app--booting" aria-busy="true">
+        <span className="spinner" role="status" aria-label="Loading" />
+      </div>
+    );
+
   const screen = (() => {
     if (view === "home")
       return (
@@ -324,6 +466,7 @@ export default function App() {
           openShop={() => navigate("shop")}
           openCategory={openCategory}
           openBrand={openBrand}
+          openGuide={openGuide}
           openProduct={openProduct}
           addToCart={addToCart}
           section={homeSection}
@@ -331,10 +474,34 @@ export default function App() {
           refreshKey={catalogueVersion}
         />
       );
+    if (view === "guide") {
+      const guide = guideSlug ? guideBySlug(guideSlug) : undefined;
+      if (guide)
+        return (
+          <GuidePage
+            key={guide.slug}
+            guide={guide}
+            openGuide={openGuide}
+            openCategory={openCategory}
+            openProduct={openProduct}
+            addToCart={addToCart}
+            backToGuides={() => goToSection("guides")}
+          />
+        );
+      // Only known guides reach this view (pageOf and openGuide check the slug).
+      return null;
+    }
     if (view === "shop")
       return (
         <Shop
-          openProduct={openProduct}
+          key={shopEntry}
+          initialSort={shopSort}
+          openProduct={(item, shop) => {
+            // Back should reopen the same search, not the home page. Re-fetch live prices and stock.
+            window.history.replaceState({ shop }, "");
+            openProduct(item);
+            window.history.replaceState({ productId: item.id }, "");
+          }}
           addToCart={addToCart}
           initialCategory={shopCategory}
           initialSearch={shopSearch}
@@ -344,7 +511,7 @@ export default function App() {
     if (view === "product" && selected)
       return (
         <ProductDetail
-          key={selected.id}
+          key={`${user?.id ?? "guest"}:${selected.id}`}
           product={selected}
           addToCart={addToCart}
           inWishlist={isInWishlist(wishlist, selected.id)}
@@ -357,13 +524,16 @@ export default function App() {
           openCategory={openCategory}
           openBrand={openBrand}
           refreshKey={catalogueVersion}
+          onFreshProduct={onFreshProduct}
         />
       );
     if (view === "cart")
       return (
         <Cart
+          key={user?.id ?? "guest"}
           cart={cart}
           changeQuantity={changeCartQuantity}
+          mutating={cartMutationCount > 0}
           removeItem={removeFromCart}
           navigate={navigate}
           openProduct={openProduct}
@@ -374,22 +544,33 @@ export default function App() {
         <AuthPage
           onAuthenticated={finishAuthentication}
           onCancel={() => navigate(authOrigin === "login" ? "home" : authOrigin)}
+          logoHidden={logoFlight?.target === "auth"}
         />
       );
     if (view === "checkout") {
-      const status = cartLoad?.userId === user?.id ? cartLoad?.status : undefined;
+      const status = cartLoad?.owner === cartOwner ? cartLoad.status : undefined;
       if (user?.role === "Customer" && !loading && status === "ready") {
         return (
           <Checkout
             key={user.id}
             cart={cart}
             customer={user}
+            onOrderPlaced={(lines) => rememberPurchasedStock(purchasedStock.current, lines)}
             onSuccess={(id) => {
-              setCart({ items: [], total: 0 });
+              applyCart(EMPTY_CART);
               setCatalogueVersion((version) => version + 1);
               navigate("invoice", { id, customerId: user.id });
             }}
-            onCartRefresh={setCart}
+            refreshCart={() => cartQueue.enqueue(async () => {
+              if (activeCartOwner.current !== cartOwner) return false;
+              const refreshed = await fetchCart(user.id).catch(() => null);
+              if (activeCartOwner.current !== cartOwner) return false;
+              setCatalogueVersion((version) => version + 1);
+              if (!refreshed) return false;
+              applyCart(refreshed);
+              return true;
+            })}
+            openOrders={() => navigate("orders")}
             backToCart={() => navigate("cart")}
           />
         );
@@ -488,7 +669,14 @@ export default function App() {
         />
       );
     if (view === "review" && user?.role === "Customer" && reviewTarget?.customerId === user.id)
-      return <ReviewForm key={reviewTarget.line.id} line={reviewTarget.line} notify={notify} backToOrders={() => navigate("orders")} />;
+      return (
+        <ReviewForm
+          key={`${user.id}:${reviewTarget.line.id}`}
+          line={reviewTarget.line}
+          onSaved={(review) => showToast({ review, animate: !prefersReducedMotion() }, 4000)}
+          backToOrders={() => navigate("orders")}
+        />
+      );
     if (view === "review")
       return (
         <div className="page narrow">
@@ -519,8 +707,6 @@ export default function App() {
     return <SupportDesk notify={notify} />;
   })();
 
-  if (loading) return <div className="app app--shop" aria-busy="true" />;
-
   return (
     <div className={`app ${staffViews.has(view) ? "app--staff" : "app--shop"}`}>
       <Header
@@ -537,22 +723,32 @@ export default function App() {
         onAccountMenu={support.reload}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
+        logoHidden={logoFlight?.target === "header"}
       />
       {/* Every shop page except the home page sits on two soft glows. */}
-      <main className={view !== "home" && !staffViews.has(view) ? "glow-page" : undefined}>{screen}</main>
+      <main className={view !== "home" && !staffViews.has(view) ? "glow-page" : undefined}>
+        {/* SCRUM-118. A page that fails to draw shows a message with "Try again"; the header, the
+            footer and the chat stay. Opening another page starts it over. */}
+        <ErrorBoundary resetKey={`${view}:${supportRoute.requestId ?? ""}:${view === "guide" ? guideSlug : ""}:${user?.id ?? ""}`}>
+          {screen}
+        </ErrorBoundary>
+      </main>
       {role === "Customer" && (
         <Footer navigate={navigate} openCategory={openCategory} goToSection={goToSection} signedIn={Boolean(user)} />
       )}
       {/* Rally is for shoppers: staff pages and staff accounts have no chat bubble. */}
       {role === "Customer" && !staffViews.has(view) && (
-        <RallyAssistant
-          userId={user?.id ?? null}
-          name={user ? firstName(user.name) : undefined}
-          openProduct={openProduct}
-          openSupportRequests={() => navigate("support-requests")}
-        />
+        <ErrorBoundary what="chat">
+          <RallyAssistant
+            userId={user?.id ?? null}
+            name={user ? firstName(user.name) : undefined}
+            openProduct={openProduct}
+            openSupportRequests={() => navigate("support-requests")}
+          />
+        </ErrorBoundary>
       )}
       {toast && <Toast toast={toast} onViewCart={() => navigate("cart")} />}
+      {logoFlight && <BrandLogoFlight flight={logoFlight} onDone={clearLogoFlight} />}
     </div>
   );
 }

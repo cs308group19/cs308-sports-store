@@ -22,15 +22,19 @@ export interface OrderHistoryRecord {
     productName: string;
     productModel: string | null;
     quantity: number;
+    unitListPrice: DecimalLike;
+    discountRate: DecimalLike;
     unitPricePaid: DecimalLike;
     lineTotal: DecimalLike;
-    product: { imageUrl: string | null };
+    product: {
+      imageUrl: string | null;
+      reviews: Array<{
+        rating: number;
+        comment: string | null;
+        commentStatus: ReviewStatus;
+      }>;
+    };
     deliveries: Array<{ id: bigint }>;
-    review: {
-      rating: number;
-      comment: string | null;
-      commentStatus: ReviewStatus;
-    } | null;
   }>;
 }
 
@@ -40,6 +44,7 @@ function isOrderHistoryStatus(value: string): value is OrderHistoryStatus {
 
 /** The line is shown as the customer paid for it. The product name is the one stored on the order, so a later rename does not change it. */
 function toLine(item: OrderHistoryRecord['items'][number]): OrderHistoryLine {
+  const review = item.product.reviews[0] ?? null;
   return {
     id: catalogueId(item.id),
     productId: catalogueId(item.productId),
@@ -47,18 +52,19 @@ function toLine(item: OrderHistoryRecord['items'][number]): OrderHistoryLine {
     model: item.productModel,
     imageUrl: item.product.imageUrl,
     quantity: item.quantity,
+    unitListPrice: roundToCents(toNumber(item.unitListPrice)),
+    discountRate: toNumber(item.discountRate),
     unitPricePaid: roundToCents(toNumber(item.unitPricePaid)),
     lineTotal: roundToCents(toNumber(item.lineTotal)),
     delivered: item.deliveries.length > 0,
-    review: item.review
+    review: review
       ? {
-          rating: item.review.rating,
-          hasComment: item.review.comment !== null,
+          rating: review.rating,
+          hasComment: review.comment !== null,
           commentStatus:
-            item.review.comment === null ||
-            item.review.commentStatus === 'not_applicable'
+            review.comment === null || review.commentStatus === 'not_applicable'
               ? null
-              : item.review.commentStatus,
+              : review.commentStatus,
         }
       : null,
   };

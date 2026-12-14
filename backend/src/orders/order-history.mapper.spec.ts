@@ -21,11 +21,12 @@ describe('toOrderHistoryItem', () => {
         productName: 'Court Vision Elite',
         productModel: 'CV-ELT-25',
         quantity: 2,
+        unitListPrice: '145.75',
+        discountRate: '0.00',
         unitPricePaid: '145.75',
         lineTotal: '291.50',
-        product: { imageUrl: null },
+        product: { imageUrl: null, reviews: [] },
         deliveries: [],
-        review: null,
       },
     ],
     ...overrides,
@@ -47,6 +48,8 @@ describe('toOrderHistoryItem', () => {
           model: 'CV-ELT-25',
           imageUrl: null,
           quantity: 2,
+          unitListPrice: 145.75,
+          discountRate: 0,
           unitPricePaid: 145.75,
           lineTotal: 291.5,
           delivered: false,
@@ -73,11 +76,12 @@ describe('toOrderHistoryItem', () => {
             productName: 'Old name',
             productModel: null,
             quantity: 1,
+            unitListPrice: '10',
+            discountRate: '0',
             unitPricePaid: '10',
             lineTotal: '10',
-            product: { imageUrl: '/photo.webp' },
+            product: { imageUrl: '/photo.webp', reviews: [] },
             deliveries: [],
-            review: null,
           },
         ],
       }),
@@ -115,10 +119,15 @@ describe('toOrderHistoryItem', () => {
         items: [
           {
             ...line,
-            review: {
-              rating: 4,
-              comment: 'Legacy text',
-              commentStatus: 'not_applicable',
+            product: {
+              imageUrl: null,
+              reviews: [
+                {
+                  rating: 4,
+                  comment: 'Legacy text',
+                  commentStatus: 'not_applicable',
+                },
+              ],
             },
           },
         ],
@@ -129,6 +138,32 @@ describe('toOrderHistoryItem', () => {
       hasComment: true,
       commentStatus: null,
     });
+  });
+
+  it('attaches the customer review to every line for that product', () => {
+    const line = record().items[0];
+    const ratedProduct = {
+      imageUrl: null,
+      reviews: [
+        {
+          rating: 5,
+          comment: null,
+          commentStatus: 'not_applicable' as const,
+        },
+      ],
+    };
+    const item = toOrderHistoryItem(
+      record({
+        items: [
+          { ...line, id: 21n, deliveries: [{ id: 1n }], product: ratedProduct },
+          { ...line, id: 23n, deliveries: [{ id: 2n }], product: ratedProduct },
+        ],
+      }),
+    );
+    expect(item.items.map((l) => l.review)).toEqual([
+      { rating: 5, hasComment: false, commentStatus: null },
+      { rating: 5, hasComment: false, commentStatus: null },
+    ]);
   });
 
   it('sends large BIGINT ids as strings so no digits are lost', () => {

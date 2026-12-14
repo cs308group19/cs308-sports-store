@@ -499,8 +499,8 @@ describe('Support attachments (e2e)', () => {
       await t.claim(id);
       // Closed by the customer while the agent's upload is being stored.
       const put = t.store.put.bind(t.store);
-      vi.spyOn(t.store, 'put').mockImplementation(async (data, mimeType) => {
-        const key = await put(data, mimeType);
+      vi.spyOn(t.store, 'put').mockImplementation(async (data) => {
+        const key = await put(data);
         t.db.conversation(id).status = 'closed';
         return key;
       });
@@ -515,13 +515,13 @@ describe('Support attachments (e2e)', () => {
       const { id, token } = await t.guestRequest();
       const put = t.store.put.bind(t.store);
       let calls = 0;
-      vi.spyOn(t.store, 'put').mockImplementation(async (data, mimeType) => {
+      vi.spyOn(t.store, 'put').mockImplementation(async (data) => {
         if (++calls === 2) {
           throw Object.assign(new Error('disk full at /srv/secret'), {
             code: 'ENOSPC',
           });
         }
-        return put(data, mimeType);
+        return put(data);
       });
 
       const res = await send(id, { token }, [photo, receipt]);

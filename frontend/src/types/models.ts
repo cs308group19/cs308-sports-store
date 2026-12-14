@@ -54,6 +54,8 @@ export interface CartViewItem {
   productId: string;
   name: string;
   model?: string | null;
+  listPrice?: number;
+  discountRate?: number;
   price: number;
   imageUrl: string | null;
   stock: number;

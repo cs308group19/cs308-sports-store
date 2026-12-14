@@ -8,6 +8,9 @@ export function RallyProductCard({ card, onOpen }: { card: RallyCard; onOpen: ()
       <img
         src={card.image}
         alt=""
+        width="54"
+        height="54"
+        loading="lazy"
         onError={(event) => {
           if (!event.currentTarget.src.endsWith(PHOTO_UNAVAILABLE)) {
             event.currentTarget.src = PHOTO_UNAVAILABLE;

@@ -84,6 +84,8 @@ describe('CartViewService', () => {
           productId: '3',
           name: 'Court Vision Elite',
           model: 'CV-ELT-25',
+          listPrice: 145,
+          discountRate: 20,
           price: 116,
           imageUrl: 'court.webp',
           stock: 8,
@@ -109,6 +111,11 @@ describe('CartViewService', () => {
     });
     const view = await service.view(`guest:${TOKEN}`);
 
+    expect(view.items[0]).toMatchObject({
+      listPrice: 40.5,
+      discountRate: 0,
+      price: 40.5,
+    });
     expect(view.items.map((item) => item.lineTotal)).toEqual([81, 0.1, 0.2]);
     expect(view.total).toBe(81.3);
   });

@@ -9,11 +9,12 @@ import { BrandTiles } from "../../components/home/BrandTiles";
 import { CategoryTiles } from "../../components/home/CategoryTiles";
 import { DropRing } from "../../components/home/DropRing";
 import { GearCards } from "../../components/home/GearCards";
-import { JournalSection } from "../../components/home/JournalSection";
+import { GuidesSection } from "../../components/home/GuidesSection";
 import { RallyIntro } from "../../components/home/RallyIntro";
 import { Trending } from "../../components/home/Trending";
 import type { HomeSection } from "../../components/layout/Header";
 import { Button } from "../../components/ui/Button";
+import { useWhileVisible } from "../../hooks/useWhileVisible";
 import { scrollToSection } from "../../utils/scrollToSection";
 
 /** SCRUM-13. Categories and product rows come from the API (most popular first). */
@@ -21,6 +22,7 @@ export function Home({
   openShop,
   openCategory,
   openBrand,
+  openGuide,
   openProduct,
   addToCart,
   section = null,
@@ -29,6 +31,8 @@ export function Home({
 }: {
   openShop: () => void;
   openCategory: (slug: string) => void;
+  /** SCRUM-134. Opens one guide page. */
+  openGuide: (slug: string) => void;
   openBrand: (brand: string) => void;
   openProduct: (p: Product) => void;
   addToCart: (p: Product) => void;
@@ -41,6 +45,7 @@ export function Home({
   const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   const [attempt, setAttempt] = useState(0);
+  const whileVisible = useWhileVisible();
 
   useEffect(() => {
     let cancelled = false;
@@ -89,14 +94,14 @@ export function Home({
       ) : (
         <>
           <DropRing products={products} loading={loading} openProduct={openProduct} onShop={openShop} />
-          <BrandTiles products={products} loading={loading} openBrand={openBrand} openProduct={openProduct} />
+          <BrandTiles openShop={openShop} products={products} loading={loading} openBrand={openBrand} openProduct={openProduct} />
           <CategoryTiles categories={categories} products={products} loading={loading} openCategory={openCategory} />
           <Trending products={products} loading={loading} openProduct={openProduct} addToCart={addToCart} />
         </>
       )}
       <GearCards />
-      <JournalSection openCategory={openCategory} />
-      <section id="sale" tabIndex={-1} className="sale-band">
+      <GuidesSection openGuide={openGuide} />
+      <section id="sale" tabIndex={-1} className="sale-band" ref={whileVisible}>
         <div className="sale-glow" />
         <h2>
           Up to 30% off.

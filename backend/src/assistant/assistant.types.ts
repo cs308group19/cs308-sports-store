@@ -27,4 +27,6 @@ export interface AssistantReply {
   products: AssistantProduct[];
   /** Set when the reply sends the customer to a person. */
   contact?: AssistantContact;
+  /** True when Rally cannot answer at all (no AI key is set); `reply` then says so. */
+  offline?: true;
 }

@@ -20,6 +20,8 @@ export interface OrderHistoryLine {
   model: string | null;
   imageUrl: string | null;
   quantity: number;
+  unitListPrice: number;
+  discountRate: number;
   unitPricePaid: number;
   lineTotal: number;
   delivered: boolean;

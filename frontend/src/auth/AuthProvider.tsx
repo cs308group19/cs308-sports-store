@@ -10,47 +10,32 @@ import {
 } from "react";
 import { ApiError, apiFetch } from "../lib/api";
 import { supabase } from "../lib/supabase";
-import { roleFromApi } from "./roles";
+import { fetchCurrentUser, saveProfileDetails } from "./profileApi";
+import type { ProfileDetailsUpdate } from "./profileFields";
 import { normalizeEmail, signInErrorMessage } from "./signIn";
-import type { ApiRole, RegisterInput, SessionUser } from "./types";
-
-interface MeResponse {
-  id: string;
-  email: string;
-  fullName: string;
-  homeAddress: string | null;
-  role: ApiRole;
-}
+import type { RegisterInput, SessionUser } from "./types";
 
 interface AuthContextValue {
   user: SessionUser | null;
   /** True until the saved session (if any) has been checked. */
   loading: boolean;
   signIn: (email: string, password: string) => Promise<SessionUser>;
-  register: (input: RegisterInput) => Promise<SessionUser>;
+  register: (input: RegisterInput) => Promise<void>;
   signOut: () => Promise<void>;
-}
-
-/** Registration worked but the automatic sign-in after it did not: the user should log in. */
-export class AccountCreatedError extends Error {
-  constructor() {
-    super("Your account was created, but we could not sign you in. Please log in.");
-    this.name = "AccountCreatedError";
-  }
+  /** SCRUM-124. Saves the tax ID and/or home address and shows the saved values everywhere. */
+  updateProfile: (changes: ProfileDetailsUpdate) => Promise<SessionUser>;
+  /** SCRUM-124. Reloads the profile, e.g. after the first order filled in the missing details. */
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-async function fetchCurrentUser(): Promise<SessionUser> {
-  const me = await apiFetch<MeResponse>("/auth/me");
-  return {
-    id: me.id,
-    name: me.fullName,
-    email: me.email,
-    homeAddress: me.homeAddress,
-    role: roleFromApi(me.role),
-  };
-}
+/**
+ * SCRUM-118. How long the page waits for the saved session to be checked. If the sign-in service
+ * does not answer, the store opens as for a guest instead of showing nothing; the check goes on in
+ * the background and signs the person in when it finishes.
+ */
+export const SESSION_CHECK_LIMIT_MS = 8_000;
 
 /**
  * Ends the session in this browser only. The default "global" scope would also sign the user out
@@ -104,6 +89,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void syncWithStoredSession().finally(() => {
       if (!cancelled) setLoading(false);
     });
+    const giveUpWaiting = setTimeout(() => {
+      if (!cancelled) setLoading(false);
+    }, SESSION_CHECK_LIMIT_MS);
 
     // Only synchronous work here: calling Supabase from this callback can deadlock, so the
     // profile is loaded in a later task.
@@ -118,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       cancelled = true;
+      clearTimeout(giveUpWaiting);
       listener.subscription.unsubscribe();
     };
   }, [applyUser]);
@@ -147,26 +136,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyUser],
   );
 
-  const register = useCallback(
-    async (input: RegisterInput) => {
-      await apiFetch("/auth/register", { method: "POST", body: input, auth: false });
-      try {
-        return await signIn(input.email, input.password);
-      } catch {
-        throw new AccountCreatedError();
-      }
-    },
-    [signIn],
-  );
+  const register = useCallback(async (input: RegisterInput) => {
+    await apiFetch("/auth/register", { method: "POST", body: input, auth: false });
+  }, []);
 
   const signOut = useCallback(async () => {
     await signOutLocally();
     applyUser(null);
   }, [applyUser]);
 
+  const updateProfile = useCallback(
+    async (changes: ProfileDetailsUpdate) => {
+      const userId = userIdRef.current;
+      if (!userId) throw new ApiError(401, "Please sign in again.");
+      const updated = await saveProfileDetails(changes, userId);
+      // Ignore the answer if someone else signed in while it was saving.
+      if (userIdRef.current === updated.id) applyUser(updated);
+      return updated;
+    },
+    [applyUser],
+  );
+
+  const refreshUser = useCallback(async () => {
+    const userId = userIdRef.current;
+    if (!userId) return;
+    const current = await fetchCurrentUser();
+    if (userIdRef.current === userId && current.id === userId) applyUser(current);
+  }, [applyUser]);
+
   const value = useMemo(
-    () => ({ user, loading, signIn, register, signOut }),
-    [user, loading, signIn, register, signOut],
+    () => ({ user, loading, signIn, register, signOut, updateProfile, refreshUser }),
+    [user, loading, signIn, register, signOut, updateProfile, refreshUser],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

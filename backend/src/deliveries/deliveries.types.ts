@@ -7,6 +7,9 @@ export interface DeliveryRow {
   orderId: number | string;
   orderNumber: string;
   customerId: string;
+  /** Profile.fullName and Profile.email of the customer; null when the profile is missing. */
+  customerName: string | null;
+  customerEmail: string | null;
   productId: number | string;
   productName: string;
   quantity: number;

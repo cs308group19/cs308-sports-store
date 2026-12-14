@@ -5,11 +5,11 @@ import { ReviewsService } from './reviews.service.js';
 
 const CUSTOMER = 'customer-1';
 const ITEM = 41n;
+const SECOND_ITEM = 42n;
 const PRODUCT = 19n;
 const REVIEW = 31n;
 const saved = {
   id: REVIEW,
-  userId: CUSTOMER,
   rating: 4,
   comment: null,
   commentStatus: 'not_applicable',
@@ -105,6 +105,11 @@ describe('ReviewsService', () => {
       timeout: 15_000,
     });
     expect(tx.$queryRaw).toHaveBeenCalledBefore(tx.review.findUnique);
+    expect(tx.review.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId_productId: { userId: CUSTOMER, productId: PRODUCT } },
+      }),
+    );
     expect(tx.review.create).toHaveBeenCalledBefore(tx.review.aggregate);
     expect(tx.review.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -148,17 +153,22 @@ describe('ReviewsService', () => {
     );
   });
 
-  it('adds a deferred comment to the existing review without changing the rating totals', async () => {
+  it('adds a deferred comment to the existing product review from a later delivered order without changing totals', async () => {
     const { service, tx } = setup();
     tx.review.findUnique.mockResolvedValue(saved);
 
     await expect(
-      service.submit(CUSTOMER, ITEM, 4, 'Fits well'),
+      service.submit(CUSTOMER, SECOND_ITEM, 4, 'Fits well'),
     ).resolves.toEqual({
       id: Number(REVIEW),
       rating: 4,
       commentStatus: 'pending',
     });
+    expect(tx.review.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId_productId: { userId: CUSTOMER, productId: PRODUCT } },
+      }),
+    );
     expect(tx.review.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: REVIEW },
@@ -170,33 +180,48 @@ describe('ReviewsService', () => {
         },
       }),
     );
+    expect(tx.review.create).not.toHaveBeenCalled();
     expect(tx.product.update).not.toHaveBeenCalled();
   });
 
   const duplicateCases: Array<
-    [string, string, string | null, number, string | undefined]
+    [string, bigint, string | null, number, string | undefined]
   > = [
-    ['changed rating', CUSTOMER, null, 5, 'Fits well'],
-    ['second comment', CUSTOMER, 'First comment', 4, 'Fits well'],
-    ['second rating', CUSTOMER, null, 4, undefined],
-    ['another author’s review', 'other-customer', null, 4, 'Fits well'],
+    ['changed rating', ITEM, null, 5, 'Fits well'],
+    ['second comment', ITEM, 'First comment', 4, 'Fits well'],
+    ['second rating on the same order line', ITEM, null, 4, undefined],
+    ['second rating on a later delivery', SECOND_ITEM, null, 4, undefined],
+    [
+      'changed rating on a later delivery',
+      SECOND_ITEM,
+      null,
+      5,
+      'Bought again',
+    ],
+    [
+      'second comment on a later delivery',
+      SECOND_ITEM,
+      'First comment',
+      4,
+      'Bought again',
+    ],
   ];
 
   it.each(duplicateCases)(
     'rejects a %s without overwriting the review',
-    async (_name, author, existingComment, rating, comment) => {
+    async (_name, orderItemId, existingComment, rating, comment) => {
       const { service, tx } = setup();
       tx.review.findUnique.mockResolvedValue({
         ...saved,
-        userId: author,
         comment: existingComment,
       });
 
       await expect(
-        service.submit(CUSTOMER, ITEM, rating, comment),
+        service.submit(CUSTOMER, orderItemId, rating, comment),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(tx.review.update).not.toHaveBeenCalled();
       expect(tx.review.create).not.toHaveBeenCalled();
+      expect(tx.product.update).not.toHaveBeenCalled();
     },
   );
 

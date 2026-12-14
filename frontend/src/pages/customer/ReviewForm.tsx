@@ -1,15 +1,22 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
-import { reviewErrorMessage, submitReview } from "../../services/reviewApi";
+import { reviewErrorMessage, submitReview, type SubmittedReview } from "../../services/reviewApi";
 import type { OrderHistoryLine } from "../../types/orderHistory";
+
+export const RATING_HINT = "Pick 1 to 5 stars to save your review.";
+
+/** SCRUM-132. Save stays disabled until a star is picked; this says why. */
+export function showsRatingHint(rating: number, originalRating?: number): boolean {
+  return !rating && !originalRating;
+}
 
 export function ReviewForm({
   line,
-  notify,
+  onSaved,
   backToOrders,
 }: {
   line: OrderHistoryLine;
-  notify: (message: string) => void;
+  onSaved: (review: SubmittedReview) => void;
   backToOrders: () => void;
 }) {
   const originalRating = line.review?.rating;
@@ -18,6 +25,13 @@ export function ReviewForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hasComment = line.review?.hasComment ?? Boolean(line.review?.commentStatus);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   return (
     <div className="page form-page">
@@ -30,12 +44,13 @@ export function ReviewForm({
           setError(null);
           try {
             const saved = await submitReview(line.id, rating, comment.trim() || undefined);
-            notify(saved.commentStatus === "pending" ? "Comment submitted for approval" : "Rating saved");
+            if (!mounted.current) return;
+            onSaved(saved);
             backToOrders();
           } catch (caught) {
-            setError(reviewErrorMessage(caught));
+            if (mounted.current) setError(reviewErrorMessage(caught));
           } finally {
-            setBusy(false);
+            if (mounted.current) setBusy(false);
           }
         }}
       >
@@ -57,6 +72,7 @@ export function ReviewForm({
             </button>
           ))}
         </div>
+        {showsRatingHint(rating, originalRating) && <small className="field-hint">{RATING_HINT}</small>}
         {!hasComment && (
           <label>
             {originalRating ? "Comment" : "Comment (optional)"}

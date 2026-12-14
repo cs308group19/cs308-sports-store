@@ -1,6 +1,8 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
+import { FieldEncryptionService } from '../common/crypto/field-encryption.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { TaxIdRequiredException } from './checkout-errors.js';
 import { checkoutTotals, priceOrderItem } from './checkout-totals.js';
 import type { ReviewedCartDto } from './checkout.dto.js';
 
@@ -24,13 +26,18 @@ export interface CheckoutResponse {
 
 @Injectable()
 export class CheckoutService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(FieldEncryptionService)
+    private readonly encryption: FieldEncryptionService,
+  ) {}
 
   async placeOrder(
     userId: string,
     delivery: DeliveryDetails,
     card: ApprovedCard,
     reviewedCart: ReviewedCartDto,
+    taxId?: string,
   ): Promise<CheckoutResponse> {
     const reference = randomBytes(8).toString('hex').toUpperCase();
     const orderNumber = `RLY-${reference}`;
@@ -43,6 +50,13 @@ export class CheckoutService {
         // Cart writes also lock this row. Read the items after acquiring the lock.
         const [cart] = await tx.$queryRaw<{ id: bigint }[]>`
           SELECT id FROM public.carts WHERE user_id = ${userId}::uuid FOR UPDATE`;
+        const profile = await tx.profile.findUniqueOrThrow({
+          where: { id: userId },
+          select: { taxIdEncrypted: true, homeAddress: true },
+        });
+        if (profile.taxIdEncrypted === null && taxId === undefined) {
+          throw new TaxIdRequiredException();
+        }
         if (!cart) throw new ConflictException('Your cart is empty.');
 
         const cartItems = await tx.cartItem.findMany({
@@ -178,6 +192,20 @@ export class CheckoutService {
           where: { id: cart.id },
           data: { updatedAt: new Date() },
         });
+
+        // Only fill missing details. A profile edit during checkout takes precedence.
+        if (profile.taxIdEncrypted === null && taxId !== undefined) {
+          await tx.profile.updateMany({
+            where: { id: userId, taxIdEncrypted: null },
+            data: { taxIdEncrypted: this.encryption.encrypt(taxId) },
+          });
+        }
+        if (!profile.homeAddress?.trim()) {
+          await tx.profile.updateMany({
+            where: { id: userId, homeAddress: profile.homeAddress },
+            data: { homeAddress: delivery.deliveryAddress },
+          });
+        }
 
         return {
           orderId: order.id.toString(),

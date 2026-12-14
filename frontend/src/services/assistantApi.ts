@@ -1,7 +1,7 @@
 import { supabase } from "../lib/supabase";
 import type { Product } from "../types/models";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "/api";
+const API_URL = import.meta.env.VITE_API_URL || "/api";
 
 /** Longer than the backend's 30 seconds for a reply, so the backend's answer arrives first. */
 export const CHAT_TIMEOUT_MS = 35_000;
@@ -130,7 +130,7 @@ export async function sendChat(
 
   if (status === 429) throw new AssistantError("busy");
   if (status === 400 || status === 413) throw new AssistantError("invalid");
-  if (status !== 200 || !isRecord(body) || typeof body.reply !== "string") {
+  if (status !== 200 || !isRecord(body) || typeof body.reply !== "string" || body.offline === true) {
     const contact = isRecord(body) && isContact(body.contact) ? body.contact : undefined;
     throw new AssistantError("offline", contact);
   }

@@ -1,9 +1,19 @@
-import { Body, Controller, Get, HttpCode, Inject, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { AuthUser } from './auth.types.js';
 import { AuthService } from './auth.service.js';
-import { CurrentUser, Public } from './decorators.js';
+import { CurrentUser, Public, Roles } from './decorators.js';
+import { ProfileDetailsDto } from './dto/profile-details.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { UserRole } from './roles.js';
 
 @Controller('auth')
 export class AuthController {
@@ -20,5 +30,11 @@ export class AuthController {
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.toMe(user);
+  }
+
+  @Roles(UserRole.customer)
+  @Patch('me')
+  updateMe(@CurrentUser() user: AuthUser, @Body() dto: ProfileDetailsDto) {
+    return this.auth.updateMe(user, dto);
   }
 }
