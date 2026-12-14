@@ -39,6 +39,8 @@ export interface Env {
   SUPPORT_LINK_SECRET: string;
   /** Where customers open the store, for links in emails. No trailing slash. */
   APP_URL: string;
+  /** The folder for files attached to support messages. Never one a web server publishes. */
+  SUPPORT_UPLOAD_DIR: string;
 }
 
 function optional(raw: Record<string, unknown>, name: keyof Env) {
@@ -180,5 +182,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     SUPPORT_TIMEZONE: supportTimeZone,
     SUPPORT_LINK_SECRET: supportLinkSecret,
     APP_URL: appUrl,
+    SUPPORT_UPLOAD_DIR:
+      optional(raw, 'SUPPORT_UPLOAD_DIR') ?? 'var/support-uploads',
   };
 }

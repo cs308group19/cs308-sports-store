@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
+import type { Request } from 'express';
 
 /** The kind of failure, without the message: that can quote what a query was given. */
 export function describeFailure(error: unknown): string {
@@ -15,20 +16,49 @@ export function describeFailure(error: unknown): string {
 }
 
 /**
- * Support requests carry message bodies, email addresses and tokens, and none of them may reach
- * the logs. Nest logs an unexpected error with its message, and a database error's message can
- * include the values of the query, so the support routes log only what kind of error it was.
+ * Runs `then` once what is left of an upload has arrived. An answer sent before that closes the
+ * connection of some clients and proxies while they are still sending, and they report a network
+ * error instead of the answer.
+ */
+function afterUpload(request: Request | undefined, then: () => void) {
+  if (
+    !request?.is?.('multipart/*') ||
+    request.readableEnded ||
+    request.destroyed
+  ) {
+    then();
+    return;
+  }
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    then();
+  };
+  // "close" also comes when the sender gives up.
+  request.once('end', finish).once('close', finish).once('error', finish);
+  // The rest of the files is read and thrown away.
+  request.resume();
+}
+
+/**
+ * Support requests carry message bodies, email addresses, tokens and file names, and none of them
+ * may reach the logs. Nest logs an unexpected error with its message, and a database error's
+ * message can include the values of the query, so the support routes log only what kind of error
+ * it was.
  */
 @Catch()
 export class SupportErrorFilter extends BaseExceptionFilter {
   private readonly log = new Logger('Support');
 
   override catch(exception: unknown, host: ArgumentsHost): void {
-    if (exception instanceof HttpException) {
-      super.catch(exception, host);
-      return;
+    let answer = exception;
+    if (!(exception instanceof HttpException)) {
+      this.log.error(`Support request failed: ${describeFailure(exception)}`);
+      answer = new InternalServerErrorException();
     }
-    this.log.error(`Support request failed: ${describeFailure(exception)}`);
-    super.catch(new InternalServerErrorException(), host);
+    afterUpload(host.switchToHttp().getRequest<Request>(), () =>
+      super.catch(answer, host),
+    );
   }
 }

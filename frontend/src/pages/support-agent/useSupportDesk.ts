@@ -29,6 +29,8 @@ import { addAgentMessage, applyAgentDetail } from "../../utils/supportThread";
 export type DeskTab = "queue" | "mine" | "history";
 export type DeskAction = "claim" | "release" | "resolve" | "send";
 
+const NO_FILES: File[] = [];
+
 const isFatal = (error: unknown) =>
   error instanceof SupportError && (error.kind === "signed-out" || error.kind === "forbidden");
 
@@ -53,6 +55,9 @@ export function useSupportDesk(notify: (message: string) => void) {
   const [busy, setBusy] = useState<{ action: DeskAction; id: string } | null>(null);
   /** Unsent replies, so switching chats keeps them. */
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  /** Chosen files by request (SCRUM-48), so one customer's file is never sent to another. */
+  const [attached, setAttached] = useState<Record<string, File[]>>({});
+  const [uploading, setUploading] = useState<{ id: string; progress: number | null } | null>(null);
   const [seen, setSeen] = useState<Seen>({});
   /** Rises when the stream reports a change, so the history can load again. */
   const [changes, setChanges] = useState(0);
@@ -215,11 +220,24 @@ export function useSupportDesk(notify: (message: string) => void) {
 
   const send = (id: SupportId, text: string) => {
     const key = String(id);
+    const files = attached[key] ?? [];
     return act("send", key, async () => {
-      const posted = await sendAgentMessage(id, text);
+      const upload = files.length
+        ? {
+            files,
+            onProgress: (progress: number | null) => setUploading({ id: key, progress }),
+          }
+        : undefined;
+      let posted;
+      try {
+        posted = await sendAgentMessage(id, text, upload);
+      } finally {
+        setUploading(null);
+      }
       setSeen((current) => markSeen(current, key, posted.message.createdAt));
       if (selected.current === key) show(addAgentMessage(shown.current, key, posted.message));
       setDrafts((current) => ({ ...current, [key]: "" }));
+      setAttached((current) => ({ ...current, [key]: [] }));
     });
   };
 
@@ -250,6 +268,14 @@ export function useSupportDesk(notify: (message: string) => void) {
     setDraft: (text: string) => {
       if (selectedId !== null) setDrafts((current) => ({ ...current, [selectedId]: text }));
     },
+    files: (selectedId !== null && attached[selectedId]) || NO_FILES,
+    setFiles: (files: File[]) => {
+      if (selectedId === null) return;
+      setAttached((current) => ({ ...current, [selectedId]: files }));
+      // A refusal was about the files as they were.
+      setActionError(null);
+    },
+    uploading: uploading && uploading.id === selectedId ? uploading : null,
     unread: unreadChats(seen, queue?.mine ?? [], selectedId),
   };
 }

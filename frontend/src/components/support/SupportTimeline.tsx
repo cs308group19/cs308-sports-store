@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { SupportEvent, SupportMessage } from "../../services/supportApi";
 import { type Audience, clockTime, eventLine, timeline } from "../../utils/supportView";
+import { MessageAttachments } from "./MessageAttachments";
 
 /** What Rally and the visitor said before a person was asked for. */
 function Transcript({ message, audience }: { message: SupportMessage; audience: Audience }) {
@@ -33,6 +34,7 @@ function Bubble({ message, audience }: { message: SupportMessage; audience: Audi
           </b>
         )}
         <span className="support-text">{message.body}</span>
+        <MessageAttachments files={message.attachments} audience={audience} />
         <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
       </div>
     </div>

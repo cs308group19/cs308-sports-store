@@ -22,6 +22,7 @@ const message = (overrides: Partial<MessageRecord> = {}): MessageRecord => ({
   body: 'Hello',
   createdAt: date(9),
   sender: { fullName: 'Sam Support' },
+  attachments: [],
   ...overrides,
 });
 
@@ -50,6 +51,30 @@ describe('support views', () => {
     [undefined, 'Support'],
   ])('reads the first name of %j', (fullName, expected) => {
     expect(firstName(fullName)).toBe(expected);
+  });
+
+  it('describe attached files, with their size as a number', () => {
+    const row = message({
+      attachments: [
+        {
+          id: 7n,
+          fileName: 'broken strings.jpg',
+          mimeType: 'image/jpeg',
+          mediaCategory: 'image',
+          sizeBytes: 2048n,
+        },
+      ],
+    });
+
+    expect(toMessageView(row, 'customer', 'Jamie').attachments).toEqual([
+      {
+        id: 7,
+        fileName: 'broken strings.jpg',
+        mimeType: 'image/jpeg',
+        category: 'image',
+        sizeBytes: 2048,
+      },
+    ]);
   });
 
   it('show a customer only the first name of an agent', () => {

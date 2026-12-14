@@ -168,6 +168,7 @@ describe("the timeline", () => {
     senderName: null,
     body: `m${id}`,
     createdAt,
+    attachments: [],
   });
 
   it("puts a change before the messages saved with it", () => {

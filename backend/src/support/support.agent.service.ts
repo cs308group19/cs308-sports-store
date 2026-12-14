@@ -2,9 +2,14 @@ import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { catalogueId } from '../common/id.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  type AttachmentRow,
+  SupportAttachments,
+} from './support.attachments.js';
 import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
 import { describeFailure } from './support.error.filter.js';
+import { checkFiles, type UploadedPart } from './support.files.js';
 import { OpeningHours } from './support.hours.js';
 import { SupportMailer } from './support.mailer.js';
 import {
@@ -24,6 +29,7 @@ import {
   requestNotFound,
   SupportRepository,
   type StatusChange,
+  type SupportTransaction,
 } from './support.repository.js';
 import { ConversationStatus } from './support.rules.js';
 import type {
@@ -53,6 +59,8 @@ export class SupportAgentService {
     @Inject(OpeningHours) private readonly hours: OpeningHours,
     @Inject(SupportRateLimits) private readonly limits: SupportRateLimits,
     @Inject(SupportMailer) private readonly mailer: SupportMailer,
+    @Inject(SupportAttachments)
+    private readonly attachments: SupportAttachments,
   ) {}
 
   /** The waiting requests, oldest wait first, and the ones this agent is working on. */
@@ -152,21 +160,26 @@ export class SupportAgentService {
     return this.detail(agent, id);
   }
 
+  /** SCRUM-48. Whether the agent could add a message with files here, without adding one. */
+  async checkUpload(agent: AuthUser, id: bigint): Promise<void> {
+    await this.requireMine(agent, id);
+    this.limits.messageRoom(messageLimitKey({ userId: agent.id }));
+  }
+
   async addMessage(
     agent: AuthUser,
     id: bigint,
     text: string,
+    uploads?: UploadedPart[],
   ): Promise<AgentPostedMessage> {
-    const record = await this.require(id);
-    if (
-      record.status !== ConversationStatus.active ||
-      record.assignedAgentId !== agent.id
-    ) {
-      throw new ConflictException(await this.whyNotMine(id));
-    }
+    await this.requireMine(agent, id);
+    const files = checkFiles(uploads);
     this.limits.message(messageLimitKey({ userId: agent.id }));
 
-    const message = await this.requests.transaction(async (tx) => {
+    const write = async (
+      tx: SupportTransaction,
+      attachments: AttachmentRow[],
+    ) => {
       const at = this.clock.now();
       // Also locks the row: it cannot be released or closed before the message is saved.
       const { count } = await tx.supportConversation.updateMany({
@@ -185,13 +198,32 @@ export class SupportAgentService {
           senderId: agent.id,
           body: text,
           createdAt: at,
+          ...(attachments.length
+            ? {
+                attachments: {
+                  create: attachments.map((row) => ({
+                    ...row,
+                    createdAt: at,
+                  })),
+                },
+              }
+            : {}),
         },
         select: messageSelect,
       });
-    });
-
-    // Looked up outside the transaction, which has ended by now.
-    if (!message) throw new ConflictException(await this.whyNotMine(id));
+    };
+    const message = await this.attachments.keepWith(
+      files,
+      async (attachments) => {
+        const saved = await this.requests.transaction((tx) =>
+          write(tx, attachments),
+        );
+        // Looked up outside the transaction, which has ended by now. Throwing here also removes
+        // the files.
+        if (!saved) throw new ConflictException(await this.whyNotMine(id));
+        return saved;
+      },
+    );
 
     const after = await this.requests.withPreview(id);
     const requester = requesterName(after);
@@ -264,6 +296,17 @@ export class SupportAgentService {
     const record = await this.requests.find(id);
     if (!record) throw requestNotFound();
     return record;
+  }
+
+  /** The request, if it is in progress with this agent. */
+  private async requireMine(agent: AuthUser, id: bigint) {
+    const record = await this.require(id);
+    if (
+      record.status !== ConversationStatus.active ||
+      record.assignedAgentId !== agent.id
+    ) {
+      throw new ConflictException(await this.whyNotMine(id));
+    }
   }
 
   /** One status change and its event, or a 409 when the row is no longer as it must be. */

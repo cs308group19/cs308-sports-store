@@ -22,6 +22,7 @@ const message = (id: number, body = `m${id}`): SupportMessage => ({
   id,
   senderType: "guest",
   senderName: null,
+  attachments: [],
   body,
   createdAt: "2026-12-01T09:00:00.000Z",
 });

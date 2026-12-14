@@ -180,6 +180,7 @@ describe('Support for customers and guests (e2e)', () => {
           senderName: null,
           body: 'Customer: Where is my order?\n\nRally: Please sign in to see it.',
           createdAt: '2026-12-01T09:00:00.000Z',
+          attachments: [],
         },
         expect.objectContaining({
           senderType: 'guest',
@@ -547,6 +548,7 @@ describe('Support for customers and guests (e2e)', () => {
             senderName: null,
             body: 'Where is my order?',
             createdAt: '2026-12-01T09:01:00.000Z',
+            attachments: [],
           },
         ],
         events: [

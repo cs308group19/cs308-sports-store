@@ -1,5 +1,8 @@
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { get, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -10,6 +13,10 @@ import { MAIL_TRANSPORT } from '../../src/mail/mail.transport.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
 import { SupabaseAdminService } from '../../src/supabase/supabase-admin.service.js';
 import { SupportClock } from '../../src/support/support.clock.js';
+import {
+  LocalFileStore,
+  SupportFileStore,
+} from '../../src/support/support.file-store.js';
 import { SUPPORT_HEARTBEAT_MS } from '../../src/support/support.stream.service.js';
 import { createTestJwt } from './jwt.js';
 import { createSupportDb } from './support-db.js';
@@ -104,6 +111,10 @@ export async function createSupportApp(heartbeatMs = 40) {
     },
   };
 
+  // Attached files go to a folder of this test's own, removed afterwards.
+  const uploads = mkdtempSync(join(tmpdir(), 'rally-support-test-'));
+  const store = new LocalFileStore(uploads);
+
   const jwt = await createTestJwt();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(JWKS)
@@ -116,6 +127,8 @@ export async function createSupportApp(heartbeatMs = 40) {
     .useValue(transport)
     .overrideProvider(SupportClock)
     .useValue(clock)
+    .overrideProvider(SupportFileStore)
+    .useValue(store)
     .overrideProvider(SUPPORT_HEARTBEAT_MS)
     .useValue(heartbeatMs)
     .compile();
@@ -159,6 +172,11 @@ export async function createSupportApp(heartbeatMs = 40) {
     clock,
     mail,
     confirmed,
+    store,
+    /** The names of the files on disk. */
+    storedFiles: () => readdirSync(uploads),
+    uploadsFolder: uploads,
+    jwt,
     call,
     openStream,
     /** A new guest request. */
@@ -207,6 +225,7 @@ export async function createSupportApp(heartbeatMs = 40) {
     async close() {
       for (const stream of streams) stream.close();
       await app.close();
+      rmSync(uploads, { recursive: true, force: true });
     },
   };
 }

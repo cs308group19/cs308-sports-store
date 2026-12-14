@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { DashboardShell } from "../../components/layout/DashboardShell";
 import { Button } from "../../components/ui/Button";
-import { CustomerPanel, DeskChat } from "./DeskChat";
+import { CustomerPanel } from "./CustomerPanel";
+import { DeskChat } from "./DeskChat";
 import { DeskLists } from "./DeskLists";
 import { useSupportDesk } from "./useSupportDesk";
 

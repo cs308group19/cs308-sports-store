@@ -13,6 +13,6 @@ import { CartViewService } from './cart.view.js';
     { provide: CART_STORE, useClass: PrismaCartStore },
     { provide: PRODUCT_LOOKUP, useClass: PrismaProductLookup },
   ],
-  exports: [CartService],
+  exports: [CartService, CartViewService],
 })
 export class CartModule {}

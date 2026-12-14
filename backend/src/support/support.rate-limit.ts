@@ -7,6 +7,8 @@ export const GUEST_CREATE_LIMIT = 5;
 export const GUEST_CREATE_WINDOW_MS = 60 * 60_000;
 export const LINK_LIMIT = 20;
 export const LINK_WINDOW_MS = 60_000;
+const TOO_MANY_MESSAGES =
+  'Too many messages. Please wait a minute and try again.';
 
 /** At most `limit` accepted events per key in any window. Counts in memory only. */
 class SlidingWindow {
@@ -21,13 +23,22 @@ class SlidingWindow {
   /** Counts one event, or returns false (and counts nothing) when the key has used its limit. */
   take(key: string, now: number): boolean {
     this.sweep(now);
-    const recent = (this.hits.get(key) ?? []).filter(
-      (time) => now - time < this.windowMs,
-    );
+    const recent = this.recent(key, now);
     const allowed = recent.length < this.limit;
     if (allowed) recent.push(now);
     this.hits.set(key, recent);
     return allowed;
+  }
+
+  /** Whether `take` would accept an event now. Counts nothing. */
+  hasRoom(key: string, now: number): boolean {
+    return this.recent(key, now).length < this.limit;
+  }
+
+  private recent(key: string, now: number) {
+    return (this.hits.get(key) ?? []).filter(
+      (time) => now - time < this.windowMs,
+    );
   }
 
   get size() {
@@ -84,7 +95,14 @@ export class SupportRateLimits {
   /** 20 messages a minute for each user, guest token or address. */
   message(key: string): void {
     if (!this.messages.take(key, this.clock.now().getTime())) {
-      throw tooMany('Too many messages. Please wait a minute and try again.');
+      throw tooMany(TOO_MANY_MESSAGES);
+    }
+  }
+
+  /** Refuses as `message` would, without counting: asked before an upload is read. */
+  messageRoom(key: string): void {
+    if (!this.messages.hasRoom(key, this.clock.now().getTime())) {
+      throw tooMany(TOO_MANY_MESSAGES);
     }
   }
 

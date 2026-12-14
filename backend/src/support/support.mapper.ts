@@ -1,6 +1,7 @@
 import { catalogueId } from '../common/id.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { RallyMessageDto } from './support.dto.js';
+import type { MediaCategory } from './support.files.js';
 import type { SupportActor } from './support.rules.js';
 import type {
   ConversationView,
@@ -36,6 +37,17 @@ export const messageSelect = {
   body: true,
   createdAt: true,
   sender: { select: { fullName: true } },
+  // Never the storage path: that stays on the server.
+  attachments: {
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      fileName: true,
+      mimeType: true,
+      mediaCategory: true,
+      sizeBytes: true,
+    },
+  },
 } satisfies Prisma.SupportMessageSelect;
 
 export const eventSelect = {
@@ -135,6 +147,13 @@ export function toMessageView(
     senderName,
     body: record.body,
     createdAt: record.createdAt.toISOString(),
+    attachments: record.attachments.map((file) => ({
+      id: catalogueId(file.id),
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      category: file.mediaCategory as MediaCategory,
+      sizeBytes: Number(file.sizeBytes),
+    })),
   };
 }
 

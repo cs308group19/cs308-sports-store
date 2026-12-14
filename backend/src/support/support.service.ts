@@ -6,6 +6,8 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -13,9 +15,14 @@ import { UserRole } from '../auth/roles.js';
 import { catalogueId } from '../common/id.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  type AttachmentRow,
+  SupportAttachments,
+} from './support.attachments.js';
 import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
 import type { CreateConversationDto } from './support.dto.js';
+import { checkFiles, type UploadedPart } from './support.files.js';
 import { OpeningHours } from './support.hours.js';
 import { GuestLinks, isLinkExpired } from './support.link.js';
 import { SupportMailer } from './support.mailer.js';
@@ -87,6 +94,7 @@ const CLOSED_MESSAGE = 'This request is closed.';
 export const LINK_EXPIRED_MESSAGE = 'This link has expired.';
 export const LINK_MOVED_MESSAGE =
   'This request now belongs to an account. Sign in to see it.';
+const fileNotFound = () => new NotFoundException('File not found.');
 /** Tokens given by the emailed link that a request keeps. The oldest ones stop working first. */
 export const MAX_LINK_TOKENS = 20;
 
@@ -121,9 +129,19 @@ function accessTo(
     : null;
 }
 
+/** Who a message by the owner counts against. */
+const ownerLimitKey = (access: Access) =>
+  messageLimitKey(
+    access.actorType === 'customer'
+      ? { userId: access.actorId }
+      : { tokenHash: access.limitHash },
+  );
+
 /** SCRUM-47. What a customer or a guest can do with their own support requests. */
 @Injectable()
 export class SupportService {
+  private readonly logger = new Logger('Support');
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(SupportRepository) private readonly requests: SupportRepository,
@@ -134,6 +152,8 @@ export class SupportService {
     @Inject(StreamTickets) private readonly tickets: StreamTickets,
     @Inject(GuestLinks) private readonly links: GuestLinks,
     @Inject(SupportMailer) private readonly mailer: SupportMailer,
+    @Inject(SupportAttachments)
+    private readonly attachments: SupportAttachments,
   ) {}
 
   /**
@@ -268,25 +288,31 @@ export class SupportService {
     return this.detail(id);
   }
 
-  /** Adds a message. A reply to a solved request, within seven days, puts it back in the queue. */
+  /** SCRUM-48. Whether the caller could add a message with files here, without adding one. */
+  async checkUpload(caller: SupportCaller, id: bigint): Promise<void> {
+    const access = await this.requireWritable(caller, id);
+    this.limits.messageRoom(ownerLimitKey(access));
+  }
+
+  /**
+   * Adds a message, with up to three files. A reply to a solved request, within seven days, puts
+   * it back in the queue.
+   */
   async addMessage(
     caller: SupportCaller,
     id: bigint,
     text: string,
+    uploads?: UploadedPart[],
   ): Promise<PostedMessage> {
-    const { record, access } = await this.requireAccess(caller, id);
-    if (record.status === ConversationStatus.closed) {
-      throw new ConflictException(CLOSED_MESSAGE);
-    }
-    this.limits.message(
-      messageLimitKey(
-        access.actorType === 'customer'
-          ? { userId: access.actorId }
-          : { tokenHash: access.limitHash },
-      ),
-    );
+    const access = await this.requireWritable(caller, id);
+    // Before the limit, so a refused file does not use it up.
+    const files = checkFiles(uploads);
+    this.limits.message(ownerLimitKey(access));
 
-    const saved = await this.requests.transaction(async (tx) => {
+    const write = async (
+      tx: SupportTransaction,
+      attachments: AttachmentRow[],
+    ) => {
       if (access.actorType === 'customer') {
         await lockCustomer(tx, access.actorId);
       }
@@ -345,6 +371,16 @@ export class SupportService {
           senderId: access.actorId,
           body: text,
           createdAt: at,
+          ...(attachments.length
+            ? {
+                attachments: {
+                  create: attachments.map((row) => ({
+                    ...row,
+                    createdAt: at,
+                  })),
+                },
+              }
+            : {}),
         },
         select: messageSelect,
       });
@@ -353,7 +389,10 @@ export class SupportService {
         select: { assignedAgentId: true },
       });
       return { message, event, assignedAgentId: row?.assignedAgentId ?? null };
-    });
+    };
+    const saved = await this.attachments.keepWith(files, (attachments) =>
+      this.requests.transaction((tx) => write(tx, attachments)),
+    );
 
     const after = await this.requests.withPreview(id);
     const requester = requesterName(after);
@@ -371,6 +410,45 @@ export class SupportService {
       queuePosition: await this.requests.queuePosition(after),
       ...this.openingState(),
     };
+  }
+
+  /**
+   * SCRUM-48. An attached file, for the owner of its request or any support agent (every agent
+   * can read every request). The same 404 for everyone else and for a file that does not exist.
+   */
+  async download(caller: SupportCaller, attachmentId: bigint) {
+    const found = await this.prisma.supportAttachment.findUnique({
+      where: { id: attachmentId },
+      select: {
+        fileName: true,
+        mimeType: true,
+        storagePath: true,
+        message: {
+          select: {
+            conversation: {
+              select: {
+                customerId: true,
+                guestToken: true,
+                guestTokens: { select: { tokenHash: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (
+      !found ||
+      (caller.user?.role !== UserRole.support_agent &&
+        !accessTo(caller, found.message.conversation))
+    ) {
+      throw fileNotFound();
+    }
+    const file = await this.attachments.open(found.storagePath);
+    if (!file) {
+      this.logger.warn(`The file of attachment ${attachmentId} is missing.`);
+      throw fileNotFound();
+    }
+    return { fileName: found.fileName, mimeType: found.mimeType, ...file };
   }
 
   /** Cancels a waiting or active request, or accepts the answer of a solved one. */
@@ -547,6 +625,15 @@ export class SupportService {
     const record = await this.requests.find(id);
     if (!record) throw requestNotFound();
     return { record, access };
+  }
+
+  /** The caller's own request, if a message may still be added to it. */
+  private async requireWritable(caller: SupportCaller, id: bigint) {
+    const { record, access } = await this.requireAccess(caller, id);
+    if (record.status === ConversationStatus.closed) {
+      throw new ConflictException(CLOSED_MESSAGE);
+    }
+    return access;
   }
 
   /** A customer with a newer open request continues there instead of reopening an old one. */
