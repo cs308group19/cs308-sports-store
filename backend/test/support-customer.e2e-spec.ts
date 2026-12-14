@@ -41,11 +41,17 @@ const order = (userId: string, n: number, status = 'delivered') => ({
       productName: 'Pro Racket',
       productModel: 'M-1',
       quantity: 2,
+      unitListPrice: 50,
+      discountRate: 0,
       unitPricePaid: 50,
       lineTotal: 100,
-      product: { imageUrl: null },
+      product: {
+        imageUrl: null,
+        reviews: [
+          { rating: 1, comment: 'private words', commentStatus: 'pending' },
+        ],
+      },
       deliveries: [],
-      review: { rating: 1, comment: 'private words', commentStatus: 'pending' },
     },
   ],
 });
