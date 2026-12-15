@@ -990,6 +990,52 @@ void test('same-cart submissions are serialized and an email failure leaves the 
   assert.equal(invoiceEmails.length, mailCount + 3);
 });
 
+void test('invoice date ranges use Istanbul dates regardless of the PostgreSQL session time zone', async () => {
+  const account = await checkoutCustomer();
+  for (const [suffix, issuedAt] of [
+    ['before', '2026-11-23T20:59:59.999999Z'],
+    ['first', '2026-11-23T21:00:00.000000Z'],
+    ['last', '2026-11-24T20:59:59.999999Z'],
+    ['after', '2026-11-24T21:00:00.000000Z'],
+  ]) {
+    const order = await one(
+      `INSERT INTO orders (order_number, user_id, subtotal, total_amount, delivery_recipient, delivery_address)
+       VALUES ($1, $2, 50, 54, 'Test buyer', 'Test address') RETURNING id`,
+      [`range-test-${suffix}`, account.id],
+    );
+    await sql(
+      `INSERT INTO invoices (invoice_number, order_id, user_id, billed_to_name, billed_to_address,
+                             subtotal, tax_amount, total_amount, issued_at, email_status)
+       VALUES ($1, $2, $3, 'Test buyer', 'Test address', 50, 4, 54, $4, 'sent')`,
+      [`INV-range-test-${suffix}`, order.id, account.id, issuedAt],
+    );
+  }
+
+  const [{ PrismaPg }, { PrismaClient }, { InvoicesService }] = await Promise.all([
+    import('@prisma/adapter-pg'),
+    import('../dist/generated/prisma/client.js'),
+    import('../dist/invoices/invoices.service.js'),
+  ]);
+  const nonUtcUrl = new URL(connectionString);
+  nonUtcUrl.searchParams.set('options', '-c timezone=Europe/Istanbul');
+  const client = new PrismaClient({ adapter: new PrismaPg({ connectionString: nonUtcUrl.href }) });
+  try {
+    const [session] = await client.$queryRaw`SELECT current_setting('TimeZone') AS timezone`;
+    assert.equal(session.timezone, 'Europe/Istanbul');
+    const invoices = new InvoicesService(client);
+    const rows = await invoices.listForManagers('2026-11-24', '2026-11-24');
+    assert.deepEqual(
+      rows.map(({ invoiceNumber, issuedAt }) => [invoiceNumber, issuedAt]),
+      [
+        ['INV-range-test-last', '2026-11-24T20:59:59.999Z'],
+        ['INV-range-test-first', '2026-11-23T21:00:00.000Z'],
+      ],
+    );
+  } finally {
+    await client.$disconnect();
+  }
+});
+
 void test('stock failure on a later cart line rolls back earlier product changes', async () => {
   const account = await checkoutCustomer();
   const first = await checkoutProduct('Checkout rollback first product');

@@ -39,6 +39,18 @@ export class ApiError extends Error {
   }
 }
 
+function assertExpectedUser(expectedUserId: string | undefined, currentUserId: string | undefined): void {
+  if (expectedUserId !== undefined && currentUserId !== expectedUserId) {
+    throw new ApiError(401, "Your session changed. Please try again.");
+  }
+}
+
+/** Checks the session again before a private response is shown or downloaded. */
+export async function assertCurrentApiUser(expectedUserId: string): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  assertExpectedUser(expectedUserId, data.session?.user.id);
+}
+
 async function errorMessage(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { message?: string | string[] };
@@ -63,9 +75,13 @@ export function filenameFromDisposition(header: string | null): string | null {
  * Downloads a file from the backend (for example an invoice PDF) with the signed-in user's access
  * token. apiFetch cannot do this: it always reads the answer as JSON.
  */
-export async function apiFetchFile(path: string): Promise<{ blob: Blob; filename: string | null }> {
+export async function apiFetchFile(
+  path: string,
+  options: { expectedUserId?: string } = {},
+): Promise<{ blob: Blob; filename: string | null }> {
   const headers: Record<string, string> = {};
   const { data } = await supabase.auth.getSession();
+  assertExpectedUser(options.expectedUserId, data.session?.user?.id);
   if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
 
   return withTimeout(FILE_TIMEOUT_MS, async (signal) => {
@@ -100,9 +116,7 @@ export async function apiFetch<T>(
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.auth !== false) {
     const { data } = await supabase.auth.getSession();
-    if (options.expectedUserId !== undefined && data.session?.user.id !== options.expectedUserId) {
-      throw new ApiError(401, "Your session changed. Please try again.");
-    }
+    assertExpectedUser(options.expectedUserId, data.session?.user?.id);
     if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`;
   }
 

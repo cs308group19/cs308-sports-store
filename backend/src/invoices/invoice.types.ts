@@ -28,6 +28,17 @@ export interface InvoicePayment {
   processedAt: string | null;
 }
 
+/** Listed fields for an issued invoice. Its full contents are available as a PDF. */
+export interface StaffInvoiceSummary {
+  id: string;
+  invoiceNumber: string;
+  issuedAt: string;
+  orderNumber: string;
+  customerName: string;
+  total: number;
+  currency: string;
+}
+
 /**
  * SCRUM-25. GET /api/me/invoices/:id. Everything comes from the records saved at order time
  * (invoices, orders, order_items, payments), so a later price change never alters an old invoice.
