@@ -29,7 +29,8 @@ function currentIstanbulMonth(): SalesDateRange {
   return { from: `${yearMonth}-01`, to: `${yearMonth}-${part("day")}` };
 }
 
-function SalesReportView({ report }: { report: SalesReport }) {
+export function SalesReportView({ report }: { report: SalesReport }) {
+  const { zeroCostLineCount } = report;
   return (
     <>
       <p className="sales-report-range" role="status">
@@ -44,6 +45,14 @@ function SalesReportView({ report }: { report: SalesReport }) {
           </div>
         ))}
       </dl>
+      {zeroCostLineCount > 0 && (
+        <p className="sales-report-note">
+          Recorded cost is $0 on {zeroCostLineCount.toLocaleString("en-US")}{" "}
+          {zeroCostLineCount === 1 ? "order line" : "order lines"} in this range. Zero can be
+          intentional. Older checkouts also stored zero when a cost was missing, which can
+          overstate profit or understate losses.
+        </p>
+      )}
       {report.days.length === 0 ? (
         <p className="sales-report-note">No sales in this date range.</p>
       ) : (

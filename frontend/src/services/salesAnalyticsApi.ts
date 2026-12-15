@@ -17,6 +17,7 @@ export interface DailySales extends SalesAmounts {
 
 export interface SalesReport extends SalesDateRange {
   totals: SalesAmounts;
+  zeroCostLineCount: number;
   days: DailySales[];
 }
 
