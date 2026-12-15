@@ -16,7 +16,9 @@ export interface BucketConfig {
 }
 
 export interface StorageBucketManager {
-  getBucket(id: string): Promise<{ data: unknown; error: unknown }>;
+  getBucket(
+    id: string,
+  ): Promise<{ data: { public: boolean } | null; error: unknown }>;
   createBucket(
     id: string,
     options: {
@@ -85,12 +87,9 @@ export async function ensureStorageBuckets(
   buckets: readonly BucketConfig[],
 ): Promise<Array<{ id: string; action: 'created' | 'updated' }>> {
   const results: Array<{ id: string; action: 'created' | 'updated' }> = [];
+  // Check both buckets before making any changes, including on a repeated setup.
+  const present = new Set<string>();
   for (const bucket of buckets) {
-    const options = {
-      public: bucket.public,
-      fileSizeLimit: bucket.fileSizeLimit,
-      allowedMimeTypes: bucket.allowedMimeTypes,
-    };
     const existing = await storage.getBucket(bucket.id);
     if (existing.error && !isNotFoundStorageError(existing.error)) {
       throw new Error(
@@ -98,6 +97,22 @@ export async function ensureStorageBuckets(
       );
     }
     if (existing.data) {
+      if (existing.data.public !== bucket.public) {
+        throw new Error(
+          `Refusing to change visibility of bucket "${bucket.id}". Check the configured bucket names.`,
+        );
+      }
+      present.add(bucket.id);
+    }
+  }
+
+  for (const bucket of buckets) {
+    const options = {
+      public: bucket.public,
+      fileSizeLimit: bucket.fileSizeLimit,
+      allowedMimeTypes: bucket.allowedMimeTypes,
+    };
+    if (present.has(bucket.id)) {
       const updated = await storage.updateBucket(bucket.id, options);
       if (updated.error) {
         throw new Error(

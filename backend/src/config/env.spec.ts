@@ -170,10 +170,19 @@ describe('validateEnv', () => {
       expect(env.SUPABASE_SUPPORT_BUCKET).toBe('store-support');
     });
 
-    it('rejects unknown storage drivers and malformed bucket names', () => {
+    it('rejects a catalogue bucket matching the default private bucket', () => {
       expect(() =>
-        validateEnv({ ...TEST_ENV, STORAGE_DRIVER: 's3' }),
-      ).toThrow(/STORAGE_DRIVER/);
+        validateEnv({
+          ...TEST_ENV,
+          SUPABASE_CATALOGUE_BUCKET: ' support-attachments ',
+        }),
+      ).toThrow(/must be different/);
+    });
+
+    it('rejects unknown storage drivers and malformed bucket names', () => {
+      expect(() => validateEnv({ ...TEST_ENV, STORAGE_DRIVER: 's3' })).toThrow(
+        /STORAGE_DRIVER/,
+      );
       expect(() =>
         validateEnv({ ...TEST_ENV, SUPABASE_CATALOGUE_BUCKET: 'Bad_Bucket' }),
       ).toThrow(/SUPABASE_CATALOGUE_BUCKET/);

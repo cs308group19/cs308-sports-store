@@ -309,12 +309,23 @@ All product, category and support uploads pass strictly through NestJS with auth
 
 ### One-time Supabase Storage setup
 
-When enabling `STORAGE_DRIVER=supabase` in `backend/.env`:
+Use separate buckets for catalogue and support files. Setup checks both buckets before writing and refuses to change the visibility of an existing bucket. Check the bucket names and access policies if setup stops.
+
+Run setup before switching `STORAGE_DRIVER` to `supabase` in `backend/.env`.
 
 ```bash
 npm run storage:setup            # idempotently creates/updates catalogue-media (public) and support-attachments (private)
 npm run storage:seed-catalogue   # optional: uploads built-in product/category WebP assets only where image_url IS NULL
 ```
+
+### Moving existing local uploads
+
+Changing the driver does not copy files. If local uploads already exist, take a database and file backup, pause uploads and checkout, and keep the old deployment available for rollback.
+
+1. Run `storage:setup`. Verify that the support bucket is private and has no public read policy.
+2. Copy each file named by `support_attachments.storage_path` from `SUPPORT_UPLOAD_DIR` to the private bucket using the same key and recorded MIME type. Use server-side credentials, cache control 0 and no overwrite. Check byte counts and checksums before switching.
+3. Copy all WebP files under `CATALOGUE_UPLOAD_DIR` to the catalogue bucket preserving relative paths, including full images retained for orders. Verify the copies. In one database transaction replace only the `/api/media/` prefix with the new public bucket URL in `product_images` variant URLs, `products.image_url`, both category URLs and `order_items.product_image_url`. Leave keys, nulls and external URLs unchanged.
+4. Switch the driver and verify an old order, a product gallery, a category and an authorized support download. Verify that anonymous support downloads fail. If checks fail, restore the database backup and local driver before resuming writes. Retain the original files until verification is complete.
 
 ### Customer details
 

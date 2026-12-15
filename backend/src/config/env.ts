@@ -187,6 +187,22 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     );
   }
 
+  const catalogueBucket = parseBucketName(
+    optional(raw, 'SUPABASE_CATALOGUE_BUCKET'),
+    'catalogue-media',
+    'SUPABASE_CATALOGUE_BUCKET',
+  );
+  const supportBucket = parseBucketName(
+    optional(raw, 'SUPABASE_SUPPORT_BUCKET'),
+    'support-attachments',
+    'SUPABASE_SUPPORT_BUCKET',
+  );
+  if (catalogueBucket === supportBucket) {
+    throw new Error(
+      'SUPABASE_CATALOGUE_BUCKET and SUPABASE_SUPPORT_BUCKET must be different.',
+    );
+  }
+
   return {
     PORT: port,
     CORS_ORIGIN:
@@ -219,15 +235,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     STORAGE_DRIVER: parseStorageDriver(optional(raw, 'STORAGE_DRIVER')),
     CATALOGUE_UPLOAD_DIR:
       optional(raw, 'CATALOGUE_UPLOAD_DIR') ?? 'var/catalogue-uploads',
-    SUPABASE_CATALOGUE_BUCKET: parseBucketName(
-      optional(raw, 'SUPABASE_CATALOGUE_BUCKET'),
-      'catalogue-media',
-      'SUPABASE_CATALOGUE_BUCKET',
-    ),
-    SUPABASE_SUPPORT_BUCKET: parseBucketName(
-      optional(raw, 'SUPABASE_SUPPORT_BUCKET'),
-      'support-attachments',
-      'SUPABASE_SUPPORT_BUCKET',
-    ),
+    SUPABASE_CATALOGUE_BUCKET: catalogueBucket,
+    SUPABASE_SUPPORT_BUCKET: supportBucket,
   };
 }
