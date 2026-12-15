@@ -46,7 +46,11 @@ npm run start:dev      # http://localhost:3000/api
 | `SUPPORT_TIMEZONE` | Optional. The IANA time zone of that schedule. Default `Europe/Istanbul` |
 | `SUPPORT_LINK_SECRET` | **Required.** At least 32 characters (`openssl rand -base64 32`). Signs the private link in support emails. Use the same value wherever the API runs; changing it breaks links already sent |
 | `APP_URL` | Optional locally (default `http://localhost:5173`), **set it in production**: the address of the store's pages, used for links in emails |
-| `SUPPORT_UPLOAD_DIR` | Optional. The folder for files attached to support messages, relative to the folder the API runs in. Default `var/support-uploads`. See [Attached files](#attached-files) |
+| `SUPPORT_UPLOAD_DIR` | Optional. The folder for files attached to support messages when `STORAGE_DRIVER=local`. Default `var/support-uploads`. See [Attached files](#attached-files) |
+| `STORAGE_DRIVER` | Optional. Where uploaded media is stored: `local` (default for offline dev/tests) or `supabase`. See [Media storage](#media-storage) |
+| `CATALOGUE_UPLOAD_DIR` | Optional. Local folder for processed product and category photos when `STORAGE_DRIVER=local`. Default `var/catalogue-uploads` |
+| `SUPABASE_CATALOGUE_BUCKET` | Optional. Public Supabase Storage bucket for processed product and category WebP variants when `STORAGE_DRIVER=supabase`. Default `catalogue-media` |
+| `SUPABASE_SUPPORT_BUCKET` | Optional. Private Supabase Storage bucket for live support message attachments when `STORAGE_DRIVER=supabase`. Default `support-attachments` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | SMTP settings for signup, invoice, and support emails. The default is a local [Mailpit](https://mailpit.axllent.org) (`localhost:1025`, no login, read the mail at http://localhost:8025). For [Ethereal](https://ethereal.email) put its test account here. Set both `SMTP_USER` and `SMTP_PASS` when authenticating. Never commit a real password |
 
 ### One-time Supabase dashboard settings
@@ -103,7 +107,8 @@ A signed-in **customer** sends `Authorization: Bearer <token>`. A **guest** send
 | `GET /api/support/conversations` | | `{ conversations, isOpenNow, nextOpenAt }`, newest first |
 | `GET /api/support/conversations/:id` | | `{ conversation, messages, events, queuePosition, agentName, lastHandledBy, isOpenNow, nextOpenAt }` |
 | `POST /api/support/conversations/:id/messages` | `{ message }`, or multipart with [files](#attached-files) | `201 { message, conversation, queuePosition, isOpenNow, nextOpenAt }`; reopens a solved request |
-| `GET /api/support/attachments/:id` | | An attached file. Also for support agents |
+| `GET /api/support/attachments/:id` | | An attached file (streamed through the API). Also for support agents |
+| `POST /api/support/attachments/:id/url` | `{ disposition?: "inline" \| "attachment" }` | `200 { url, expiresInSeconds }` (60 s signed URL under `STORAGE_DRIVER=supabase`, or `{ url: null, expiresInSeconds: null }` on local disk) |
 | `POST /api/support/conversations/:id/close` | | `200`, the same shape as `GET :id` |
 | `POST /api/support/conversations/:id/link` | `{ token }`, the `t` of an emailed link | `200 { guestToken }` (see [Guests and their emails](#guests-and-their-emails)) |
 | `POST /api/me/support/link` | | Signed-in customers only. `200 { linked }`: moves this browser's guest requests to the account |
@@ -281,12 +286,35 @@ MB is 1,048,576 bytes. The type is read from the **first bytes** of the file. Th
 
 `GET /api/support/attachments/:id` sends a file to the owner of its request (session or `X-Support-Token`) and to any support agent. Everyone else gets the same `404` as for a file that does not exist. It is sent with its stored type, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, a `sandbox` content security policy and `Cache-Control: private, no-store`. A page cannot point an `<img>` at it, because the headers carry the proof: fetch it and show the bytes.
 
-Files are stored in `SUPPORT_UPLOAD_DIR` under random names; the database keeps the name to show, the type, the size and that key (`support_attachments`).
+Files are stored either in `SUPPORT_UPLOAD_DIR` (`STORAGE_DRIVER=local`) or in the private `SUPABASE_SUPPORT_BUCKET` (`STORAGE_DRIVER=supabase`) under random 48-hex keys; the database keeps only the file name, MIME type, size and key (`support_attachments`).
 
-- Keep the folder outside anything a web server publishes, on a disk that survives a deployment, and back it up with the database. Developers who share one database each have only the files uploaded on their own machine: another's answer `404`.
-- Another store (such as Supabase Storage) implements `SupportFileStore` (`put`, `open`, `remove`) in `src/support/support.file-store.ts`.
+- Under `STORAGE_DRIVER=supabase`, `POST /api/support/attachments/:id/url` enforces the same owner/agent authorization (`404` otherwise) and issues a 60-second signed URL so images and large downloads flow directly from Supabase Storage CDN (non-images always force `Content-Disposition: attachment`). `GET /api/support/attachments/:id` remains supported for both drivers.
+- Under `STORAGE_DRIVER=local`, keep `SUPPORT_UPLOAD_DIR` outside anything a web server publishes, and note that developers sharing one database only see files uploaded on their own machine.
+- Uploads always pass through NestJS (`SupportFileStore`); never add browser write policies on `storage.objects`.
 - Files are held in memory while an upload is handled, at most 75 MB for one message.
 - A reverse proxy must allow request bodies of about 76 MB on the two message routes.
+
+## Media storage
+
+All product, category and support uploads pass strictly through NestJS with auth/role checks, magic-byte + MIME + extension validation, and byte-size limits. Built-in frontend assets (`frontend/src/assets/catalogue/*.webp` and `frontend/public/images/category-*.webp`) remain the automatic fallback whenever a product or category has no uploaded `image_url`.
+
+| Endpoint | Role | What it does |
+|---|---|---|
+| `POST /api/staff/products/:id/images` | `product_manager` | Multipart upload (`file`, max 5 MB JPG/PNG/WebP; optional `altText`, `isPrimary`). Strips EXIF and creates WebP `thumb` (300px), `card` (600px) and `full` (1200px) variants under immutable keys. |
+| `PATCH /api/staff/products/:id/images/:imageId` | `product_manager` | Updates `isPrimary`, `sortOrder` or `altText` and syncs `products.image_url`. |
+| `DELETE /api/staff/products/:id/images/:imageId` | `product_manager` | Removes the gallery image and storage objects; promotes the next image or resets `products.image_url = null` (restoring the built-in fallback). |
+| `POST /api/staff/categories/:id/image` | `product_manager` | Multipart upload (`file`, max 5 MB JPG/PNG/WebP) producing `card` (800×533) and `full` (1600×1067) WebP variants. |
+| `DELETE /api/staff/categories/:id/image` | `product_manager` | Clears the uploaded category photo so the built-in `/images/category-<slug>.webp` fallback applies. |
+| `GET /api/media/:scope/:entityId/:fileName` | Public (`STORAGE_DRIVER=local` only) | Serves processed local catalogue WebP variants with `Cache-Control: public, max-age=31536000, immutable`. Under `STORAGE_DRIVER=supabase`, public URLs load directly from Supabase Storage CDN. |
+
+### One-time Supabase Storage setup
+
+When enabling `STORAGE_DRIVER=supabase` in `backend/.env`:
+
+```bash
+npm run storage:setup            # idempotently creates/updates catalogue-media (public) and support-attachments (private)
+npm run storage:seed-catalogue   # optional: uploads built-in product/category WebP assets only where image_url IS NULL
+```
 
 ### Customer details
 
