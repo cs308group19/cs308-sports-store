@@ -7,6 +7,7 @@ import { makeProfile } from './helpers/profile.js';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { JWKS } from '../src/auth/jwks.js';
+import { UserRole } from '../src/auth/roles.js';
 import { MAIL_TRANSPORT } from '../src/mail/mail.transport.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js';
@@ -20,19 +21,81 @@ describe('Invoices (e2e)', () => {
   let sign: Awaited<ReturnType<typeof createTestJwt>>['sign'];
   const OWNER = 'customer-1';
   const OTHER = 'customer-2';
+  const SALES = 'sales-manager';
+  const PRODUCT = 'product-manager';
+  const SUPPORT = 'support-agent';
+  const roles = new Map([
+    [OWNER, UserRole.customer],
+    [OTHER, UserRole.customer],
+    [SALES, UserRole.sales_manager],
+    [PRODUCT, UserRole.product_manager],
+    [SUPPORT, UserRole.support_agent],
+  ]);
 
   /** The invoice table: each invoice with the customer who owns it. */
-  const invoices = [{ userId: OWNER, record: makeInvoiceRecord() }];
+  const invoices = [
+    { userId: OWNER, record: makeInvoiceRecord() },
+    ...(
+      [
+        [8n, '2026-11-23T20:59:59.999Z'],
+        [9n, '2026-11-23T21:00:00.000Z'],
+        [10n, '2026-11-24T20:59:59.999Z'],
+        [11n, '2026-11-24T21:00:00.000Z'],
+      ] as const
+    ).map(([id, issuedAt]) => ({
+      userId: OTHER,
+      record: makeInvoiceRecord({
+        id,
+        invoiceNumber: `INV-2026-${id.toString().padStart(6, '0')}`,
+        issuedAt: new Date(issuedAt),
+      }),
+    })),
+  ];
 
   const prisma = {
+    $transaction: (operations: readonly Promise<unknown>[]) =>
+      Promise.all(operations),
+    $executeRaw: vi.fn().mockResolvedValue(0),
+    $queryRaw: vi.fn(
+      (
+        _query: TemplateStringsArray,
+        startDate: string,
+        _startZone: string,
+        endDate: string,
+      ) => {
+        const start = new Date(`${startDate}T00:00:00+03:00`);
+        const until = new Date(`${endDate}T00:00:00+03:00`);
+        until.setUTCDate(until.getUTCDate() + 1);
+        return Promise.resolve(
+          invoices
+            .map(({ record }) => record)
+            .filter(({ issuedAt }) => issuedAt >= start && issuedAt < until)
+            .sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime())
+            .map((record) => ({
+              id: record.id.toString(),
+              invoiceNumber: record.invoiceNumber,
+              issuedAt: record.issuedAt,
+              orderNumber: record.order.orderNumber,
+              customerName: record.billedToName,
+              total: record.order.totalAmount,
+              currency: record.order.payments[0]?.currency,
+            })),
+        );
+      },
+    ),
     profile: {
-      findUnique: vi.fn(({ where }: { where: { id: string } }) =>
-        Promise.resolve(
-          [OWNER, OTHER].includes(where.id)
-            ? makeProfile({ id: where.id, email: `${where.id}@rally.store` })
+      findUnique: vi.fn(({ where }: { where: { id: string } }) => {
+        const role = roles.get(where.id);
+        return Promise.resolve(
+          role
+            ? makeProfile({
+                id: where.id,
+                email: `${where.id}@rally.store`,
+                role,
+              })
             : null,
-        ),
-      ),
+        );
+      }),
     },
     invoice: {
       findFirst: vi.fn(
@@ -95,6 +158,16 @@ describe('Invoices (e2e)', () => {
 
   const server = () => request(app.getHttpServer());
   const as = async (sub: string) => `Bearer ${await sign({ sub })}`;
+
+  /** Collects the response body as bytes, so the PDF is not decoded as text. */
+  const binary = (
+    res: request.Response,
+    done: (error: Error | null, body: Buffer) => void,
+  ) => {
+    const chunks: Buffer[] = [];
+    res.on('data', (chunk: Buffer) => chunks.push(chunk));
+    res.on('end', () => done(null, Buffer.concat(chunks)));
+  };
 
   describe('GET /api/me/invoices/:id (SCRUM-25)', () => {
     it('returns the invoice to the customer who owns it', async () => {
@@ -184,16 +257,6 @@ describe('Invoices (e2e)', () => {
     });
   });
   describe('GET /api/me/invoices/:id/pdf (SCRUM-26)', () => {
-    /** Collects the response body as bytes, so the PDF is not decoded as text. */
-    const binary = (
-      res: request.Response,
-      done: (error: Error | null, body: Buffer) => void,
-    ) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk: Buffer) => chunks.push(chunk));
-      res.on('end', () => done(null, Buffer.concat(chunks)));
-    };
-
     it('returns the PDF to the owner with the invoice number as its file name', async () => {
       const res = await server()
         .get('/api/me/invoices/7/pdf')
@@ -230,6 +293,146 @@ describe('Invoices (e2e)', () => {
       const res = await server().get('/api/me/invoices/7/pdf');
 
       expect(res.status).toBe(401);
+    });
+  });
+
+  describe('GET /api/staff/invoices (SCRUM-41)', () => {
+    const listPath = '/api/staff/invoices';
+    const day = { startDate: '2026-11-24', endDate: '2026-11-24' };
+
+    it('includes both edges of the Istanbul issue date across multiple customers', async () => {
+      const response = await server()
+        .get(listPath)
+        .query(day)
+        .set('Authorization', await as(SALES));
+
+      expect(response.status).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.body.map(({ id }: { id: string }) => id)).toEqual([
+        '10',
+        '7',
+        '9',
+      ]);
+      expect(response.body[2]).toEqual({
+        id: '9',
+        invoiceNumber: 'INV-2026-000009',
+        issuedAt: '2026-11-23T21:00:00.000Z',
+        orderNumber: 'RLY-2026-000042',
+        customerName: 'Jamie Taylor',
+        total: 236.52,
+        currency: 'USD',
+      });
+      expect(prisma.$queryRaw).toHaveBeenLastCalledWith(
+        expect.any(Array),
+        '2026-11-24',
+        'Europe/Istanbul',
+        '2026-11-24',
+        'Europe/Istanbul',
+      );
+    });
+
+    it('includes the entire end date of a multi-day range', async () => {
+      const response = await server()
+        .get(listPath)
+        .query({ startDate: '2026-11-23', endDate: '2026-11-24' })
+        .set('Authorization', await as(SALES));
+
+      expect(response.status).toBe(200);
+      expect(response.body.map(({ id }: { id: string }) => id)).toEqual([
+        '10',
+        '7',
+        '9',
+        '8',
+      ]);
+    });
+
+    it('returns an empty list for a valid range without invoices', async () => {
+      const response = await server()
+        .get(listPath)
+        .query({ startDate: '2026-11-26', endDate: '2026-11-26' })
+        .set('Authorization', await as(SALES));
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual([]);
+    });
+
+    it.each([
+      { startDate: '2026-11-25', endDate: '2026-11-24' },
+      { startDate: '2026-02-30', endDate: '2026-03-01' },
+      { startDate: '2026-11-24T00:00:00Z', endDate: '2026-11-24' },
+      { startDate: ['2026-11-23', '2026-11-24'], endDate: '2026-11-24' },
+      { startDate: '2026-11-24' },
+    ])(
+      'rejects invalid dates without querying invoices (%o)',
+      async (query) => {
+        prisma.$queryRaw.mockClear();
+        await server()
+          .get(listPath)
+          .query(query)
+          .set('Authorization', await as(SALES))
+          .expect(400);
+        expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([OWNER, SUPPORT])(
+      'blocks %s from the list and the PDF',
+      async (user) => {
+        const authorization = await as(user);
+        await server()
+          .get(listPath)
+          .query(day)
+          .set('Authorization', authorization)
+          .expect(403);
+        await server()
+          .get(`${listPath}/7/pdf`)
+          .set('Authorization', authorization)
+          .expect(403);
+      },
+    );
+
+    it('blocks guests from the list and the PDF', async () => {
+      await server().get(listPath).query(day).expect(401);
+      await server().get(`${listPath}/7/pdf`).expect(401);
+    });
+
+    it.each([SALES, PRODUCT])(
+      'lets %s retrieve the same PDF as the owner',
+      async (user) => {
+        const authorization = await as(user);
+        await server()
+          .get(listPath)
+          .query(day)
+          .set('Authorization', authorization)
+          .expect(200);
+        const response = await server()
+          .get(`${listPath}/7/pdf`)
+          .set('Authorization', authorization)
+          .buffer(true)
+          .parse(binary);
+
+        expect(response.status).toBe(200);
+        expect(response.headers['content-type']).toBe('application/pdf');
+        expect(response.headers['content-disposition']).toBe(
+          'attachment; filename="INV-2026-000007.pdf"',
+        );
+        expect(response.headers['cache-control']).toBe('private, no-store');
+        expect((response.body as Buffer).subarray(0, 5).toString()).toBe(
+          '%PDF-',
+        );
+      },
+    );
+
+    it('returns 404 for a missing invoice and 400 for an invalid invoice id', async () => {
+      const authorization = await as(SALES);
+      await server()
+        .get(`${listPath}/999/pdf`)
+        .set('Authorization', authorization)
+        .expect(404);
+      await server()
+        .get(`${listPath}/abc/pdf`)
+        .set('Authorization', authorization)
+        .expect(400);
     });
   });
 

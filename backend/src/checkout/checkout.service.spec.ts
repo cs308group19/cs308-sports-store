@@ -199,7 +199,7 @@ describe('CheckoutService.placeOrder, approved payment', () => {
         productId: SOCKS,
         productName: 'Trail Socks',
         productImageUrl: null,
-        unitCost: 0,
+        unitCost: 6,
         unitPricePaid: 12,
         lineTotal: 12,
       }),

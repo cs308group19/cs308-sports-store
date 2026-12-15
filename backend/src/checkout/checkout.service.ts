@@ -122,7 +122,10 @@ export class CheckoutService {
             productName: product.name,
             productModel: product.model,
             productImageUrl: product.imageUrl ?? null,
-            unitCost: product.cost ?? 0,
+            // Halve the paid unit price in cents so a half-cent rounds up.
+            unitCost:
+              product.cost ??
+              Math.round(Math.round(price.unitPricePaid * 100) / 2) / 100,
             ...price,
           });
         }
