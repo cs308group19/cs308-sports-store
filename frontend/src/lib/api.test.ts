@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const getSession = vi.fn();
 vi.mock("./supabase", () => ({ supabase: { auth: { getSession } } }));
 
-const { ApiError, apiFetch, apiFetchFile, filenameFromDisposition } = await import("./api");
+const { ApiError, apiFetch, apiFetchFile, assertCurrentApiUser, filenameFromDisposition } = await import("./api");
 
 const fetchMock = vi.fn();
 
@@ -67,6 +67,15 @@ describe("apiFetchFile", () => {
     });
   });
 
+  it("blocks an owner-bound file request if the session changed before fetching", async () => {
+    getSession.mockResolvedValue({
+      data: { session: { access_token: "other-token", user: { id: "other-manager" } } },
+    });
+    await expect(apiFetchFile("/staff/invoices/7/pdf", { expectedUserId: "original-manager" }))
+      .rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("turns a 404 into an ApiError with the server's message", async () => {
     fetchMock.mockResolvedValue(
       Response.json({ statusCode: 404, message: "Invoice not found." }, { status: 404 }),
@@ -82,6 +91,21 @@ describe("apiFetchFile", () => {
       status: 0,
       message: expect.stringMatching(/cannot reach the server/i),
     });
+  });
+});
+
+describe("assertCurrentApiUser", () => {
+  it("rejects an absent or different session and accepts the same account", async () => {
+    getSession.mockResolvedValueOnce({ data: { session: null } });
+    getSession.mockResolvedValueOnce({
+      data: { session: { access_token: "other-token", user: { id: "other-manager" } } },
+    });
+    getSession.mockResolvedValueOnce({
+      data: { session: { access_token: "renewed-token", user: { id: "original-manager" } } },
+    });
+    await expect(assertCurrentApiUser("original-manager")).rejects.toMatchObject({ status: 401 });
+    await expect(assertCurrentApiUser("original-manager")).rejects.toMatchObject({ status: 401 });
+    await expect(assertCurrentApiUser("original-manager")).resolves.toBeUndefined();
   });
 });
 

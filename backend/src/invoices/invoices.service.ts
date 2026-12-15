@@ -5,16 +5,27 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { type DecimalLike, toNumber } from '../common/money.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { invoiceDateRange } from './invoice-date-range.js';
+import { INVOICE_TIME_ZONE } from './invoice.format.js';
 import { type InvoiceRecord, toInvoiceResponse } from './invoice.mapper.js';
 import { InvoiceMailer } from './invoice.mailer.js';
 import { buildInvoicePdf, invoicePdfFilename } from './invoice.pdf.js';
-import type { InvoiceResponse } from './invoice.types.js';
+import type { InvoiceResponse, StaffInvoiceSummary } from './invoice.types.js';
 
 const NOT_FOUND = 'Invoice not found.';
 const MAX_EMAIL_ERROR_LENGTH = 500;
 const STALE_PENDING_MIN_AGE_MS = 2 * 60 * 1000;
 const STALE_PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+interface StaffInvoiceRow extends Omit<
+  StaffInvoiceSummary,
+  'issuedAt' | 'total'
+> {
+  issuedAt: Date;
+  total: DecimalLike;
+}
 
 /** Injection token: the pauses before each attempt to send an invoice email. */
 export const INVOICE_RETRY_DELAYS = Symbol('INVOICE_RETRY_DELAYS');
@@ -82,7 +93,7 @@ const invoiceInclude = {
   },
 };
 
-/** SCRUM-25. Reads a customer's invoice from the records saved at order time. */
+/** Reads invoices from the records saved at order time and generates their PDFs. */
 @Injectable()
 export class InvoicesService {
   private readonly logger = new Logger(InvoicesService.name);
@@ -119,7 +130,60 @@ export class InvoicesService {
     userId: string,
     invoiceId: bigint,
   ): Promise<{ filename: string; content: Buffer }> {
-    const invoice = await this.getForUser(userId, invoiceId);
+    return this.makePdf(await this.getForUser(userId, invoiceId));
+  }
+
+  /** SCRUM-41. All invoices issued in the requested store dates, newest first. */
+  async listForManagers(
+    startDate: unknown,
+    endDate: unknown,
+  ): Promise<StaffInvoiceSummary[]> {
+    const { start, end } = invoiceDateRange(startDate, endDate);
+    // Compute each local midnight explicitly in PostgreSQL so the bounds do not
+    // depend on the connection's time zone or the driver's Date serialization.
+    const invoices = await this.prisma.$queryRaw<StaffInvoiceRow[]>`
+      SELECT invoice.id::text AS id,
+             invoice.invoice_number AS "invoiceNumber",
+             invoice.issued_at AT TIME ZONE 'UTC' AS "issuedAt",
+             orders.order_number AS "orderNumber",
+             invoice.billed_to_name AS "customerName",
+             invoice.total_amount AS total,
+             COALESCE((
+               SELECT payment.currency
+               FROM payments AS payment
+               WHERE payment.order_id = invoice.order_id AND payment.status = 'succeeded'
+               ORDER BY payment.id
+               LIMIT 1
+             ), 'USD') AS currency
+      FROM invoices AS invoice
+      JOIN orders ON orders.id = invoice.order_id
+      WHERE invoice.issued_at >= (${start}::date::timestamp AT TIME ZONE ${INVOICE_TIME_ZONE}::text)
+        AND invoice.issued_at < ((${end}::date + 1)::timestamp AT TIME ZONE ${INVOICE_TIME_ZONE}::text)
+      ORDER BY invoice.issued_at DESC, invoice.id DESC
+    `;
+    return invoices.map(({ issuedAt, total, ...invoice }) => ({
+      ...invoice,
+      issuedAt: issuedAt.toISOString(),
+      total: toNumber(total),
+    }));
+  }
+
+  /** Managers can view any issued invoice, through the role-guarded staff route. */
+  async getPdfForManagers(invoiceId: bigint) {
+    // The PostgreSQL adapter expects timestamp results in UTC. Keep the setting
+    // local to this invoice read so it cannot affect other requests on the pool.
+    const [, record] = await this.prisma.$transaction([
+      this.prisma.$executeRaw`SET LOCAL TIME ZONE 'UTC'`,
+      this.prisma.invoice.findUnique({
+        where: { id: invoiceId },
+        include: invoiceInclude,
+      }),
+    ]);
+    if (!record) throw new NotFoundException(NOT_FOUND);
+    return this.makePdf(toInvoiceResponse(record as InvoiceRecord));
+  }
+
+  private async makePdf(invoice: InvoiceResponse) {
     return {
       filename: invoicePdfFilename(invoice.invoiceNumber),
       content: await buildInvoicePdf(invoice),

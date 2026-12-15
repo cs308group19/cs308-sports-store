@@ -6,10 +6,11 @@ import {
   INVOICE_RETRY_DELAYS,
   InvoicesService,
 } from './invoices.service.js';
+import { StaffInvoicesController } from './staff-invoices.controller.js';
 
-/** SCRUM-25 and SCRUM-26. Invoice on screen, as a PDF, and by email. */
+/** Invoices on screen, as a PDF, and by email. */
 @Module({
-  controllers: [InvoicesController],
+  controllers: [InvoicesController, StaffInvoicesController],
   providers: [
     InvoicesService,
     InvoiceMailer,

@@ -1,5 +1,5 @@
-import { ApiError, apiFetch, apiFetchFile } from "../lib/api";
-import type { InvoiceView } from "../types/invoice";
+import { ApiError, apiFetch, apiFetchFile, assertCurrentApiUser } from "../lib/api";
+import type { InvoiceView, StaffInvoiceSummary } from "../types/invoice";
 
 /** Loads one of the signed-in customer's invoices. Another customer's invoice is a 404. */
 export function fetchInvoice(invoiceId: string): Promise<InvoiceView> {
@@ -18,12 +18,35 @@ export async function fetchInvoicePdf(
   return { blob, filename: filename ?? fallbackName };
 }
 
+export async function fetchStaffInvoices(
+  startDate: string,
+  endDate: string,
+  expectedUserId: string,
+): Promise<StaffInvoiceSummary[]> {
+  const query = new URLSearchParams({ startDate, endDate });
+  const invoices = await apiFetch<StaffInvoiceSummary[]>(`/staff/invoices?${query}`, { expectedUserId });
+  await assertCurrentApiUser(expectedUserId);
+  return invoices;
+}
+
+export async function fetchStaffInvoicePdf(
+  invoice: Pick<StaffInvoiceSummary, "id" | "invoiceNumber">,
+  expectedUserId: string,
+) {
+  const { blob, filename } = await apiFetchFile(`/staff/invoices/${encodeURIComponent(invoice.id)}/pdf`, { expectedUserId });
+  await assertCurrentApiUser(expectedUserId);
+  return { blob, filename: filename ?? `${invoice.invoiceNumber}.pdf` };
+}
+
 /** True when the API answered 404: the invoice does not exist or belongs to someone else. */
 export function isInvoiceNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
-export function invoiceErrorMessage(error: unknown): string {
+export function invoiceErrorMessage(
+  error: unknown,
+  fallback = "Something went wrong while loading your invoice. Please try again.",
+): string {
   if (error instanceof ApiError) return error.message;
-  return "Something went wrong while loading your invoice. Please try again.";
+  return fallback;
 }

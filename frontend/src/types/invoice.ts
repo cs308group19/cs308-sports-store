@@ -10,6 +10,16 @@ export interface InvoiceLine {
   lineTotal: number;
 }
 
+export interface StaffInvoiceSummary {
+  id: string;
+  invoiceNumber: string;
+  issuedAt: string;
+  orderNumber: string;
+  customerName: string;
+  total: number;
+  currency: string;
+}
+
 export interface InvoiceView {
   id: string;
   invoiceNumber: string;

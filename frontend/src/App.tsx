@@ -693,7 +693,12 @@ export default function App() {
       );
     if (view === "pm-products") return <ProductManagement notify={notify} />;
     if (view === "pm-deliveries") return <Deliveries notify={notify} />;
-    if (view === "pm-invoices") return <Invoices notify={notify} manager="product" />;
+    if (view === "pm-invoices")
+      return user?.role === "Product Manager" ? (
+        <Invoices key={user.id} userId={user.id} notify={notify} manager="product" />
+      ) : (
+        <p className="page">These invoices are available to product managers.</p>
+      );
     if (view === "pm-reviews")
       return user?.role === "Product Manager" ? (
         <ReviewQueue key={user.id} notify={notify} />
@@ -701,7 +706,12 @@ export default function App() {
         <p className="page">The review queue is available to product managers.</p>
       );
     if (view === "sales-pricing") return <Pricing notify={notify} />;
-    if (view === "sales-invoices") return <Invoices notify={notify} />;
+    if (view === "sales-invoices")
+      return user?.role === "Sales Manager" ? (
+        <Invoices key={user.id} userId={user.id} notify={notify} />
+      ) : (
+        <p className="page">These invoices are available to sales managers.</p>
+      );
     if (view === "sales-analytics") return <Analytics />;
     if (view === "sales-refunds") return <Refunds notify={notify} />;
     return <SupportDesk notify={notify} />;
