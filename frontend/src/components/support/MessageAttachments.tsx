@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   fetchAttachment,
   fetchAttachmentUrl,
@@ -85,35 +85,49 @@ function ImageThumbnail({ file, audience }: { file: SupportAttachment; audience:
   const blobUrl = useObjectUrl(blob);
   const previewUrl = signedUrl ?? blobUrl;
 
-  const load = useCallback(
-    async (stillShown: () => boolean) => {
+  const button = useRef<HTMLButtonElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    const element = button.current;
+    if (!element || broken) return;
+    let current = true;
+    const load = async () => {
       setFailed(false);
       try {
         const signed = await fetchAttachmentUrl(file, audience, "inline");
-        if (!stillShown()) return;
+        if (!current) return;
         if (signed.url) {
           setSignedUrl(signed.url);
           return;
         }
         const loaded = await fetchAttachment(file, audience);
-        if (stillShown()) setBlob(loaded);
+        if (current) setBlob(loaded);
       } catch {
-        if (stillShown()) setFailed(true);
+        if (current) setFailed(true);
       }
-    },
-    // The bytes of an attachment never change.
-    [file.id, audience],
-  );
-
-  useEffect(() => {
-    let shown = true;
-    void load(() => shown);
-    return () => {
-      shown = false;
     };
-  }, [load]);
 
-  const [broken, setBroken] = useState(false);
+    // Sign near the viewport and start the image request immediately. A
+    // browser-lazy image may otherwise outlive the 60-second signature.
+    let observer: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver === "undefined") {
+      void load();
+    } else {
+      observer = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting || !current) return;
+        observer?.disconnect();
+        void load();
+      }, { rootMargin: "200px" });
+      observer.observe(element);
+    }
+    return () => {
+      current = false;
+      observer?.disconnect();
+    };
+  }, [file.id, audience, attempt, broken]);
+
   if (broken) return <FileTile file={file} audience={audience} />;
 
   const handleDownload = async () => {
@@ -128,16 +142,19 @@ function ImageThumbnail({ file, audience }: { file: SupportAttachment; audience:
           triggerSignedDownload(fresh.url, file.fileName);
           return;
         }
+        saveBlob(await fetchAttachment(file, audience), file.fileName);
       } catch {
-        // Fall through to reload preview if the signed URL request failed.
+        setBroken(true);
       }
+      return;
     }
-    void load(() => true);
+    setAttempt((value) => value + 1);
   };
 
   return (
     <button
       type="button"
+      ref={button}
       className="support-thumbnail"
       disabled={!previewUrl && !failed}
       onClick={() => void handleDownload()}
@@ -147,9 +164,15 @@ function ImageThumbnail({ file, audience }: { file: SupportAttachment; audience:
         <img
           src={previewUrl}
           alt={file.fileName}
-          loading="lazy"
           decoding="async"
-          onError={() => setBroken(true)}
+          onError={() => {
+            if (signedUrl && attempt === 0) {
+              setSignedUrl(null);
+              setAttempt(1);
+            } else {
+              setBroken(true);
+            }
+          }}
         />
       ) : (
         <span role="status">
@@ -173,7 +196,7 @@ export function MessageAttachments({
   return (
     <ul className="support-files">
       {files.map((file) => (
-        <li key={String(file.id)}>
+        <li key={`${audience}-${file.id}`}>
           {file.category === "image" ? (
             <ImageThumbnail file={file} audience={audience} />
           ) : (
