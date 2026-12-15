@@ -1,9 +1,9 @@
 import { vi } from 'vitest';
 
 /**
- * SCRUM-34. A small in-memory stand-in for the `orders`, `deliveries` and `products` tables, with
- * just the Prisma calls the delivery service makes. A transaction that throws is rolled back, like
- * in PostgreSQL, so the tests can check that a refused change writes nothing.
+ * A small in-memory stand-in for delivery tables and their related records, with just the Prisma
+ * calls the delivery service makes. A transaction that throws is rolled back, like in PostgreSQL,
+ * so the tests can check that a refused change writes nothing.
  */
 export type Status = 'processing' | 'in_transit' | 'delivered' | 'cancelled';
 const STATUS_ORDER: Status[] = [
@@ -44,7 +44,15 @@ interface State {
   deliveries: DeliveryRecord[];
 }
 
-export function createDeliveriesDb(productNames: Record<string, string> = {}) {
+type CustomerDetails = { fullName: string; email: string };
+type DeliverySelect = {
+  customer?: { select: { fullName?: boolean; email?: boolean } };
+};
+
+export function createDeliveriesDb(
+  productNames: Record<string, string> = {},
+  customers: Record<string, CustomerDetails> = {},
+) {
   let state: State = { orders: [], deliveries: [] };
   let nextDeliveryId = 1n;
   let nextOrderId = 1n;
@@ -109,18 +117,33 @@ export function createDeliveriesDb(productNames: Record<string, string> = {}) {
   const orderOf = (id: bigint) =>
     state.orders.find((order) => order.id === id) as OrderRecord;
 
-  const withRelations = (row: DeliveryRecord) => ({
-    ...row,
-    order: { orderNumber: orderOf(row.orderId).orderNumber },
-    product: { name: productNames[String(row.productId)] ?? 'Test product' },
-  });
+  const withRelations = (row: DeliveryRecord, select?: DeliverySelect) => {
+    const customer = customers[row.customerId];
+    return {
+      ...row,
+      order: { orderNumber: orderOf(row.orderId).orderNumber },
+      product: { name: productNames[String(row.productId)] ?? 'Test product' },
+      ...(select?.customer && {
+        customer: customer
+          ? {
+              fullName: select.customer.select.fullName
+                ? customer.fullName
+                : undefined,
+              email: select.customer.select.email ? customer.email : undefined,
+            }
+          : null,
+      }),
+    };
+  };
 
   const delivery = {
     findMany: vi.fn(
       ({
         where,
+        select,
       }: {
         where?: { status?: Status; orderId?: bigint };
+        select?: DeliverySelect;
       } = {}) => {
         const rows = state.deliveries
           .filter(
@@ -134,19 +157,27 @@ export function createDeliveriesDb(productNames: Record<string, string> = {}) {
               a.createdAt.getTime() - b.createdAt.getTime() ||
               Number(a.id - b.id),
           );
-        return Promise.resolve(rows.map(withRelations));
+        return Promise.resolve(rows.map((row) => withRelations(row, select)));
       },
     ),
     findUnique: vi.fn(({ where }: { where: { id: bigint } }) => {
       const row = state.deliveries.find((r) => r.id === where.id);
       return Promise.resolve(row ? withRelations(row) : null);
     }),
-    findUniqueOrThrow: vi.fn(({ where }: { where: { id: bigint } }) => {
-      const row = state.deliveries.find((r) => r.id === where.id);
-      return row
-        ? Promise.resolve(withRelations(row))
-        : Promise.reject(new Error('No Delivery found'));
-    }),
+    findUniqueOrThrow: vi.fn(
+      ({
+        where,
+        select,
+      }: {
+        where: { id: bigint };
+        select?: DeliverySelect;
+      }) => {
+        const row = state.deliveries.find((r) => r.id === where.id);
+        return row
+          ? Promise.resolve(withRelations(row, select))
+          : Promise.reject(new Error('No Delivery found'));
+      },
+    ),
     updateMany: vi.fn(
       ({
         where,

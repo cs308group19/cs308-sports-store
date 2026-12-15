@@ -19,14 +19,21 @@ import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js'
 describe('Deliveries (e2e)', () => {
   let app: INestApplication;
   let jwt: Awaited<ReturnType<typeof createTestJwt>>;
-  const db = createDeliveriesDb({ '1': 'AeroStride Pro', '2': 'Trail Socks' });
-
   const profiles = {
-    'customer-1': makeProfile({ id: 'customer-1', role: 'customer' }),
+    'customer-1': makeProfile({
+      id: 'customer-1',
+      role: 'customer',
+      fullName: 'Jamie Taylor',
+      email: 'jamie@example.test',
+    }),
     'product-1': makeProfile({ id: 'product-1', role: 'product_manager' }),
     'sales-1': makeProfile({ id: 'sales-1', role: 'sales_manager' }),
     'support-1': makeProfile({ id: 'support-1', role: 'support_agent' }),
   } as const;
+  const db = createDeliveriesDb(
+    { '1': 'AeroStride Pro', '2': 'Trail Socks' },
+    { 'customer-1': profiles['customer-1'] },
+  );
   type Who = keyof typeof profiles;
 
   const as = async (who: Who) => `Bearer ${await jwt.sign({ sub: who })}`;
@@ -114,6 +121,8 @@ describe('Deliveries (e2e)', () => {
         orderId: 1,
         orderNumber: 'RLY-000007',
         customerId: 'customer-1',
+        customerName: 'Jamie Taylor',
+        customerEmail: 'jamie@example.test',
         productId: 1,
         productName: 'AeroStride Pro',
         quantity: 2,
@@ -123,6 +132,20 @@ describe('Deliveries (e2e)', () => {
         isCompleted: false,
         deliveredAt: null,
         createdAt: expect.any(String),
+      });
+    });
+
+    it('returns null name and email when a delivery has no customer details', async () => {
+      db.addOrder([TWO_ITEMS[0]], { userId: 'customer-without-profile' });
+
+      const res = await get('product-1');
+
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
+      expect(res.body[0]).toMatchObject({
+        customerId: 'customer-without-profile',
+        customerName: null,
+        customerEmail: null,
       });
     });
 
