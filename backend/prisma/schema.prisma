@@ -126,13 +126,16 @@ model Address {
 }
 
 model Category {
-  id           BigInt   @id @default(autoincrement())
-  name         String   @unique
-  slug         String   @unique
-  description  String?
-  displayOrder Int      @default(0) @map("display_order")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  id              BigInt   @id @default(autoincrement())
+  name            String   @unique
+  slug            String   @unique
+  description     String?
+  displayOrder    Int      @default(0) @map("display_order")
+  imageUrl        String?  @map("image_url")
+  imageCardUrl    String?  @map("image_card_url")
+  imageStorageKey String?  @map("image_storage_key")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   products Product[]
 
@@ -163,6 +166,7 @@ model Product {
   updatedAt      DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   category         Category          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  images           ProductImage[]
   variants         ProductVariant[]
   productDiscounts ProductDiscount[]
   cartItems        CartItem[]
@@ -176,6 +180,27 @@ model Product {
   @@index([categoryId], map: "products_category_id_idx")
   @@index([isActive, popularity(sort: Desc)], map: "products_active_popularity_idx")
   @@map("products")
+}
+
+model ProductImage {
+  id         BigInt   @id @default(autoincrement())
+  productId  BigInt   @map("product_id")
+  storageKey String   @map("storage_key")
+  thumbUrl   String   @map("thumb_url")
+  cardUrl    String   @map("card_url")
+  fullUrl    String   @map("full_url")
+  altText    String?  @map("alt_text")
+  sortOrder  Int      @default(0) @map("sort_order")
+  isPrimary  Boolean  @default(false) @map("is_primary")
+  width      Int
+  height     Int
+  sizeBytes  Int      @map("size_bytes")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, sortOrder, id], map: "product_images_product_id_idx")
+  @@map("product_images")
 }
 
 model ProductVariant {
@@ -316,8 +341,9 @@ model OrderItem {
   orderId       BigInt   @map("order_id")
   productId     BigInt   @map("product_id")
   variantId     BigInt?  @map("variant_id")
-  productName   String   @map("product_name")
-  productModel  String?  @map("product_model")
+  productName     String   @map("product_name")
+  productModel    String?  @map("product_model")
+  productImageUrl String?  @map("product_image_url")
   quantity      Int
   unitListPrice Decimal  @map("unit_list_price") @db.Decimal(12, 2)
   discountRate  Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)
