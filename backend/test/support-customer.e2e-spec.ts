@@ -40,6 +40,7 @@ const order = (userId: string, n: number, status = 'delivered') => ({
       productId: 1n,
       productName: 'Pro Racket',
       productModel: 'M-1',
+      productImageUrl: null,
       quantity: 2,
       unitListPrice: 50,
       discountRate: 0,

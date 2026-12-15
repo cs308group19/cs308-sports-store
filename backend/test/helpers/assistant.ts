@@ -55,6 +55,7 @@ export const orderRow = (id: number, userId: string, productName: string) => ({
       productId: 1n,
       productName,
       productModel: 'MODEL-1',
+      productImageUrl: null,
       quantity: 1,
       unitListPrice: '100.00',
       discountRate: '10.00',

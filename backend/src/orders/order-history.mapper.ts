@@ -21,14 +21,13 @@ export interface OrderHistoryRecord {
     productId: bigint;
     productName: string;
     productModel: string | null;
-    productImageUrl?: string | null;
+    productImageUrl: string | null;
     quantity: number;
     unitListPrice: DecimalLike;
     discountRate: DecimalLike;
     unitPricePaid: DecimalLike;
     lineTotal: DecimalLike;
     product: {
-      imageUrl: string | null;
       reviews: Array<{
         rating: number;
         comment: string | null;
@@ -51,7 +50,7 @@ function toLine(item: OrderHistoryRecord['items'][number]): OrderHistoryLine {
     productId: catalogueId(item.productId),
     name: item.productName,
     model: item.productModel,
-    imageUrl: item.productImageUrl ?? item.product.imageUrl,
+    imageUrl: item.productImageUrl,
     quantity: item.quantity,
     unitListPrice: roundToCents(toNumber(item.unitListPrice)),
     discountRate: toNumber(item.discountRate),

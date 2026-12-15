@@ -51,6 +51,7 @@ describe('Catalogue media upload & serving (e2e)', () => {
   };
 
   const tx = {
+    orderItem: { findFirst: async () => null },
     $queryRaw: async (query: TemplateStringsArray) =>
       query[0].includes('categories')
         ? [{ image_storage_key: categoryImage.imageStorageKey }]

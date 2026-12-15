@@ -43,6 +43,7 @@ describe('Order history (e2e)', () => {
         productId: 3n,
         productName: 'AeroStride Pro',
         productModel: 'AS-PRO-25',
+        productImageUrl: null,
         quantity: 2,
         unitListPrice: id === 1n ? '80.00' : '100.00',
         discountRate: id === 1n ? '0.00' : '20.00',

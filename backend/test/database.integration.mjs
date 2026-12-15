@@ -3089,3 +3089,40 @@ void test('two concurrent photo uploads compete for the last gallery slot', asyn
   assert.equal(images.length, 10);
   assert.equal(images.filter((image) => image.isPrimary).length, 1);
 });
+
+void test('order photos survive gallery deletion and later uploads', async () => {
+  const account = await checkoutCustomer();
+  const id = await checkoutProduct('Order photo');
+  const other = await checkoutProduct('No order photo');
+  const manager = await insertStaff('product_manager', 'order-photo@example.invalid');
+  const auth = `Bearer ${await tokenFor(manager)}`;
+  const png = await sharp({
+    create: { width: 40, height: 80, channels: 3, background: '#abc' },
+  }).png().toBuffer();
+  const upload = (product) =>
+    server()
+      .post(`/api/staff/products/${product}/images`)
+      .set('Authorization', auth)
+      .attach('file', png, 'photo.png')
+      .expect(201);
+
+  const { body: photo } = await upload(id);
+  await cartAdd(account, id);
+  await cartAdd(account, other);
+  await checkout(account, await reviewedCartFor(account)).expect(201);
+  await server()
+    .delete(`/api/staff/products/${id}/images/${photo.id}`)
+    .set('Authorization', auth)
+    .expect(200);
+  await upload(other);
+  const { body: orders } = await server()
+    .get('/api/me/orders')
+    .set('Authorization', account.authorization)
+    .expect(200);
+  const [first, second] = orders[0].items;
+  assert.equal(first.imageUrl, photo.fullUrl);
+  assert.equal(second.imageUrl, null);
+  await server().get(first.imageUrl).expect(200);
+  await server().get(photo.cardUrl).expect(404);
+  await server().get(photo.thumbUrl).expect(404);
+});

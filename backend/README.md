@@ -302,10 +302,12 @@ All product, category and support uploads pass strictly through NestJS with auth
 |---|---|---|
 | `POST /api/staff/products/:id/images` | `product_manager` | Multipart upload (`file`, max 5 MB JPG/PNG/WebP; optional `altText`, `isPrimary`). Strips EXIF and creates WebP `thumb` (300px), `card` (600px) and `full` (1200px) variants under immutable keys. |
 | `PATCH /api/staff/products/:id/images/:imageId` | `product_manager` | Promotes a photo with `isPrimary: true` or updates `sortOrder` or `altText` and syncs `products.image_url`. |
-| `DELETE /api/staff/products/:id/images/:imageId` | `product_manager` | Removes the gallery image and storage objects; promotes the next image or resets `products.image_url = null` (restoring the built-in fallback). |
+| `DELETE /api/staff/products/:id/images/:imageId` | `product_manager` | Removes the gallery image and unused variants, retaining a full WebP referenced by an order; promotes the next image or resets `products.image_url = null` (restoring the built-in fallback). |
 | `POST /api/staff/categories/:id/image` | `product_manager` | Multipart upload (`file`, max 5 MB JPG/PNG/WebP) producing `card` (800×533) and `full` (1600×1067) WebP variants. |
 | `DELETE /api/staff/categories/:id/image` | `product_manager` | Clears the uploaded category photo so the built-in `/images/category-<slug>.webp` fallback applies. |
 | `GET /api/media/:scope/:entityId/:fileName` | Public (`STORAGE_DRIVER=local` only) | Serves processed local catalogue WebP variants with `Cache-Control: public, max-age=31536000, immutable`. Under `STORAGE_DRIVER=supabase`, public URLs load directly from Supabase Storage CDN. |
+
+Order history uses the image URL saved at checkout. For orders without a snapshot, including older rows, the storefront uses the saved model code to look up the built-in photo. A full image referenced by an order stays publicly accessible under its original URL after gallery removal.
 
 ### One-time Supabase Storage setup
 

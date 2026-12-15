@@ -38,6 +38,7 @@ describe('CatalogueMediaService', () => {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ image_url: null }]),
       category: { update: vi.fn() },
+      orderItem: { findFirst: vi.fn().mockResolvedValue(null) },
       productImage: {
         count: vi.fn(),
         updateMany: vi.fn(),
@@ -174,6 +175,24 @@ describe('CatalogueMediaService', () => {
       `${storageKey}-thumb.webp`,
       `${storageKey}-card.webp`,
       `${storageKey}-full.webp`,
+    ]);
+  });
+
+  it('retains an order photo even after another image became primary', async () => {
+    const { service, tx } = createHarness();
+    const storageKey = `products/7/${'a'.repeat(32)}`;
+    const fullUrl = store.publicUrl(`${storageKey}-full.webp`);
+    tx.productImage.findFirst.mockResolvedValue({ storageKey, fullUrl, isPrimary: false });
+    tx.orderItem.findFirst.mockResolvedValue({ id: 5n });
+
+    await service.deleteProductImage(7n, 11n);
+    expect(tx.orderItem.findFirst).toHaveBeenCalledWith({
+      where: { productId: 7n, productImageUrl: fullUrl },
+      select: { id: true },
+    });
+    expect(removeMany).toHaveBeenCalledWith([
+      `${storageKey}-thumb.webp`,
+      `${storageKey}-card.webp`,
     ]);
   });
 

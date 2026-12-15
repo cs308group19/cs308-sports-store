@@ -245,13 +245,20 @@ export class CatalogueMediaService {
         nextImageUrl = product.image_url;
       }
 
+      // Checkout takes the same product lock before saving this URL. Once the
+      // gallery row is gone no future checkout can acquire this photo.
+      const snapshot = await tx.orderItem.findFirst({
+        where: { productId, productImageUrl: target.fullUrl },
+        select: { id: true },
+      });
+      const [thumb, card, full] = productVariantKeys(target.storageKey);
       return {
-        storageKey: target.storageKey,
+        unusedKeys: snapshot ? [thumb, card] : [thumb, card, full],
         productImageUrl: nextImageUrl,
       };
     });
 
-    await this.bestEffortRemove(productVariantKeys(result.storageKey));
+    await this.bestEffortRemove(result.unusedKeys);
     return {
       deletedId: catalogueId(imageId),
       productImageUrl: result.productImageUrl,
