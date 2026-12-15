@@ -204,20 +204,21 @@ Worked example: the Guides page (SCRUM-134), one guide at `/guides/<slug>`.
 
 ## 9. Who built what
 
-From git history (most commits per area). Ask these people first.
+From git history (most commits per area) and the Jira board. Ask these people first.
 
 | Area | Main contributors |
 |---|---|
-| Navigation and `App.tsx` page switching | Rayen Tabassi, BaranSUnet |
-| Sign-in, sign-up, `auth/`, `lib/api.ts` | EmreTutal, yigitturan1-cmd |
-| Shop and product list | EmreTutal, nazustun |
-| Product detail page | BaranSUnet, Rayen Tabassi |
-| Cart | BaranSUnet, EmreTutal |
-| Checkout | Rayen Tabassi, EmreTutal, BaranSUnet |
-| Order history (`orderApi.ts`, `Orders.tsx`) | SezginBerkOzer, BaranSUnet |
-| Reviews and the review queue | BaranSUnet |
-| Invoices, deliveries, product management | Rayen Tabassi |
-| Sales manager pages | Rayen Tabassi, EmreTutal |
+| Navigation and `App.tsx` page switching | Rayen Tabassi, Baran Aksoy |
+| Sign-in, sign-up, `auth/`, `lib/api.ts` | Emre Tutal, Yiğit Turan |
+| Shop and product list | Emre Tutal, Naz Üstün |
+| Product detail page | Baran Aksoy, Rayen Tabassi |
+| Cart | Baran Aksoy, Emre Tutal |
+| Checkout | Rayen Tabassi, Emre Tutal, Baran Aksoy |
+| Order history (`orderApi.ts`, `Orders.tsx`) | Sezgin Berk Özer, Baran Aksoy |
+| Reviews and the review queue | Baran Aksoy |
+| Invoices and deliveries | Rayen Tabassi |
+| Product manager: product and stock management | planned page for now; Sezgin Berk Özer's catalogue management is in PR #43 |
+| Sales manager pages | planned pages for now; open Jira cards: pricing and discounts (Yiğit Turan), invoices by date range and the revenue chart (Baran Aksoy) |
 | Live support, support desk, Rally assistant | Rayen Tabassi |
-| Home page sections, guides | Rayen Tabassi, EmreTutal |
-| Layout, shared UI and `global.css` | Rayen Tabassi, EmreTutal, BaranSUnet |
+| Home page sections, guides | Rayen Tabassi, Emre Tutal |
+| Layout, shared UI and `global.css` | Rayen Tabassi, Emre Tutal, Baran Aksoy |
