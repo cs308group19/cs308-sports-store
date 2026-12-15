@@ -25,7 +25,9 @@
     "user:set-role": "nest build && node dist/scripts/set-role.js",
     "seed:demo": "nest build && node dist/scripts/seed-demo.js",
     "seed:catalogue": "nest build && node dist/scripts/seed-catalogue.js",
-    "seed:demo-data": "nest build && node dist/scripts/seed-demo-data.js"
+    "seed:demo-data": "nest build && node dist/scripts/seed-demo-data.js",
+    "storage:setup": "nest build && node dist/scripts/setup-storage.js",
+    "storage:seed-catalogue": "nest build && node dist/scripts/seed-catalogue-media.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",
@@ -43,7 +45,8 @@
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",
