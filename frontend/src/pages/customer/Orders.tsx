@@ -6,7 +6,6 @@ import { Skeleton } from "../../components/ui/Skeleton";
 import { Tracker } from "../../components/ui/Tracker";
 import { money } from "../../utils/format";
 import {
-  fetchOrderHistory,
   ORDER_STATUS_LABEL,
   orderErrorMessage,
   orderLineImage,
@@ -16,14 +15,17 @@ import { formatInvoiceDate } from "../../utils/invoiceFormat";
 import { productStub } from "../../utils/productStub";
 import type { OrderHistoryItem, OrderHistoryLine } from "../../types/orderHistory";
 import type { Product } from "../../types/models";
+import { watchOrderHistory } from "./watchOrderHistory";
 
 /** SCRUM-27. The customer's orders, newest first, each with its status, products and invoice. */
 export function Orders({
+  customerId,
   onOpenInvoice,
   onShop,
   openProduct,
   onReview,
 }: {
+  customerId: string;
   onOpenInvoice: (invoiceId: string) => void;
   onShop: () => void;
   openProduct: (p: Product) => void;
@@ -34,20 +36,12 @@ export function Orders({
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let active = true;
     setError(null);
     setOrders(null);
-    fetchOrderHistory()
-      .then((list) => {
-        if (active) setOrders(list);
-      })
-      .catch((caught: unknown) => {
-        if (active) setError(orderErrorMessage(caught));
-      });
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
+    return watchOrderHistory(customerId, setOrders, (caught) => {
+      setError(orderErrorMessage(caught));
+    });
+  }, [customerId, attempt]);
 
   return (
     <div className="page orders-page">

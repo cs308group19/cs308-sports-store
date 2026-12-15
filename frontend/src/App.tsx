@@ -609,6 +609,7 @@ export default function App() {
       return user?.role === "Customer" ? (
         <Orders
           key={user.id}
+          customerId={user.id}
           onOpenInvoice={(invoiceId) => navigate("invoice", { id: invoiceId, customerId: user.id })}
           onShop={() => navigate("shop")}
           openProduct={openProduct}

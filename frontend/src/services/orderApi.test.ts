@@ -30,8 +30,8 @@ describe("orderApi", () => {
 
   it("asks the API for the signed-in customer's orders", async () => {
     apiFetch.mockResolvedValue([]);
-    await expect(fetchOrderHistory()).resolves.toEqual([]);
-    expect(apiFetch).toHaveBeenCalledWith("/me/orders");
+    await expect(fetchOrderHistory("customer-1")).resolves.toEqual([]);
+    expect(apiFetch).toHaveBeenCalledWith("/me/orders", { expectedUserId: "customer-1" });
   });
 
   it.each([
