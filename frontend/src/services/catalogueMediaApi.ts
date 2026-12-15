@@ -82,7 +82,7 @@ export async function uploadProductImage(
 export function updateProductImage(
   productId: Product["id"],
   imageId: ProductGalleryImage["id"],
-  changes: { isPrimary?: boolean; sortOrder?: number; altText?: string | null },
+  changes: { isPrimary?: true; sortOrder?: number; altText?: string | null },
 ): Promise<ProductGalleryImage> {
   return apiFetch<ProductGalleryImage>(
     `/staff/products/${encodeURIComponent(String(productId))}/images/${encodeURIComponent(String(imageId))}`,

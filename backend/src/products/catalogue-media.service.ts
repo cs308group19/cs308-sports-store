@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { catalogueId } from '../common/id.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   checkCatalogueImage,
@@ -17,6 +18,7 @@ import {
   DEFAULT_MEDIA_CACHE_SECONDS,
   MediaObjectStore,
 } from '../storage/media-object-store.js';
+import { toGalleryImageResponse } from './product-detail.mapper.js';
 import type {
   CategoryImageResponse,
   ProductGalleryImageResponse,
@@ -36,30 +38,13 @@ export function categoryVariantKeys(storageKey: string): string[] {
   return [`${storageKey}-card.webp`, `${storageKey}-full.webp`];
 }
 
-function toGalleryImage(row: {
-  id: bigint;
-  thumbUrl: string;
-  cardUrl: string;
-  fullUrl: string;
-  altText: string | null;
-  sortOrder: number;
-  isPrimary: boolean;
-  width: number;
-  height: number;
-  sizeBytes: number;
-}): ProductGalleryImageResponse {
-  return {
-    id: catalogueId(row.id),
-    thumbUrl: row.thumbUrl,
-    cardUrl: row.cardUrl,
-    fullUrl: row.fullUrl,
-    altText: row.altText,
-    sortOrder: row.sortOrder,
-    isPrimary: row.isPrimary,
-    width: row.width,
-    height: row.height,
-    sizeBytes: row.sizeBytes,
-  };
+// Checkout also locks this row when decrementing stock. Read the gallery only
+// after acquiring it so another writer cannot change the primary or count.
+async function lockProduct(tx: Prisma.TransactionClient, productId: bigint) {
+  const [product] = await tx.$queryRaw<{ image_url: string | null }[]>`
+    SELECT image_url FROM public.products WHERE id = ${productId} FOR UPDATE`;
+  if (!product) throw new NotFoundException('Product not found.');
+  return product;
 }
 
 /**
@@ -122,6 +107,7 @@ export class CatalogueMediaService {
       const fullUrl = this.store.publicUrl(fullKey);
 
       const created = await this.prisma.$transaction(async (tx) => {
+        await lockProduct(tx, productId);
         const existingCount = await tx.productImage.count({
           where: { productId },
         });
@@ -161,7 +147,7 @@ export class CatalogueMediaService {
         return row;
       });
 
-      return toGalleryImage(created);
+      return toGalleryImageResponse(created);
     } catch (error) {
       await this.bestEffortRemove(uploadedKeys);
       throw error;
@@ -172,7 +158,7 @@ export class CatalogueMediaService {
     productId: bigint,
     imageId: bigint,
     changes: {
-      isPrimary?: boolean;
+      isPrimary?: true;
       sortOrder?: number;
       altText?: string | null;
     },
@@ -186,20 +172,19 @@ export class CatalogueMediaService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockProduct(tx, productId);
       const target = await tx.productImage.findFirst({
         where: { id: imageId, productId },
       });
       if (!target) throw new NotFoundException('Product image not found.');
 
-      if (changes.isPrimary === true && !target.isPrimary) {
+      const promote = changes.isPrimary === true && !target.isPrimary;
+      if (promote) {
         await tx.productImage.updateMany({
           where: { productId, isPrimary: true },
           data: { isPrimary: false },
         });
       }
-
-      const nextPrimary =
-        changes.isPrimary === true ? true : target.isPrimary;
 
       const row = await tx.productImage.update({
         where: { id: imageId },
@@ -214,7 +199,7 @@ export class CatalogueMediaService {
         },
       });
 
-      if (nextPrimary) {
+      if (promote) {
         await tx.product.update({
           where: { id: productId },
           data: { imageUrl: row.fullUrl },
@@ -223,7 +208,7 @@ export class CatalogueMediaService {
       return row;
     });
 
-    return toGalleryImage(updated);
+    return toGalleryImageResponse(updated);
   }
 
   async deleteProductImage(
@@ -231,6 +216,7 @@ export class CatalogueMediaService {
     imageId: bigint,
   ): Promise<{ deletedId: number | string; productImageUrl: string | null }> {
     const result = await this.prisma.$transaction(async (tx) => {
+      const product = await lockProduct(tx, productId);
       const target = await tx.productImage.findFirst({
         where: { id: imageId, productId },
       });
@@ -256,11 +242,7 @@ export class CatalogueMediaService {
           data: { imageUrl: nextImageUrl },
         });
       } else {
-        const currentProduct = await tx.product.findUnique({
-          where: { id: productId },
-          select: { imageUrl: true },
-        });
-        nextImageUrl = currentProduct?.imageUrl ?? null;
+        nextImageUrl = product.image_url;
       }
 
       return {
@@ -282,7 +264,7 @@ export class CatalogueMediaService {
   ): Promise<CategoryImageResponse> {
     const existing = await this.prisma.category.findUnique({
       where: { id: categoryId },
-      select: { id: true, imageStorageKey: true },
+      select: { id: true },
     });
     if (!existing) throw new NotFoundException('Category not found.');
 
@@ -309,20 +291,11 @@ export class CatalogueMediaService {
       const cardUrl = this.store.publicUrl(cardKey);
       const fullUrl = this.store.publicUrl(fullKey);
 
-      await this.prisma.category.update({
-        where: { id: categoryId },
-        data: {
-          imageUrl: fullUrl,
-          imageCardUrl: cardUrl,
-          imageStorageKey: storageKey,
-        },
+      await this.replaceCategoryImage(categoryId, {
+        imageUrl: fullUrl,
+        imageCardUrl: cardUrl,
+        imageStorageKey: storageKey,
       });
-
-      if (existing.imageStorageKey) {
-        await this.bestEffortRemove(
-          categoryVariantKeys(existing.imageStorageKey),
-        );
-      }
 
       return {
         categoryId: catalogueId(categoryId),
@@ -338,31 +311,32 @@ export class CatalogueMediaService {
   async deleteCategoryImage(
     categoryId: bigint,
   ): Promise<CategoryImageResponse> {
-    const existing = await this.prisma.category.findUnique({
-      where: { id: categoryId },
-      select: { id: true, imageStorageKey: true },
+    await this.replaceCategoryImage(categoryId, {
+      imageUrl: null,
+      imageCardUrl: null,
+      imageStorageKey: null,
     });
-    if (!existing) throw new NotFoundException('Category not found.');
+    return { categoryId: catalogueId(categoryId), image: null };
+  }
 
-    await this.prisma.category.update({
-      where: { id: categoryId },
-      data: {
-        imageUrl: null,
-        imageCardUrl: null,
-        imageStorageKey: null,
-      },
+  private async replaceCategoryImage(
+    categoryId: bigint,
+    data: {
+      imageUrl: string | null;
+      imageCardUrl: string | null;
+      imageStorageKey: string | null;
+    },
+  ) {
+    const oldKey = await this.prisma.$transaction(async (tx) => {
+      const [current] = await tx.$queryRaw<
+        { image_storage_key: string | null }[]
+      >`
+        SELECT image_storage_key FROM public.categories WHERE id = ${categoryId} FOR UPDATE`;
+      if (!current) throw new NotFoundException('Category not found.');
+      await tx.category.update({ where: { id: categoryId }, data });
+      return current.image_storage_key;
     });
-
-    if (existing.imageStorageKey) {
-      await this.bestEffortRemove(
-        categoryVariantKeys(existing.imageStorageKey),
-      );
-    }
-
-    return {
-      categoryId: catalogueId(categoryId),
-      image: null,
-    };
+    if (oldKey) await this.bestEffortRemove(categoryVariantKeys(oldKey));
   }
 
   private async bestEffortRemove(keys: string[]): Promise<void> {

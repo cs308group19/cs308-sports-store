@@ -36,6 +36,8 @@ describe('CatalogueMediaService', () => {
     } as unknown as MediaObjectStore;
 
     const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ image_url: null }]),
+      category: { update: vi.fn() },
       productImage: {
         count: vi.fn(),
         updateMany: vi.fn(),
@@ -51,7 +53,7 @@ describe('CatalogueMediaService', () => {
     };
     const prisma = {
       product: { findUnique: vi.fn() },
-      category: { findUnique: vi.fn(), update: vi.fn() },
+      category: { findUnique: vi.fn(), update: tx.category.update },
       $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) =>
         fn(tx),
       ),
@@ -88,6 +90,7 @@ describe('CatalogueMediaService', () => {
       { altText: 'Side view' },
     );
 
+    expect(tx.$queryRaw).toHaveBeenCalledBefore(tx.productImage.count);
     expect(put).toHaveBeenCalledTimes(3);
     expect(created).toMatchObject({
       id: 11,
@@ -202,13 +205,13 @@ describe('CatalogueMediaService', () => {
   });
 
   it('replaces a category photo and deletes the previous storage objects', async () => {
-    const { service, prisma } = createHarness();
+    const { service, prisma, tx } = createHarness();
     const oldKey = `categories/2/${'c'.repeat(32)}`;
     prisma.category.findUnique.mockResolvedValue({
       id: 2n,
       imageStorageKey: oldKey,
     });
-    prisma.category.update.mockResolvedValue({});
+    tx.$queryRaw.mockResolvedValue([{ image_storage_key: oldKey }]);
 
     const res = await service.uploadCategoryImage(2n, {
       originalname: 'running.jpg',
@@ -227,13 +230,13 @@ describe('CatalogueMediaService', () => {
   });
 
   it('clears a category photo back to null so built-in fallback applies', async () => {
-    const { service, prisma } = createHarness();
+    const { service, prisma, tx } = createHarness();
     const oldKey = `categories/2/${'d'.repeat(32)}`;
     prisma.category.findUnique.mockResolvedValue({
       id: 2n,
       imageStorageKey: oldKey,
     });
-    prisma.category.update.mockResolvedValue({});
+    tx.$queryRaw.mockResolvedValue([{ image_storage_key: oldKey }]);
 
     const res = await service.deleteCategoryImage(2n);
 
@@ -249,9 +252,9 @@ describe('CatalogueMediaService', () => {
   });
 
   it('throws 404 for unknown products or categories', async () => {
-    const { service, prisma } = createHarness();
+    const { service, prisma, tx } = createHarness();
     prisma.product.findUnique.mockResolvedValue(null);
-    prisma.category.findUnique.mockResolvedValue(null);
+    tx.$queryRaw.mockResolvedValue([]);
 
     await expect(
       service.uploadProductImage(999n, undefined),

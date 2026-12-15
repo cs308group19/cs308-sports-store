@@ -301,7 +301,7 @@ All product, category and support uploads pass strictly through NestJS with auth
 | Endpoint | Role | What it does |
 |---|---|---|
 | `POST /api/staff/products/:id/images` | `product_manager` | Multipart upload (`file`, max 5 MB JPG/PNG/WebP; optional `altText`, `isPrimary`). Strips EXIF and creates WebP `thumb` (300px), `card` (600px) and `full` (1200px) variants under immutable keys. |
-| `PATCH /api/staff/products/:id/images/:imageId` | `product_manager` | Updates `isPrimary`, `sortOrder` or `altText` and syncs `products.image_url`. |
+| `PATCH /api/staff/products/:id/images/:imageId` | `product_manager` | Promotes a photo with `isPrimary: true` or updates `sortOrder` or `altText` and syncs `products.image_url`. |
 | `DELETE /api/staff/products/:id/images/:imageId` | `product_manager` | Removes the gallery image and storage objects; promotes the next image or resets `products.image_url = null` (restoring the built-in fallback). |
 | `POST /api/staff/categories/:id/image` | `product_manager` | Multipart upload (`file`, max 5 MB JPG/PNG/WebP) producing `card` (800×533) and `full` (1600×1067) WebP variants. |
 | `DELETE /api/staff/categories/:id/image` | `product_manager` | Clears the uploaded category photo so the built-in `/images/category-<slug>.webp` fallback applies. |

@@ -51,6 +51,15 @@ describe('Catalogue media upload & serving (e2e)', () => {
   };
 
   const tx = {
+    $queryRaw: async (query: TemplateStringsArray) =>
+      query[0].includes('categories')
+        ? [{ image_storage_key: categoryImage.imageStorageKey }]
+        : [{ image_url: productImageUrl }],
+    category: {
+      update: async ({ data }: { data: typeof categoryImage }) => {
+        categoryImage = { ...data };
+      },
+    },
     productImage: {
       count: async ({ where }: { where: { productId: bigint } }) =>
         productImages.filter((i) => i.productId === where.productId).length,
@@ -133,14 +142,6 @@ describe('Catalogue media upload & serving (e2e)', () => {
     category: {
       findUnique: async ({ where }: { where: { id: bigint } }) =>
         where.id === 2n ? { id: 2n, ...categoryImage } : null,
-      update: async ({
-        data,
-      }: {
-        where: { id: bigint };
-        data: typeof categoryImage;
-      }) => {
-        categoryImage = { ...data };
-      },
     },
     $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
     onModuleInit: () => undefined,
@@ -271,6 +272,17 @@ describe('Catalogue media upload & serving (e2e)', () => {
     // Deleted file returns 404.
     await request(app.getHttpServer()).get(uploadRes.body.cardUrl).expect(404);
   });
+
+  it.each([{ sortOrder: null }, { isPrimary: null }, { isPrimary: false }])(
+    'rejects invalid gallery changes %j before a lookup',
+    async (changes) => {
+      await request(app.getHttpServer())
+        .patch('/api/staff/products/1/images/1')
+        .set('Authorization', await auth('pm'))
+        .send(changes)
+        .expect(400);
+    },
+  );
 
   it('uploads and deletes a category photo for product managers', async () => {
     const pm = await auth('pm');

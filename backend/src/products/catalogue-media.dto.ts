@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import {
+  Equals,
   IsBoolean,
   IsInt,
   IsString,
@@ -12,6 +13,7 @@ import {
 
 export const MAX_ALT_TEXT_LENGTH = 200;
 
+const supplied = (_object: unknown, value: unknown) => value !== undefined;
 const given = (_object: unknown, value: unknown) =>
   value !== undefined && value !== null;
 
@@ -40,18 +42,21 @@ export class UploadProductImageDto {
   altText?: string | null;
 
   @Transform(optionalBoolean)
-  @ValidateIf(given)
+  @ValidateIf(supplied)
   @IsBoolean()
   isPrimary?: boolean;
 }
 
 /** Body of PATCH /api/staff/products/:id/images/:imageId. */
 export class UpdateProductImageDto {
-  @ValidateIf(given)
-  @IsBoolean()
-  isPrimary?: boolean;
+  @ValidateIf(supplied)
+  @Equals(true, {
+    message:
+      'To change the primary image, set isPrimary to true on its replacement.',
+  })
+  isPrimary?: true;
 
-  @ValidateIf(given)
+  @ValidateIf(supplied)
   @IsInt()
   @Min(0)
   @Max(1000)

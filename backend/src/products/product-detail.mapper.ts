@@ -138,7 +138,7 @@ export function toProductSummary(
   };
 }
 
-function toGalleryImageResponse(
+export function toGalleryImageResponse(
   image: ProductGalleryImageRow,
 ): ProductGalleryImageResponse {
   return {

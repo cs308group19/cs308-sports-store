@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
+import sharp from 'sharp';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import { validateDatabaseTestTarget } from './database-target.mjs';
@@ -115,6 +116,8 @@ before(async () => {
   uploadsFolder = await mkdtemp(join(tmpdir(), 'rally-database-uploads-'));
   Object.assign(process.env, {
     NODE_ENV: 'test',
+    STORAGE_DRIVER: 'local',
+    CATALOGUE_UPLOAD_DIR: join(uploadsFolder, 'catalogue'),
     SUPPORT_UPLOAD_DIR: uploadsFolder,
     DATABASE_URL: connectionString,
     SUPABASE_URL: 'https://test-project.supabase.co',
@@ -3064,4 +3067,25 @@ void test('the demo seed fills a database once and changes nothing the second ti
   assert.equal(second.ordersAlreadyThere, true);
   assert.equal(second.ordersCreated, 0);
   assert.deepEqual(await state(), afterFirst);
+});
+
+void test('two concurrent photo uploads compete for the last gallery slot', async () => {
+  const id = await insertProduct({ name: 'Gallery', description: 'Test photo', price: '20' });
+  const manager = await insertStaff('product_manager', 'gallery@example.invalid');
+  const auth = `Bearer ${await tokenFor(manager)}`;
+  const png = await sharp({
+    create: { width: 20, height: 20, channels: 3, background: '#abc' },
+  }).png().toBuffer();
+  const upload = () =>
+    server()
+      .post(`/api/staff/products/${id}/images`)
+      .set('Authorization', auth)
+      .attach('file', png, 'photo.png')
+      .then((response) => response);
+  for (let i = 0; i < 9; i++) assert.equal((await upload()).status, 201);
+  const responses = await whileRowIsLocked('products', id, () => [upload(), upload()]);
+  assert.deepEqual(statuses(responses), [201, 400]);
+  const images = await prisma.productImage.findMany({ where: { productId: BigInt(id) } });
+  assert.equal(images.length, 10);
+  assert.equal(images.filter((image) => image.isPrimary).length, 1);
 });
