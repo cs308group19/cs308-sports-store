@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../app.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CatalogueMediaService } from '../products/catalogue-media.service.js';
 
@@ -21,6 +20,9 @@ export interface SeedCatalogueMediaResult {
  *   npm run storage:seed-catalogue
  */
 async function main(): Promise<SeedCatalogueMediaResult> {
+  // Load the app here, not at the top: importing AppModule validates the environment,
+  // which would make importing this file (for example in a test) need a backend/.env.
+  const { AppModule } = await import('../app.module.js');
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn'],
   });

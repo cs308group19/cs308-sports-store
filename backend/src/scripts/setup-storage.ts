@@ -1,6 +1,5 @@
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../app.module.js';
 import type { Env } from '../config/env.js';
 import { MAX_CATALOGUE_IMAGE_BYTES } from '../storage/file-validation.js';
 import { isNotFoundStorageError } from '../storage/media-object-store.js';
@@ -140,6 +139,9 @@ export async function ensureStorageBuckets(
  *   npm run storage:setup
  */
 async function main() {
+  // Load the app here, not at the top: importing AppModule validates the environment,
+  // which would make importing this file (for example in a test) need a backend/.env.
+  const { AppModule } = await import('../app.module.js');
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['error', 'warn'],
   });
