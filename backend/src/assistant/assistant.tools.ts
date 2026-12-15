@@ -107,13 +107,18 @@ function toAssistantProduct(product: ProductSummaryResponse): AssistantProduct {
     ...(product.oldPrice !== undefined ? { oldPrice: product.oldPrice } : {}),
     stock: product.stock,
     image: product.image?.trim() || null,
+    ...(product.imageVariants ? { imageVariants: product.imageVariants } : {}),
     model: product.model,
   };
 }
 
 /** A product as the model sees it. */
 function describe(product: ProductSummaryResponse) {
-  const { model: _model, ...card } = toAssistantProduct(product);
+  const {
+    model: _model,
+    imageVariants: _variants,
+    ...card
+  } = toAssistantProduct(product);
   return {
     ...card,
     category: product.category,

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { applyDiscount, toNumber } from '../common/money.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { ProductImageVariants } from '../products/product-detail.types.js';
 import { cartOwnerWhere } from './cart.owner.js';
 
 /** One cart line as the cart and checkout pages show it (frontend CartViewItem). */
@@ -13,6 +14,7 @@ export interface CartLineResponse {
   /** The price the customer pays: the list price after the product's discount. */
   price: number;
   imageUrl: string | null;
+  imageVariants?: ProductImageVariants;
   stock: number;
   quantity: number;
   /** price × quantity. */
@@ -53,6 +55,11 @@ export class CartViewService {
                 price: true,
                 discountRate: true,
                 imageUrl: true,
+                images: {
+                  where: { isPrimary: true },
+                  take: 1,
+                  select: { thumbUrl: true, cardUrl: true, fullUrl: true },
+                },
                 stockQuantity: true,
                 isActive: true,
               },
@@ -69,6 +76,7 @@ export class CartViewService {
         const listPrice = toNumber(product.price);
         const discountRate = toNumber(product.discountRate);
         const price = applyDiscount(listPrice, discountRate);
+        const primary = product.images?.[0] ?? null;
         return {
           productId: product.id.toString(),
           name: product.name,
@@ -76,7 +84,16 @@ export class CartViewService {
           listPrice,
           discountRate,
           price,
-          imageUrl: product.imageUrl,
+          imageUrl: primary?.fullUrl ?? product.imageUrl,
+          ...(primary
+            ? {
+                imageVariants: {
+                  thumb: primary.thumbUrl,
+                  card: primary.cardUrl,
+                  full: primary.fullUrl,
+                },
+              }
+            : {}),
           stock: product.stockQuantity,
           quantity,
           lineTotal: (toCents(price) * quantity) / 100,

@@ -16,6 +16,15 @@ export const PRODUCT_SUMMARY_SELECT = {
   warrantyTerm: true,
   distributor: true,
   imageUrl: true,
+  images: {
+    where: { isPrimary: true },
+    take: 1,
+    select: {
+      thumbUrl: true,
+      cardUrl: true,
+      fullUrl: true,
+    },
+  },
   popularity: true,
   averageRating: true,
   reviewCount: true,

@@ -17,6 +17,21 @@ export class ProductDetailService {
       where: { id, isActive: true },
       select: {
         ...PRODUCT_SUMMARY_SELECT,
+        images: {
+          orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            thumbUrl: true,
+            cardUrl: true,
+            fullUrl: true,
+            altText: true,
+            sortOrder: true,
+            isPrimary: true,
+            width: true,
+            height: true,
+            sizeBytes: true,
+          },
+        },
         reviews: {
           where: { commentStatus: 'approved', comment: { not: null } },
           orderBy: [

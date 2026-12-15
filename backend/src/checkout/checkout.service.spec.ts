@@ -175,7 +175,8 @@ describe('CheckoutService.placeOrder, approved payment', () => {
     ]);
   });
 
-  it('copies the name, model and prices of each product as they were at order time', async () => {
+  it('copies the name, model, photo snapshot and prices of each product as they were at order time', async () => {
+    db.product(SHOES)!.imageUrl = '/api/media/products/1/shoe-full.webp';
     db.fillCart(CUSTOMER, BOTH_LINES);
 
     await service.placeOrder(CUSTOMER, DELIVERY, CARD, BOTH_REVIEWED);
@@ -187,6 +188,7 @@ describe('CheckoutService.placeOrder, approved payment', () => {
         quantity: 2,
         productName: 'AeroStride Pro',
         productModel: 'RLY-2026-01',
+        productImageUrl: '/api/media/products/1/shoe-full.webp',
         unitCost: '60.00',
         unitListPrice: 100,
         discountRate: 10,
@@ -196,6 +198,7 @@ describe('CheckoutService.placeOrder, approved payment', () => {
       expect.objectContaining({
         productId: SOCKS,
         productName: 'Trail Socks',
+        productImageUrl: null,
         unitCost: 0,
         unitPricePaid: 12,
         lineTotal: 12,

@@ -21,6 +21,7 @@ export interface OrderHistoryRecord {
     productId: bigint;
     productName: string;
     productModel: string | null;
+    productImageUrl?: string | null;
     quantity: number;
     unitListPrice: DecimalLike;
     discountRate: DecimalLike;
@@ -50,7 +51,7 @@ function toLine(item: OrderHistoryRecord['items'][number]): OrderHistoryLine {
     productId: catalogueId(item.productId),
     name: item.productName,
     model: item.productModel,
-    imageUrl: item.product.imageUrl,
+    imageUrl: item.productImageUrl ?? item.product.imageUrl,
     quantity: item.quantity,
     unitListPrice: roundToCents(toNumber(item.unitListPrice)),
     discountRate: toNumber(item.discountRate),

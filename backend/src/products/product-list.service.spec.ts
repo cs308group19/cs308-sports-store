@@ -258,10 +258,24 @@ describe('ProductListService', () => {
   });
 
   describe('listCategories', () => {
-    it('returns categories in display order with visible product counts', async () => {
+    it('returns categories in display order with visible product counts and optional photos', async () => {
       category.findMany.mockResolvedValue([
-        { id: 2n, name: 'Running', slug: 'running', _count: { products: 4 } },
-        { id: 5n, name: 'Gym', slug: 'gym', _count: { products: 0 } },
+        {
+          id: 2n,
+          name: 'Running',
+          slug: 'running',
+          imageUrl: 'https://cdn.example/cat-full.webp',
+          imageCardUrl: 'https://cdn.example/cat-card.webp',
+          _count: { products: 4 },
+        },
+        {
+          id: 5n,
+          name: 'Gym',
+          slug: 'gym',
+          imageUrl: null,
+          imageCardUrl: null,
+          _count: { products: 0 },
+        },
       ]);
       const list = await service.listCategories();
 
@@ -271,12 +285,24 @@ describe('ProductListService', () => {
           id: true,
           name: true,
           slug: true,
+          imageUrl: true,
+          imageCardUrl: true,
           _count: { select: { products: { where: { isActive: true } } } },
         },
       });
       expect(list).toEqual([
-        { id: 2, name: 'Running', slug: 'running', productCount: 4 },
-        { id: 5, name: 'Gym', slug: 'gym', productCount: 0 },
+        {
+          id: 2,
+          name: 'Running',
+          slug: 'running',
+          image: 'https://cdn.example/cat-full.webp',
+          imageVariants: {
+            card: 'https://cdn.example/cat-card.webp',
+            full: 'https://cdn.example/cat-full.webp',
+          },
+          productCount: 4,
+        },
+        { id: 5, name: 'Gym', slug: 'gym', image: null, productCount: 0 },
       ]);
     });
   });

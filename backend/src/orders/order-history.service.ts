@@ -18,6 +18,7 @@ const orderHistorySelect = (userId: string) => ({
       productId: true,
       productName: true,
       productModel: true,
+      productImageUrl: true,
       quantity: true,
       unitListPrice: true,
       discountRate: true,

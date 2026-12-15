@@ -93,6 +93,22 @@ describe('toOrderHistoryItem', () => {
     });
   });
 
+  it('prefers the order-item photo snapshot over a later product image change', () => {
+    const line = record().items[0];
+    const item = toOrderHistoryItem(
+      record({
+        items: [
+          {
+            ...line,
+            productImageUrl: '/snapshot.webp',
+            product: { imageUrl: '/newer.webp', reviews: [] },
+          },
+        ],
+      }),
+    );
+    expect(item.items[0].imageUrl).toBe('/snapshot.webp');
+  });
+
   it('gives each line its own id, so the same product twice keeps both lines apart', () => {
     const line = record().items[0];
     const item = toOrderHistoryItem(

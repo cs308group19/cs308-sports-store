@@ -11,10 +11,28 @@ import {
 } from '../common/money.js';
 import type {
   ProductDetailResponse,
+  ProductGalleryImageResponse,
   ProductReviewResponse,
   ProductSummaryResponse,
   WarrantyStatusLabel,
 } from './product-detail.types.js';
+
+export interface ProductPrimaryImageRow {
+  thumbUrl: string;
+  cardUrl: string;
+  fullUrl: string;
+  isPrimary?: boolean;
+}
+
+export interface ProductGalleryImageRow extends ProductPrimaryImageRow {
+  id: bigint;
+  altText: string | null;
+  sortOrder: number;
+  isPrimary: boolean;
+  width: number;
+  height: number;
+  sizeBytes: number;
+}
 
 /** The product columns every customer-facing product response needs (see PRODUCT_SUMMARY_SELECT). */
 export interface ProductSummaryRow {
@@ -30,6 +48,7 @@ export interface ProductSummaryRow {
   warrantyTerm: string;
   distributor: string;
   imageUrl: string | null;
+  images?: ProductPrimaryImageRow[];
   popularity: number;
   averageRating: DecimalLike;
   reviewCount: number;
@@ -38,6 +57,7 @@ export interface ProductSummaryRow {
 
 /** The product row with the relations the detail page needs (see ProductDetailService). */
 export interface ProductDetailRow extends ProductSummaryRow {
+  images?: ProductGalleryImageRow[];
   reviews: ProductReviewRow[];
 }
 
@@ -83,6 +103,8 @@ export function toProductSummary(
   const listPrice = toNumber(row.price);
   const discountRate = toNumber(row.discountRate);
   const price = applyDiscount(listPrice, discountRate);
+  const primary =
+    row.images?.find((img) => img.isPrimary) ?? row.images?.[0] ?? null;
 
   return {
     id: catalogueId(row.id),
@@ -100,16 +122,44 @@ export function toProductSummary(
     warrantyStatus: WARRANTY_LABELS[row.warrantyStatus],
     warranty: row.warrantyTerm,
     distributor: row.distributor,
-    image: row.imageUrl,
+    image: primary?.fullUrl ?? row.imageUrl,
+    ...(primary
+      ? {
+          imageVariants: {
+            thumb: primary.thumbUrl,
+            card: primary.cardUrl,
+            full: primary.fullUrl,
+          },
+        }
+      : {}),
     popularity: row.popularity,
     rating: toNumber(row.averageRating),
     reviews: row.reviewCount,
   };
 }
 
+function toGalleryImageResponse(
+  image: ProductGalleryImageRow,
+): ProductGalleryImageResponse {
+  return {
+    id: catalogueId(image.id),
+    thumbUrl: image.thumbUrl,
+    cardUrl: image.cardUrl,
+    fullUrl: image.fullUrl,
+    altText: image.altText,
+    sortOrder: image.sortOrder,
+    isPrimary: image.isPrimary,
+    width: image.width,
+    height: image.height,
+    sizeBytes: image.sizeBytes,
+  };
+}
+
 export function toProductDetail(row: ProductDetailRow): ProductDetailResponse {
+  const images = row.images?.map(toGalleryImageResponse) ?? [];
   return {
     ...toProductSummary(row),
+    ...(images.length > 0 ? { images } : {}),
     // Comments stay hidden until a product manager approves them (feature 5).
     comments: row.reviews
       .filter(
