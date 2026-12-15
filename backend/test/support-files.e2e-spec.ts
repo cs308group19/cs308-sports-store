@@ -672,4 +672,94 @@ describe('Support attachments (e2e)', () => {
       },
     );
   });
+
+  describe('POST /api/support/attachments/:id/url', () => {
+    async function twoFiles() {
+      const guest = await t.guestRequest();
+      await send(guest.id, { token: guest.token }, [photo]);
+      const customer = await t.customerRequest();
+      await send(customer, jamie, [receipt]);
+      return { guest, customer, guestPhoto: 1, customerPdf: 2 };
+    }
+
+    it('returns { url: null } on local disk so the browser falls back to GET /attachments/:id', async () => {
+      const { guest, guestPhoto } = await twoFiles();
+
+      const res = await t.call(
+        'post',
+        `support/attachments/${guestPhoto}/url`,
+        { token: guest.token },
+        { disposition: 'inline' },
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('private, no-store');
+      expect(res.body).toEqual({ url: null, expiresInSeconds: null });
+    });
+
+    it('returns a 60s signed URL when the store supports signing and forces attachment for non-images', async () => {
+      const { guest, guestPhoto, customerPdf } = await twoFiles();
+      const signUrl = vi
+        .fn()
+        .mockResolvedValueOnce({
+          url: 'https://test-project.supabase.co/storage/v1/object/sign/photo',
+          expiresInSeconds: 60,
+        })
+        .mockResolvedValueOnce({
+          url: 'https://test-project.supabase.co/storage/v1/object/sign/receipt',
+          expiresInSeconds: 60,
+        });
+      (t.store as { signUrl?: typeof signUrl }).signUrl = signUrl;
+
+      const inlineImage = await t.call(
+        'post',
+        `support/attachments/${guestPhoto}/url`,
+        { token: guest.token },
+        { disposition: 'inline' },
+      );
+      const inlinePdf = await t.call(
+        'post',
+        `support/attachments/${customerPdf}/url`,
+        jamie,
+        { disposition: 'inline' },
+      );
+
+      expect(inlineImage.status).toBe(200);
+      expect(inlineImage.body).toEqual({
+        url: 'https://test-project.supabase.co/storage/v1/object/sign/photo',
+        expiresInSeconds: 60,
+      });
+      expect(signUrl).toHaveBeenNthCalledWith(1, expect.any(String), {
+        expiresInSeconds: 60,
+      });
+      expect(inlinePdf.status).toBe(200);
+      expect(signUrl).toHaveBeenNthCalledWith(2, expect.any(String), {
+        expiresInSeconds: 60,
+        downloadFileName: 'receipt.pdf',
+      });
+    });
+
+    it('answers 404 to unauthorized callers and when the signed object is missing', async () => {
+      const { customerPdf } = await twoFiles();
+
+      const unauthorized = await t.call(
+        'post',
+        `support/attachments/${customerPdf}/url`,
+        { user: 'customer-b' },
+        {},
+      );
+      expect(unauthorized.status).toBe(404);
+
+      (t.store as { signUrl?: () => Promise<null> }).signUrl = vi
+        .fn()
+        .mockResolvedValue(null);
+      const missingObject = await t.call(
+        'post',
+        `support/attachments/${customerPdf}/url`,
+        sam,
+        {},
+      );
+      expect(missingObject.status).toBe(404);
+    });
+  });
 });

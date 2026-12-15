@@ -19,6 +19,7 @@ import {
   type AttachmentRow,
   SupportAttachments,
 } from './support.attachments.js';
+import { SUPPORT_SIGNED_URL_TTL_SECONDS } from './support.file-store.js';
 import { SupportEventBus } from './support.bus.js';
 import { SupportClock } from './support.clock.js';
 import type { CreateConversationDto } from './support.dto.js';
@@ -412,16 +413,16 @@ export class SupportService {
     };
   }
 
-  /**
-   * SCRUM-48. An attached file, for the owner of its request or any support agent (every agent
-   * can read every request). The same 404 for everyone else and for a file that does not exist.
-   */
-  async download(caller: SupportCaller, attachmentId: bigint) {
+  private async findAuthorizedAttachment(
+    caller: SupportCaller,
+    attachmentId: bigint,
+  ) {
     const found = await this.prisma.supportAttachment.findUnique({
       where: { id: attachmentId },
       select: {
         fileName: true,
         mimeType: true,
+        mediaCategory: true,
         storagePath: true,
         message: {
           select: {
@@ -443,12 +444,48 @@ export class SupportService {
     ) {
       throw fileNotFound();
     }
+    return found;
+  }
+
+  /**
+   * SCRUM-48. An attached file, for the owner of its request or any support agent (every agent
+   * can read every request). The same 404 for everyone else and for a file that does not exist.
+   */
+  async download(caller: SupportCaller, attachmentId: bigint) {
+    const found = await this.findAuthorizedAttachment(caller, attachmentId);
     const file = await this.attachments.open(found.storagePath);
     if (!file) {
       this.logger.warn(`The file of attachment ${attachmentId} is missing.`);
       throw fileNotFound();
     }
     return { fileName: found.fileName, mimeType: found.mimeType, ...file };
+  }
+
+  /**
+   * Issues a short-lived signed URL when backed by a private Supabase Storage bucket, or
+   * `{ url: null, expiresInSeconds: null }` when using local disk so the browser falls back to
+   * GET /api/support/attachments/:id. Non-image files always force Content-Disposition attachment.
+   */
+  async signedAttachmentUrl(
+    caller: SupportCaller,
+    attachmentId: bigint,
+    disposition: 'inline' | 'attachment' = 'attachment',
+  ): Promise<{ url: string | null; expiresInSeconds: number | null }> {
+    const found = await this.findAuthorizedAttachment(caller, attachmentId);
+    if (!this.attachments.supportsSignedUrls()) {
+      return { url: null, expiresInSeconds: null };
+    }
+    const allowInline =
+      disposition === 'inline' && found.mediaCategory === 'image';
+    const signed = await this.attachments.signUrl(found.storagePath, {
+      expiresInSeconds: SUPPORT_SIGNED_URL_TTL_SECONDS,
+      ...(allowInline ? {} : { downloadFileName: found.fileName }),
+    });
+    if (!signed) {
+      this.logger.warn(`The file of attachment ${attachmentId} is missing.`);
+      throw fileNotFound();
+    }
+    return signed;
   }
 
   /** Cancels a waiting or active request, or accepts the answer of a solved one. */
