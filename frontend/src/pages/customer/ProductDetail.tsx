@@ -145,6 +145,9 @@ export function ProductDetail({
   const activeImageSrc = activeGalleryImage?.fullUrl ?? product.image;
   const activeVariants = activeGalleryImage
     ? {
+        thumbWidth: activeGalleryImage.thumbWidth,
+        cardWidth: activeGalleryImage.cardWidth,
+        fullWidth: activeGalleryImage.width,
         thumb: activeGalleryImage.thumbUrl,
         card: activeGalleryImage.cardUrl,
         full: activeGalleryImage.fullUrl,
@@ -216,6 +219,7 @@ export function ProductDetail({
         </div>
         {zoomed && (
           <ImageZoom
+            fallbackSrc={fallbackImage}
             src={activeImageSrc}
             alt={activeGalleryImage?.altText || product.name}
             onClose={() => {

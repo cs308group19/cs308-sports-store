@@ -12,7 +12,7 @@ export const CATALOGUE_IMAGE_ACCEPT = ".jpg,.jpeg,.png,.webp,image/jpeg,image/pn
 export interface CategoryImageResult {
   categoryId: Product["id"];
   image: string | null;
-  imageVariants?: { card: string; full: string };
+  imageVariants?: { card: string; full: string; cardWidth: number; fullWidth: number };
 }
 
 /** Client-side pre-check matching the backend's 5 MB and JPG/PNG/WebP rules. */

@@ -20,6 +20,9 @@ export const PRODUCT_SUMMARY_SELECT = {
     where: { isPrimary: true },
     take: 1,
     select: {
+      thumbWidth: true,
+      cardWidth: true,
+      width: true,
       thumbUrl: true,
       cardUrl: true,
       fullUrl: true,

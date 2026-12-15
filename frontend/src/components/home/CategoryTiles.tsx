@@ -2,6 +2,7 @@ import type { Product } from "../../types/models";
 import type { CategorySummary } from "../../services/productApi";
 import { PHOTO_UNAVAILABLE } from "../../services/productPhotos";
 import { useReveal } from "../../hooks/useReveal";
+import { buildImageSrcSet } from "../ui/ProductImage";
 import { SkeletonCards } from "../ui/Skeleton";
 import { SectionTitle } from "./SectionTitle";
 
@@ -29,7 +30,10 @@ export function CategoryTiles({
           const src = uploaded || builtIn;
           const srcSet =
             uploaded && category.imageVariants
-              ? `${category.imageVariants.card} 800w, ${category.imageVariants.full} 1600w`
+              ? buildImageSrcSet([
+                  [category.imageVariants.card, category.imageVariants.cardWidth],
+                  [category.imageVariants.full, category.imageVariants.fullWidth],
+                ])
               : undefined;
 
           return (

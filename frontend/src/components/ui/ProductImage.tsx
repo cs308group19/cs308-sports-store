@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import type { ProductImageVariants } from "../../types/models";
 import { PHOTO_UNAVAILABLE } from "../../services/productPhotos";
 
@@ -15,11 +15,30 @@ export interface ProductImageProps {
   priority?: "high" | "auto";
   className?: string;
   draggable?: boolean;
+  ref?: Ref<HTMLImageElement>;
+  onDoubleClick?: () => void;
+}
+
+// Small originals can produce several variants of the same width. Keep the
+// highest quality one, and omit srcset when no real choice remains.
+export function buildImageSrcSet(
+  candidates: [url: string, width: number | null | undefined][],
+): string | undefined {
+  const byWidth = new Map<number, string>();
+  for (const [url, width] of candidates) {
+    if (width && width > 0) byWidth.set(width, url);
+  }
+  if (byWidth.size < 2) return undefined;
+  return Array.from(byWidth, ([width, url]) => `${url} ${width}w`).join(", ");
 }
 
 export function buildProductSrcSet(variants?: ProductImageVariants): string | undefined {
   if (!variants) return undefined;
-  return `${variants.thumb} 300w, ${variants.card} 600w, ${variants.full} 1200w`;
+  return buildImageSrcSet([
+    [variants.thumb, variants.thumbWidth],
+    [variants.card, variants.cardWidth],
+    [variants.full, variants.fullWidth],
+  ]);
 }
 
 /**
@@ -37,6 +56,8 @@ export function ProductImage({
   priority = "auto",
   className,
   draggable,
+  ref,
+  onDoubleClick,
 }: ProductImageProps) {
   const [stage, setStage] = useState<0 | 1 | 2>(0);
 
@@ -58,7 +79,7 @@ export function ProductImage({
     setStage((current) => {
       if (current === 0) {
         if (fallbackSrc && fallbackSrc !== primarySrc) return 1;
-        return effectiveSrc === PHOTO_UNAVAILABLE ? 2 : 2;
+        return 2;
       }
       if (current === 1) return 2;
       return current;
@@ -67,6 +88,8 @@ export function ProductImage({
 
   return (
     <img
+      ref={ref}
+      onDoubleClick={onDoubleClick}
       src={effectiveSrc}
       srcSet={effectiveSrcSet}
       sizes={effectiveSrcSet ? sizes : undefined}

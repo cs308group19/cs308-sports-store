@@ -3107,6 +3107,10 @@ void test('order photos survive gallery deletion and later uploads', async () =>
       .expect(201);
 
   const { body: photo } = await upload(id);
+  const { body: detail } = await server().get(`/api/products/${id}`).expect(200);
+  assert.equal(detail.imageVariants.thumbWidth, 40);
+  assert.equal(detail.imageVariants.cardWidth, 40);
+  assert.equal(detail.imageVariants.fullWidth, 40);
   await cartAdd(account, id);
   await cartAdd(account, other);
   await checkout(account, await reviewedCartFor(account)).expect(201);

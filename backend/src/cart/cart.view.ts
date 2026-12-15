@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { applyDiscount, toNumber } from '../common/money.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { toProductVariants } from '../products/product-detail.mapper.js';
+import { PRODUCT_SUMMARY_SELECT } from '../products/product.select.js';
 import type { ProductImageVariants } from '../products/product-detail.types.js';
 import { cartOwnerWhere } from './cart.owner.js';
 
@@ -55,11 +57,7 @@ export class CartViewService {
                 price: true,
                 discountRate: true,
                 imageUrl: true,
-                images: {
-                  where: { isPrimary: true },
-                  take: 1,
-                  select: { thumbUrl: true, cardUrl: true, fullUrl: true },
-                },
+                images: PRODUCT_SUMMARY_SELECT.images,
                 stockQuantity: true,
                 isActive: true,
               },
@@ -85,15 +83,7 @@ export class CartViewService {
           discountRate,
           price,
           imageUrl: primary?.fullUrl ?? product.imageUrl,
-          ...(primary
-            ? {
-                imageVariants: {
-                  thumb: primary.thumbUrl,
-                  card: primary.cardUrl,
-                  full: primary.fullUrl,
-                },
-              }
-            : {}),
+          ...(primary ? { imageVariants: toProductVariants(primary) } : {}),
           stock: product.stockQuantity,
           quantity,
           lineTotal: (toCents(price) * quantity) / 100,

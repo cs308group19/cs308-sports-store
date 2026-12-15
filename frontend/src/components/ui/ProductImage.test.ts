@@ -6,6 +6,9 @@ import { buildProductSrcSet, ProductImage } from "./ProductImage";
 
 describe("ProductImage", () => {
   const variants = {
+    thumbWidth: 300,
+    cardWidth: 600,
+    fullWidth: 1200,
     thumb: "https://cdn.example/p-thumb.webp",
     card: "https://cdn.example/p-card.webp",
     full: "https://cdn.example/p-full.webp",
@@ -16,6 +19,15 @@ describe("ProductImage", () => {
       "https://cdn.example/p-thumb.webp 300w, https://cdn.example/p-card.webp 600w, https://cdn.example/p-full.webp 1200w",
     );
     expect(buildProductSrcSet(undefined)).toBeUndefined();
+  });
+
+  it("uses measured widths and skips duplicate or unknown sizes", () => {
+    expect(buildProductSrcSet({ ...variants, thumbWidth: 150, cardWidth: 300, fullWidth: 600 }))
+      .toBe(`${variants.thumb} 150w, ${variants.card} 300w, ${variants.full} 600w`);
+    expect(buildProductSrcSet({ ...variants, cardWidth: 480, fullWidth: 480 }))
+      .toBe(`${variants.thumb} 300w, ${variants.full} 480w`);
+    expect(buildProductSrcSet({ ...variants, thumbWidth: null, cardWidth: null })).toBeUndefined();
+    expect(buildProductSrcSet({ ...variants, thumbWidth: 100, cardWidth: 100, fullWidth: 100 })).toBeUndefined();
   });
 
   it("renders lazy card images with card variant and srcSet", () => {

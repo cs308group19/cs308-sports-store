@@ -46,6 +46,8 @@ export interface CategorySummary {
   slug: string;
   image?: string | null;
   imageVariants?: {
+    cardWidth?: number | null;
+    fullWidth?: number | null;
     card: string;
     full: string;
   };

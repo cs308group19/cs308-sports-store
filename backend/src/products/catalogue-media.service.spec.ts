@@ -262,7 +262,7 @@ describe('CatalogueMediaService', () => {
     expect(res).toEqual({ categoryId: 2, image: null });
     expect(prisma.category.update).toHaveBeenCalledWith({
       where: { id: 2n },
-      data: { imageUrl: null, imageCardUrl: null, imageStorageKey: null },
+      data: { imageUrl: null, imageCardUrl: null, imageStorageKey: null, imageWidth: null, imageCardWidth: null },
     });
     expect(removeMany).toHaveBeenCalledWith([
       `${oldKey}-card.webp`,

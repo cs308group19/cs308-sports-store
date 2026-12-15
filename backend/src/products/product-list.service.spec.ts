@@ -265,6 +265,8 @@ describe('ProductListService', () => {
           name: 'Running',
           slug: 'running',
           imageUrl: 'https://cdn.example/cat-full.webp',
+          imageCardWidth: 800,
+          imageWidth: 1600,
           imageCardUrl: 'https://cdn.example/cat-card.webp',
           _count: { products: 4 },
         },
@@ -287,6 +289,8 @@ describe('ProductListService', () => {
           slug: true,
           imageUrl: true,
           imageCardUrl: true,
+          imageCardWidth: true,
+          imageWidth: true,
           _count: { select: { products: { where: { isActive: true } } } },
         },
       });
@@ -297,6 +301,8 @@ describe('ProductListService', () => {
           slug: 'running',
           image: 'https://cdn.example/cat-full.webp',
           imageVariants: {
+            cardWidth: 800,
+            fullWidth: 1600,
             card: 'https://cdn.example/cat-card.webp',
             full: 'https://cdn.example/cat-full.webp',
           },

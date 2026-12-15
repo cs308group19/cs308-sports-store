@@ -133,6 +133,8 @@ export class CatalogueMediaService {
             altText: options.altText ?? null,
             sortOrder: existingCount,
             isPrimary: makePrimary,
+            thumbWidth: processed.thumbWidth,
+            cardWidth: processed.cardWidth,
             width: processed.width,
             height: processed.height,
             sizeBytes: processed.sizeBytes,
@@ -301,13 +303,20 @@ export class CatalogueMediaService {
       await this.replaceCategoryImage(categoryId, {
         imageUrl: fullUrl,
         imageCardUrl: cardUrl,
+        imageCardWidth: processed.cardWidth,
+        imageWidth: processed.width,
         imageStorageKey: storageKey,
       });
 
       return {
         categoryId: catalogueId(categoryId),
         image: fullUrl,
-        imageVariants: { card: cardUrl, full: fullUrl },
+        imageVariants: {
+          card: cardUrl,
+          full: fullUrl,
+          cardWidth: processed.cardWidth,
+          fullWidth: processed.width,
+        },
       };
     } catch (error) {
       await this.bestEffortRemove(uploadedKeys);
@@ -321,6 +330,8 @@ export class CatalogueMediaService {
     await this.replaceCategoryImage(categoryId, {
       imageUrl: null,
       imageCardUrl: null,
+      imageCardWidth: null,
+      imageWidth: null,
       imageStorageKey: null,
     });
     return { categoryId: catalogueId(categoryId), image: null };
@@ -331,6 +342,8 @@ export class CatalogueMediaService {
     data: {
       imageUrl: string | null;
       imageCardUrl: string | null;
+      imageCardWidth: number | null;
+      imageWidth: number | null;
       imageStorageKey: string | null;
     },
   ) {

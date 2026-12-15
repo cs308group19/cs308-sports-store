@@ -12,12 +12,16 @@ import {
 import type {
   ProductDetailResponse,
   ProductGalleryImageResponse,
+  ProductImageVariants,
   ProductReviewResponse,
   ProductSummaryResponse,
   WarrantyStatusLabel,
 } from './product-detail.types.js';
 
 export interface ProductPrimaryImageRow {
+  thumbWidth: number | null;
+  cardWidth: number | null;
+  width: number;
   thumbUrl: string;
   cardUrl: string;
   fullUrl: string;
@@ -29,7 +33,6 @@ export interface ProductGalleryImageRow extends ProductPrimaryImageRow {
   altText: string | null;
   sortOrder: number;
   isPrimary: boolean;
-  width: number;
   height: number;
   sizeBytes: number;
 }
@@ -123,18 +126,23 @@ export function toProductSummary(
     warranty: row.warrantyTerm,
     distributor: row.distributor,
     image: primary?.fullUrl ?? row.imageUrl,
-    ...(primary
-      ? {
-          imageVariants: {
-            thumb: primary.thumbUrl,
-            card: primary.cardUrl,
-            full: primary.fullUrl,
-          },
-        }
-      : {}),
+    ...(primary ? { imageVariants: toProductVariants(primary) } : {}),
     popularity: row.popularity,
     rating: toNumber(row.averageRating),
     reviews: row.reviewCount,
+  };
+}
+
+export function toProductVariants(
+  image: ProductPrimaryImageRow,
+): ProductImageVariants {
+  return {
+    thumb: image.thumbUrl,
+    card: image.cardUrl,
+    full: image.fullUrl,
+    thumbWidth: image.thumbWidth,
+    cardWidth: image.cardWidth,
+    fullWidth: image.width,
   };
 }
 
@@ -143,6 +151,8 @@ export function toGalleryImageResponse(
 ): ProductGalleryImageResponse {
   return {
     id: catalogueId(image.id),
+    thumbWidth: image.thumbWidth,
+    cardWidth: image.cardWidth,
     thumbUrl: image.thumbUrl,
     cardUrl: image.cardUrl,
     fullUrl: image.fullUrl,

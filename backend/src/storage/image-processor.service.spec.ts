@@ -24,7 +24,11 @@ describe('ImageProcessorService', () => {
     const cardMeta = await sharp(processed.card).metadata();
     const fullMeta = await sharp(processed.full).metadata();
 
-    expect(thumbMeta).toMatchObject({ format: 'webp', width: 300, height: 300 });
+    expect(thumbMeta).toMatchObject({
+      format: 'webp',
+      width: 300,
+      height: 300,
+    });
     expect(cardMeta).toMatchObject({ format: 'webp', width: 600, height: 600 });
     expect(fullMeta).toMatchObject({
       format: 'webp',
@@ -35,6 +39,23 @@ describe('ImageProcessorService', () => {
     expect(processed.width).toBe(1200);
     expect(processed.height).toBe(1200);
     expect(processed.sizeBytes).toBe(processed.full.length);
+  });
+
+  it('reports actual widths after EXIF orientation and proportional resizing', async () => {
+    const input = await sharp({
+      create: { width: 1600, height: 800, channels: 3, background: '#345' },
+    })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer();
+    const image = await processor.processProductImage(input);
+    const widths = await Promise.all(
+      [image.thumb, image.card, image.full].map(
+        async (bytes) => (await sharp(bytes).metadata()).width,
+      ),
+    );
+    expect(widths).toEqual([150, 300, 600]);
+    expect([image.thumbWidth, image.cardWidth, image.width]).toEqual(widths);
   });
 
   it('does not upscale small product images', async () => {

@@ -2,6 +2,9 @@
 export type WarrantyStatusLabel = 'Active' | 'Expired' | 'Not applicable';
 
 export interface ProductImageVariants {
+  thumbWidth: number | null;
+  cardWidth: number | null;
+  fullWidth: number;
   thumb: string;
   card: string;
   full: string;
@@ -9,6 +12,8 @@ export interface ProductImageVariants {
 
 export interface ProductGalleryImageResponse {
   id: number | string;
+  thumbWidth: number | null;
+  cardWidth: number | null;
   thumbUrl: string;
   cardUrl: string;
   fullUrl: string;
@@ -24,6 +29,8 @@ export interface CategoryImageResponse {
   categoryId: number | string;
   image: string | null;
   imageVariants?: {
+    cardWidth: number | null;
+    fullWidth: number | null;
     card: string;
     full: string;
   };

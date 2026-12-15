@@ -6,6 +6,8 @@ export interface CategoryResponse {
   /** Uploaded category photo URL, or null so the frontend uses /images/category-<slug>.webp. */
   image: string | null;
   imageVariants?: {
+    cardWidth: number | null;
+    fullWidth: number | null;
     card: string;
     full: string;
   };

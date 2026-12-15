@@ -6,7 +6,9 @@ export const MAX_INPUT_PIXELS = 25_000_000;
 
 export interface ProcessedProductImages {
   thumb: Buffer;
+  thumbWidth: number;
   card: Buffer;
+  cardWidth: number;
   full: Buffer;
   width: number;
   height: number;
@@ -15,7 +17,9 @@ export interface ProcessedProductImages {
 
 export interface ProcessedCategoryImages {
   card: Buffer;
+  cardWidth: number;
   full: Buffer;
+  width: number;
 }
 
 /**
@@ -26,31 +30,34 @@ export interface ProcessedCategoryImages {
 export class ImageProcessorService {
   async processProductImage(input: Buffer): Promise<ProcessedProductImages> {
     try {
-      const normalized = await sharp(input, {
+      const original = sharp(input, {
         limitInputPixels: MAX_INPUT_PIXELS,
         failOn: 'error',
-      })
-        .rotate()
-        .toBuffer();
+      }).rotate();
 
       const [thumb, card, fullResult] = await Promise.all([
-        sharp(normalized, { limitInputPixels: MAX_INPUT_PIXELS })
+        original
+          .clone()
           .resize(300, 300, { fit: 'inside', withoutEnlargement: true })
           .webp({ quality: 80 })
-          .toBuffer(),
-        sharp(normalized, { limitInputPixels: MAX_INPUT_PIXELS })
+          .toBuffer({ resolveWithObject: true }),
+        original
+          .clone()
           .resize(600, 600, { fit: 'inside', withoutEnlargement: true })
           .webp({ quality: 82 })
-          .toBuffer(),
-        sharp(normalized, { limitInputPixels: MAX_INPUT_PIXELS })
+          .toBuffer({ resolveWithObject: true }),
+        original
+          .clone()
           .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
           .webp({ quality: 85 })
           .toBuffer({ resolveWithObject: true }),
       ]);
 
       return {
-        thumb,
-        card,
+        thumb: thumb.data,
+        thumbWidth: thumb.info.width,
+        card: card.data,
+        cardWidth: card.info.width,
         full: fullResult.data,
         width: fullResult.info.width,
         height: fullResult.info.height,
@@ -65,25 +72,30 @@ export class ImageProcessorService {
 
   async processCategoryImage(input: Buffer): Promise<ProcessedCategoryImages> {
     try {
-      const normalized = await sharp(input, {
+      const original = sharp(input, {
         limitInputPixels: MAX_INPUT_PIXELS,
         failOn: 'error',
-      })
-        .rotate()
-        .toBuffer();
+      }).rotate();
 
       const [card, full] = await Promise.all([
-        sharp(normalized, { limitInputPixels: MAX_INPUT_PIXELS })
+        original
+          .clone()
           .resize(800, 533, { fit: 'cover', withoutEnlargement: true })
           .webp({ quality: 82 })
-          .toBuffer(),
-        sharp(normalized, { limitInputPixels: MAX_INPUT_PIXELS })
+          .toBuffer({ resolveWithObject: true }),
+        original
+          .clone()
           .resize(1600, 1067, { fit: 'cover', withoutEnlargement: true })
           .webp({ quality: 84 })
-          .toBuffer(),
+          .toBuffer({ resolveWithObject: true }),
       ]);
 
-      return { card, full };
+      return {
+        card: card.data,
+        cardWidth: card.info.width,
+        full: full.data,
+        width: full.info.width,
+      };
     } catch {
       throw new BadRequestException(
         'The uploaded image could not be decoded. Upload a valid JPG, PNG or WebP image.',
