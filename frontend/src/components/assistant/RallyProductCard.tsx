@@ -1,21 +1,18 @@
-import { PHOTO_UNAVAILABLE } from "../../services/productPhotos";
+import { ProductImage } from "../ui/ProductImage";
 import type { RallyCard } from "./rallyChat";
 
 /** A product inside one of Rally's messages. The whole card opens the product page. */
 export function RallyProductCard({ card, onOpen }: { card: RallyCard; onOpen: () => void }) {
   return (
     <button type="button" className="rally-card" onClick={onOpen}>
-      <img
+      <ProductImage
         src={card.image}
+        variants={card.imageVariants}
+        fallbackSrc={card.fallbackImage}
+        sizes="54px"
         alt=""
         width="54"
         height="54"
-        loading="lazy"
-        onError={(event) => {
-          if (!event.currentTarget.src.endsWith(PHOTO_UNAVAILABLE)) {
-            event.currentTarget.src = PHOTO_UNAVAILABLE;
-          }
-        }}
       />
       <span className="rally-card-text">
         <b>{card.name}</b>

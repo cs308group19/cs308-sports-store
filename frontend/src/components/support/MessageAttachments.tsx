@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchAttachment, type SupportAttachment, SupportError } from "../../services/supportApi";
+import {
+  fetchAttachment,
+  fetchAttachmentUrl,
+  type SupportAttachment,
+  SupportError,
+} from "../../services/supportApi";
 import { saveBlob } from "../../utils/download";
 import { CATEGORY_LABEL, formatBytes } from "../../utils/supportFiles";
 import type { Audience } from "../../utils/supportView";
@@ -9,7 +14,17 @@ import { useObjectUrl } from "./PendingFiles";
 const wordsFor = (error: unknown) =>
   error instanceof SupportError ? error.message : new SupportError("server").message;
 
-/** A file as a tile: what it is, its name and size, and the download. */
+function triggerSignedDownload(url: string, fileName: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.rel = "noopener noreferrer";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+/** A file as a tile: prefers a short-lived signed CDN URL, falling back to API blob download. */
 function FileTile({ file, audience }: { file: SupportAttachment; audience: Audience }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -18,6 +33,11 @@ function FileTile({ file, audience }: { file: SupportAttachment; audience: Audie
     setBusy(true);
     setFailed(null);
     try {
+      const signed = await fetchAttachmentUrl(file, audience, "attachment");
+      if (signed.url) {
+        triggerSignedDownload(signed.url, file.fileName);
+        return;
+      }
       saveBlob(await fetchAttachment(file, audience), file.fileName);
     } catch (error) {
       setFailed(wordsFor(error));
@@ -57,16 +77,24 @@ function FileTile({ file, audience }: { file: SupportAttachment; audience: Audie
   );
 }
 
-/** An image: loaded through the API, shown small, saved on a click. */
+/** An image: prefers a short-lived signed URL from private storage, falling back to API blob fetch. */
 function ImageThumbnail({ file, audience }: { file: SupportAttachment; audience: Audience }) {
+  const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [blob, setBlob] = useState<Blob | null>(null);
   const [failed, setFailed] = useState(false);
-  const url = useObjectUrl(blob);
+  const blobUrl = useObjectUrl(blob);
+  const previewUrl = signedUrl ?? blobUrl;
 
   const load = useCallback(
     async (stillShown: () => boolean) => {
       setFailed(false);
       try {
+        const signed = await fetchAttachmentUrl(file, audience, "inline");
+        if (!stillShown()) return;
+        if (signed.url) {
+          setSignedUrl(signed.url);
+          return;
+        }
         const loaded = await fetchAttachment(file, audience);
         if (stillShown()) setBlob(loaded);
       } catch {
@@ -85,26 +113,50 @@ function ImageThumbnail({ file, audience }: { file: SupportAttachment; audience:
     };
   }, [load]);
 
-  // A picture the browser cannot draw can still be downloaded.
   const [broken, setBroken] = useState(false);
   if (broken) return <FileTile file={file} audience={audience} />;
+
+  const handleDownload = async () => {
+    if (blob) {
+      saveBlob(blob, file.fileName);
+      return;
+    }
+    if (signedUrl) {
+      try {
+        const fresh = await fetchAttachmentUrl(file, audience, "attachment");
+        if (fresh.url) {
+          triggerSignedDownload(fresh.url, file.fileName);
+          return;
+        }
+      } catch {
+        // Fall through to reload preview if the signed URL request failed.
+      }
+    }
+    void load(() => true);
+  };
 
   return (
     <button
       type="button"
       className="support-thumbnail"
-      disabled={!blob && !failed}
-      onClick={() => (blob ? saveBlob(blob, file.fileName) : void load(() => true))}
-      title={blob ? `Download ${file.fileName}` : file.fileName}
+      disabled={!previewUrl && !failed}
+      onClick={() => void handleDownload()}
+      title={previewUrl ? `Download ${file.fileName}` : file.fileName}
     >
-      {url ? (
-        <img src={url} alt={file.fileName} onError={() => setBroken(true)} />
+      {previewUrl ? (
+        <img
+          src={previewUrl}
+          alt={file.fileName}
+          loading="lazy"
+          decoding="async"
+          onError={() => setBroken(true)}
+        />
       ) : (
         <span role="status">
           {failed ? "Couldn't load the image. Try again" : `Loading ${file.fileName}…`}
         </span>
       )}
-      {url && <span className="sr-only">Download</span>}
+      {previewUrl && <span className="sr-only">Download</span>}
     </button>
   );
 }

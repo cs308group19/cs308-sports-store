@@ -3,7 +3,9 @@ import type { Product } from "../../types/models";
 import { prefersReducedMotion } from "../../hooks/useMediaQuery";
 import { useRafScroll } from "../../hooks/useRafScroll";
 import { useWhileVisible } from "../../hooks/useWhileVisible";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { shortMoney } from "../../utils/format";
+import { ProductImage } from "../ui/ProductImage";
 import { moveAlong } from "../../utils/ballMotion";
 import { clamp } from "../../utils/motion";
 import { scrollToSection } from "../../utils/scrollToSection";
@@ -130,7 +132,16 @@ export function RallyIntro({
 
       {drop && (
         <button className="drop-card" onClick={() => openProduct(drop)}>
-          <img src={drop.image} alt="" width="76" height="76" />
+          <ProductImage
+            src={drop.image}
+            variants={drop.imageVariants}
+            fallbackSrc={cataloguePhoto(drop.model)}
+            sizes="76px"
+            alt=""
+            width="76"
+            height="76"
+            priority="high"
+          />
           <span>
             <span className="drop-card-label">● THE DROP</span>
             <b>{drop.name}</b>

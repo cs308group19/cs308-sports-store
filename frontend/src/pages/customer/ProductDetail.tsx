@@ -6,11 +6,13 @@ import { Icon } from "../../components/ui/Icon";
 import { SectionHead } from "../../components/ui/SectionHead";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { ImageZoom } from "../../components/ui/ImageZoom";
+import { ProductImage } from "../../components/ui/ProductImage";
 import { Stars } from "../../components/ui/Stars";
 import { ratingCount } from "../../components/ui/starRating";
 import { TiltCard } from "../../components/ui/TiltCard";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
 import { ApiError } from "../../lib/api";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { fetchProductDetail } from "../../services/productApi";
 import { brandOf } from "../../utils/brands";
 import { flyToCart } from "../../utils/flyToCart";
@@ -58,6 +60,7 @@ export function ProductDetail({
   }, [reducedMotion]);
   const prevInitial = useRef(initial);
   const [zoomed, setZoomed] = useState(false);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const photo = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -66,6 +69,7 @@ export function ProductDetail({
       prevInitial.current = initial;
       setProduct(initial);
     }
+    setSelectedImageIndex(0);
     setHighlightStock(false);
     setState({ status: "loading" });
     fetchProductDetail(initial.id)
@@ -136,6 +140,18 @@ export function ProductDetail({
   const brand = brandOf(product.name);
   const saving = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
 
+  const gallery = product.images ?? [];
+  const activeGalleryImage = gallery[selectedImageIndex] ?? gallery[0] ?? null;
+  const activeImageSrc = activeGalleryImage?.fullUrl ?? product.image;
+  const activeVariants = activeGalleryImage
+    ? {
+        thumb: activeGalleryImage.thumbUrl,
+        card: activeGalleryImage.cardUrl,
+        full: activeGalleryImage.fullUrl,
+      }
+    : product.imageVariants;
+  const fallbackImage = cataloguePhoto(product.model);
+
   return (
     <div className="page">
       <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -150,25 +166,58 @@ export function ProductDetail({
         )}
       </nav>
       <div className="product-detail" aria-busy={state.status === "loading"}>
-        <TiltCard max={10} className="detail-tilt">
-          <button
-            ref={photo}
-            className="detail-image"
-            aria-label="Zoom product photo"
-            aria-haspopup="dialog"
-            onClick={() => setZoomed(true)}
-          >
-            <img src={product.image} alt={product.name} width="800" height="800" />
-            {product.oldPrice && <span className="discount">SALE</span>}
-            <span className="zoom-hint" aria-hidden="true">
-              <Icon name="zoom" size={16} /> Click to zoom
-            </span>
-          </button>
-        </TiltCard>
+        <div className="detail-media">
+          <TiltCard max={10} className="detail-tilt">
+            <button
+              ref={photo}
+              className="detail-image"
+              aria-label="Zoom product photo"
+              aria-haspopup="dialog"
+              onClick={() => setZoomed(true)}
+            >
+              <ProductImage
+                src={activeImageSrc}
+                variants={activeVariants}
+                fallbackSrc={fallbackImage}
+                sizes="(max-width: 900px) 100vw, 600px"
+                alt={activeGalleryImage?.altText || product.name}
+                width="800"
+                height="800"
+                priority="high"
+              />
+              {product.oldPrice && <span className="discount">SALE</span>}
+              <span className="zoom-hint" aria-hidden="true">
+                <Icon name="zoom" size={16} /> Click to zoom
+              </span>
+            </button>
+          </TiltCard>
+          {gallery.length > 1 && (
+            <div className="detail-gallery-thumbs" role="list" aria-label="Product angles">
+              {gallery.map((item, idx) => (
+                <button
+                  key={String(item.id)}
+                  type="button"
+                  className={idx === selectedImageIndex ? "active" : undefined}
+                  aria-label={`View photo ${idx + 1} of ${gallery.length}`}
+                  aria-current={idx === selectedImageIndex ? "true" : undefined}
+                  onClick={() => setSelectedImageIndex(idx)}
+                >
+                  <ProductImage
+                    src={item.thumbUrl}
+                    fallbackSrc={fallbackImage}
+                    alt=""
+                    width="72"
+                    height="72"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         {zoomed && (
           <ImageZoom
-            src={product.image}
-            alt={product.name}
+            src={activeImageSrc}
+            alt={activeGalleryImage?.altText || product.name}
             onClose={() => {
               setZoomed(false);
               photo.current?.focus();

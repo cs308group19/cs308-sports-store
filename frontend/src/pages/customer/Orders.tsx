@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { DiscountDetails } from "../../components/ui/DiscountDetails";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { ProductImage } from "../../components/ui/ProductImage";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { Tracker } from "../../components/ui/Tracker";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { money } from "../../utils/format";
 import {
   fetchOrderHistory,
@@ -121,7 +123,14 @@ export function Orders({
                         )
                       }
                     >
-                      <img src={orderLineImage(line)} alt="" width="56" height="56" loading="lazy" />
+                      <ProductImage
+                        src={orderLineImage(line)}
+                        fallbackSrc={line.model ? cataloguePhoto(line.model) : undefined}
+                        sizes="56px"
+                        alt=""
+                        width="56"
+                        height="56"
+                      />
                       <span>
                         <b>{line.name}</b>
                         <small>

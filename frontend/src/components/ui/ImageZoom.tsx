@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { PHOTO_UNAVAILABLE } from "../../services/productPhotos";
 import { clampPan, clampZoom, MAX_ZOOM, MIN_ZOOM } from "../../utils/motion";
 import { Icon } from "./Icon";
 
@@ -144,6 +145,11 @@ export function ImageZoom({ src, alt, onClose }: { src: string; alt: string; onC
         src={src}
         alt={alt}
         draggable={false}
+        onError={(event) => {
+          if (!event.currentTarget.src.endsWith(PHOTO_UNAVAILABLE)) {
+            event.currentTarget.src = PHOTO_UNAVAILABLE;
+          }
+        }}
         onDoubleClick={() => (view.current.zoom >= MAX_ZOOM ? show(MIN_ZOOM, 0, 0) : zoomBy(STEP * 2))}
       />
       <div className="zoom-controls">

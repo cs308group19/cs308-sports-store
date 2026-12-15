@@ -1,7 +1,9 @@
 import { Button } from "../ui/Button";
 import type { Product } from "../../types/models";
 import { useReveal } from "../../hooks/useReveal";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { brandSummaries } from "../../utils/brands";
+import { ProductImage } from "../ui/ProductImage";
 import { SkeletonCards } from "../ui/Skeleton";
 import { SectionTitle } from "./SectionTitle";
 
@@ -53,7 +55,15 @@ export function BrandTiles({
               <span className="brand-thumbs">
                 {brand.products.slice(0, 2).map((product) => (
                   <button key={product.id} aria-label={`View ${product.name}`} onClick={() => openProduct(product)}>
-                    <img src={product.image} alt="" width="62" height="62" loading="lazy" />
+                    <ProductImage
+                      src={product.image}
+                      variants={product.imageVariants}
+                      fallbackSrc={cataloguePhoto(product.model)}
+                      sizes="62px"
+                      alt=""
+                      width="62"
+                      height="62"
+                    />
                   </button>
                 ))}
               </span>

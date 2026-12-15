@@ -1,4 +1,6 @@
 import type { Product } from "../../types/models";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
+import { ProductImage } from "./ProductImage";
 import { Stars } from "./Stars";
 import { TiltCard } from "./TiltCard";
 import { brandOf } from "../../utils/brands";
@@ -24,7 +26,15 @@ export function ProductCard({
     <TiltCard className="product-tilt">
       <article className="product-card">
         <button className="product-image" onClick={() => openProduct(product)}>
-          <img src={product.image} alt={product.name} width="800" height="800" loading="lazy" />
+          <ProductImage
+            src={product.image}
+            variants={product.imageVariants}
+            fallbackSrc={cataloguePhoto(product.model)}
+            sizes="(max-width: 640px) 100vw, 320px"
+            alt={product.name}
+            width="800"
+            height="800"
+          />
           {discount > 0 && <span className="discount">-{discount}%</span>}
         </button>
         <div className="product-info">
