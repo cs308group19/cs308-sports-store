@@ -12,11 +12,13 @@ import { Button } from "../ui/Button";
 export function CatalogueImageUploader({
   label,
   busy,
+  disabled,
   progress,
   onUpload,
 }: {
   label: string;
   busy: boolean;
+  disabled: boolean;
   progress: number | null;
   onUpload: (file: File) => Promise<void>;
 }) {
@@ -25,7 +27,7 @@ export function CatalogueImageUploader({
   const [dragging, setDragging] = useState(false);
 
   const handleFile = async (file: File | undefined) => {
-    if (!file || busy) return;
+    if (!file || disabled) return;
     const problem = validateCatalogueImageFile(file);
     if (problem) {
       setError(problem);
@@ -52,7 +54,7 @@ export function CatalogueImageUploader({
       className={`pm-uploader${dragging ? " pm-uploader--dragging" : ""}`}
       onDragOver={(event) => {
         event.preventDefault();
-        if (!busy) setDragging(true);
+        if (!disabled) setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={(event) => {
@@ -66,14 +68,14 @@ export function CatalogueImageUploader({
         type="file"
         accept={CATALOGUE_IMAGE_ACCEPT}
         className="sr-only"
-        disabled={busy}
+        disabled={disabled}
         onChange={(event) => void handleFile(event.target.files?.[0])}
       />
       <div className="pm-uploader-row">
         <Button
           type="button"
           variant="outline"
-          disabled={busy}
+          disabled={disabled}
           onClick={() => input.current?.click()}
         >
           {busy
@@ -82,7 +84,7 @@ export function CatalogueImageUploader({
               : "Uploading…"
             : label}
         </Button>
-        <small>JPG, PNG or WebP · up to 5 MB · processed to WebP on the server</small>
+        <small>JPG, PNG or WebP · up to 5 MB</small>
       </div>
       {error && (
         <p className="pm-uploader-error" role="alert">

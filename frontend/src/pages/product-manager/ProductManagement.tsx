@@ -31,13 +31,15 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedProductId, setSelectedProductId] = useState<Product["id"] | null>(null);
-  const [selectedDetail, setSelectedDetail] = useState<ProductDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [detail, setDetail] = useState<ProductDetail | null>(null);
+  const [detailFailed, setDetailFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
 
   const loadCatalogue = useCallback(async () => {
     setLoading(true);
+    setDetail(null);
     setError(null);
     try {
       const [productList, categoryList] = await Promise.all([
@@ -46,7 +48,9 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
       ]);
       setProducts(productList);
       setCategories(categoryList);
-      setSelectedProductId((current) => current ?? productList[0]?.id ?? null);
+      setSelectedProductId((current) =>
+        productList.some((item) => item.id === current) ? current : productList[0]?.id ?? null,
+      );
     } catch (caught) {
       setError(
         caught instanceof ApiError ? caught.message : "Could not load catalogue media.",
@@ -60,34 +64,40 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
     void loadCatalogue();
   }, [loadCatalogue]);
 
-  const loadSelectedProduct = useCallback(async (id: Product["id"]) => {
-    setDetailLoading(true);
-    try {
-      setSelectedDetail(await fetchProductDetail(id));
-    } catch {
-      setSelectedDetail(null);
-    } finally {
-      setDetailLoading(false);
-    }
-  }, []);
-
+  // A catalogue refresh after a write also refreshes the current gallery.
+  // Discard responses for a previous selection, including late failures.
   useEffect(() => {
-    if (selectedProductId !== null) {
-      void loadSelectedProduct(selectedProductId);
-    }
-  }, [selectedProductId, loadSelectedProduct]);
+    if (selectedProductId === null) return;
+    let current = true;
+    setDetail(null);
+    setDetailFailed(false);
+    fetchProductDetail(selectedProductId)
+      .then((result) => {
+        if (!current) return;
+        if (result.id === selectedProductId) setDetail(result);
+        else setDetailFailed(true);
+      })
+      .catch(() => {
+        if (current) setDetailFailed(true);
+      });
+    return () => {
+      current = false;
+    };
+  }, [selectedProductId, products, retry]);
+
+  const selectedDetail = detail?.id === selectedProductId ? detail : null;
 
   const handleProductUpload = async (file: File) => {
-    if (selectedProductId === null) return;
-    setBusyKey(`product-${selectedProductId}`);
+    if (!selectedDetail || busyKey !== null) return;
+    setBusyKey(`product-${selectedDetail.id}`);
     setProgress(0);
     try {
-      await uploadProductImage(selectedProductId, file, {
-        altText: selectedDetail?.name,
+      await uploadProductImage(selectedDetail.id, file, {
+        altText: selectedDetail.name,
         onProgress: setProgress,
       });
       notify("Product photo uploaded.");
-      await Promise.all([loadCatalogue(), loadSelectedProduct(selectedProductId)]);
+      await loadCatalogue();
     } finally {
       setBusyKey(null);
       setProgress(null);
@@ -95,12 +105,12 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
   };
 
   const handleSetPrimary = async (image: ProductGalleryImage) => {
-    if (selectedProductId === null) return;
+    if (!selectedDetail || busyKey !== null) return;
     setBusyKey(`primary-${image.id}`);
     try {
-      await updateProductImage(selectedProductId, image.id, { isPrimary: true });
+      await updateProductImage(selectedDetail.id, image.id, { isPrimary: true });
       notify("Primary product photo updated.");
-      await Promise.all([loadCatalogue(), loadSelectedProduct(selectedProductId)]);
+      await loadCatalogue();
     } catch (caught) {
       notify(caught instanceof ApiError ? caught.message : "Could not update photo.");
     } finally {
@@ -109,16 +119,16 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
   };
 
   const handleDeleteProductImage = async (image: ProductGalleryImage) => {
-    if (selectedProductId === null) return;
+    if (!selectedDetail || busyKey !== null) return;
     setBusyKey(`delete-${image.id}`);
     try {
-      const res = await deleteProductImage(selectedProductId, image.id);
+      const res = await deleteProductImage(selectedDetail.id, image.id);
       notify(
         res.productImageUrl
           ? "Photo removed."
-          : "Photo removed. Using built-in catalogue fallback.",
+          : "Photo removed. Using the default photo.",
       );
-      await Promise.all([loadCatalogue(), loadSelectedProduct(selectedProductId)]);
+      await loadCatalogue();
     } catch (caught) {
       notify(caught instanceof ApiError ? caught.message : "Could not remove photo.");
     } finally {
@@ -143,7 +153,7 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
     setBusyKey(`category-del-${category.id}`);
     try {
       await deleteCategoryImage(category.id);
-      notify(`${category.name} reverted to built-in photo.`);
+      notify(`${category.name} photo reset to default.`);
       await loadCatalogue();
     } catch (caught) {
       notify(caught instanceof ApiError ? caught.message : "Could not remove category photo.");
@@ -154,18 +164,11 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
 
   return (
     <DashboardShell eyebrow="Catalog operations" title="Products & media">
-      <div className="pm-media-banner" role="note">
-        <span>
-          Photo uploads go through the backend API with type/size checks and WebP processing.
-          Products and categories without uploaded photos automatically fall back to built-in images.
-        </span>
-        <small>Full product/category/stock CRUD: SCRUM-36 · SCRUM-37</small>
-      </div>
-
       <div className="pm-media-tabs" role="tablist" aria-label="Media sections">
         <button
           type="button"
           role="tab"
+          disabled={busyKey !== null}
           aria-selected={tab === "products"}
           className={tab === "products" ? "active" : undefined}
           onClick={() => setTab("products")}
@@ -175,6 +178,7 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
         <button
           type="button"
           role="tab"
+          disabled={busyKey !== null}
           aria-selected={tab === "categories"}
           className={tab === "categories" ? "active" : undefined}
           onClick={() => setTab("categories")}
@@ -206,6 +210,7 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
                 key={String(product.id)}
                 type="button"
                 className={`pm-media-row${selectedProductId === product.id ? " active" : ""}`}
+                disabled={busyKey !== null}
                 onClick={() => setSelectedProductId(product.id)}
               >
                 <ProductImage
@@ -221,7 +226,7 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
                   <b>{product.name}</b>
                   <small>
                     {product.model} ·{" "}
-                    {product.hasUploadedImage ? "Uploaded" : "Built-in fallback"}
+                    {product.hasUploadedImage ? "Uploaded" : "Default photo"}
                   </small>
                 </span>
               </button>
@@ -229,8 +234,18 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
           </aside>
 
           <section className="panel pm-media-detail" aria-label="Selected product photos">
-            {detailLoading && <Skeleton style={{ height: 220 }} />}
-            {!detailLoading && selectedDetail && (
+            {selectedProductId === null ? (
+              <p>No products available.</p>
+            ) : detailFailed ? (
+              <div role="alert">
+                <p>Could not load product photos.</p>
+                <Button type="button" onClick={() => setRetry((value) => value + 1)}>
+                  Try again
+                </Button>
+              </div>
+            ) : !selectedDetail ? (
+              <Skeleton style={{ height: 220 }} />
+            ) : (
               <>
                 <div className="pm-media-head">
                   <div>
@@ -238,8 +253,8 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
                     <small>
                       Model {selectedDetail.model} ·{" "}
                       {selectedDetail.hasUploadedImage
-                        ? `${selectedDetail.images?.length ?? 1} uploaded photo(s)`
-                        : "Using built-in catalogue fallback"}
+                        ? `${selectedDetail.images?.length ?? 1} uploaded`
+                        : "Using the default photo"}
                     </small>
                   </div>
                 </div>
@@ -247,6 +262,7 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
                 <CatalogueImageUploader
                   label="Upload product photo"
                   busy={busyKey === `product-${selectedDetail.id}`}
+                  disabled={busyKey !== null}
                   progress={progress}
                   onUpload={handleProductUpload}
                 />
@@ -299,10 +315,7 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
                       width="160"
                       height="160"
                     />
-                    <p>
-                      No uploaded photo yet. Shoppers see the built-in{" "}
-                      <code>{selectedDetail.model}.webp</code> fallback until a photo is uploaded.
-                    </p>
+                    <p>Upload a photo to replace the default image.</p>
                   </div>
                 )}
               </>
@@ -329,11 +342,12 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
                 <div className="pm-category-body">
                   <h3>{category.name}</h3>
                   <small>
-                    /{category.slug} · {hasUploaded ? "Uploaded" : "Built-in fallback"}
+                    /{category.slug} · {hasUploaded ? "Uploaded" : "Default photo"}
                   </small>
                   <CatalogueImageUploader
                     label={hasUploaded ? "Replace photo" : "Upload category photo"}
                     busy={busyKey === `category-${category.id}`}
+                    disabled={busyKey !== null}
                     progress={progress}
                     onUpload={(file) => handleCategoryUpload(category, file)}
                   />
@@ -344,7 +358,7 @@ export function ProductManagement({ notify }: { notify: (s: string) => void }) {
                       disabled={busyKey !== null}
                       onClick={() => void handleCategoryDelete(category)}
                     >
-                      Revert to built-in photo
+                      Restore default photo
                     </Button>
                   )}
                 </div>
