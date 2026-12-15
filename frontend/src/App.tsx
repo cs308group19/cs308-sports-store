@@ -5,7 +5,7 @@ import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
 import { addCartItem, cartErrorMessage, fetchCart, mergeGuestCart, removeCartItem, setCartQuantity } from "./services/cartApi";
-import { type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
+import { DISCOUNT_NOTIFICATIONS_PATH, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
 import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
@@ -21,6 +21,7 @@ import { Toast, type ToastContent } from "./components/ui/Toast";
 import { AuthPage } from "./pages/auth/AuthPage";
 import { Cart } from "./pages/customer/Cart";
 import { Checkout } from "./pages/customer/Checkout";
+import { DiscountNotices } from "./pages/customer/DiscountNotices";
 import { GuidePage } from "./pages/customer/GuidePage";
 import { Home } from "./pages/customer/Home";
 import { Invoice } from "./pages/customer/Invoice";
@@ -30,12 +31,14 @@ import { Profile } from "./pages/customer/Profile";
 import { ReviewForm } from "./pages/customer/ReviewForm";
 import { Shop } from "./pages/customer/Shop";
 import { Wishlist } from "./pages/customer/Wishlist";
+import { useDiscountNotices } from "./hooks/useDiscountNotices";
 import { useHomeSectionSpy } from "./hooks/useHomeSectionSpy";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "./hooks/useMediaQuery";
+import { useWishlist } from "./hooks/useWishlist";
 import { consumePurchasedStock, rememberPurchasedStock } from "./utils/purchaseFeedback";
 import { createCartQueue, nextCartQuantity } from "./utils/cartUpdates";
 import { scrollToSection } from "./utils/scrollToSection";
-import { isInWishlist, toggleWishlistItem } from "./utils/wishlist";
+import { isInWishlist } from "./utils/wishlist";
 import { readBrandLogoRect } from "./utils/logoFlight";
 import { Deliveries } from "./pages/product-manager/Deliveries";
 import { ProductManagement } from "./pages/product-manager/ProductManagement";
@@ -142,13 +145,15 @@ export default function App() {
   const [reviewTarget, setReviewTarget] = useState<{ customerId: string; line: OrderHistoryLine } | null>(null);
   const [checkoutInvoice, setCheckoutInvoice] = useState<CheckoutInvoice | null>(null);
   const [catalogueVersion, setCatalogueVersion] = useState(0);
-  const [wishlist, setWishlist] = useState<Product[]>([]);
-  // Guest saves can follow sign-in, but a signed-in customer's list ends with their session.
-  const wishlistOwner = useRef(user?.id);
-  useLayoutEffect(() => {
-    if (wishlistOwner.current && wishlistOwner.current !== user?.id) setWishlist([]);
-    wishlistOwner.current = user?.id;
-  }, [user?.id]);
+  const customerId = !loading && user?.role === "Customer" ? user.id : null;
+  const wishlist = useWishlist(customerId);
+  const notices = useDiscountNotices(customerId);
+  const reloadWishlist = wishlist.reload;
+  const reloadNotices = notices.reload;
+  useEffect(() => {
+    if (view === "wishlist") void reloadWishlist();
+    if (view === "discount-notifications") void reloadNotices();
+  }, [view, reloadWishlist, reloadNotices]);
   // Separate Shop entries can be adjacent in history. Each owns its own filter controls.
   const [shopEntry, setShopEntry] = useState(0);
   const [shopSort, setShopSort] = useState<ProductSort>("popularity");
@@ -277,9 +282,11 @@ export default function App() {
           ? supportPath()
           : next === "support-request"
             ? supportPath(supportRoute.requestId)
-            : next === "guide" && guideSlug
-              ? guidePath(guideSlug)
-              : "/",
+            : next === "discount-notifications"
+              ? DISCOUNT_NOTIFICATIONS_PATH
+              : next === "guide" && guideSlug
+                ? guidePath(guideSlug)
+                : "/",
     );
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -327,9 +334,11 @@ export default function App() {
         ? supportPath()
         : next === "support-request"
           ? supportPath(supportRoute.requestId)
-          : next === "guide" && guideSlug
-            ? guidePath(guideSlug)
-            : "/",
+          : next === "discount-notifications"
+            ? DISCOUNT_NOTIFICATIONS_PATH
+            : next === "guide" && guideSlug
+              ? guidePath(guideSlug)
+              : "/",
     );
     window.scrollTo({ top: 0, behavior: "instant" });
     notify(`Welcome, ${account.name}`);
@@ -514,12 +523,9 @@ export default function App() {
           key={`${user?.id ?? "guest"}:${selected.id}`}
           product={selected}
           addToCart={addToCart}
-          inWishlist={isInWishlist(wishlist, selected.id)}
-          onWishlist={(product) => {
-            const { items, saved } = toggleWishlistItem(wishlist, product);
-            setWishlist(items);
-            notify(saved ? "Saved to your wishlist" : "Removed from your wishlist");
-          }}
+          inWishlist={isInWishlist(wishlist.items, selected.id)}
+          wishlistBusy={wishlist.loading || wishlist.saving}
+          onWishlist={(product) => void wishlist.toggle(product, notify)}
           navigate={navigate}
           openCategory={openCategory}
           openBrand={openBrand}
@@ -626,11 +632,30 @@ export default function App() {
     if (view === "wishlist")
       return (
         <Wishlist
-          products={wishlist}
+          products={wishlist.items}
           openProduct={openProduct}
           addToCart={addToCart}
           onShop={() => navigate("shop")}
+          signedIn={Boolean(customerId)}
+          onSignIn={() => navigate("login")}
+          loading={wishlist.loading}
+          error={wishlist.error}
+          reload={reloadWishlist}
         />
+      );
+    if (view === "discount-notifications")
+      return customerId ? (
+        <DiscountNotices
+          key={customerId}
+          {...notices}
+          openProduct={(id) => openProduct(productStub({ id, name: "", price: 0, image: "" }))}
+          openWishlist={() => navigate("wishlist")}
+        />
+      ) : (
+        <div className="page narrow">
+          <h1>Discount notifications</h1>
+          <Button onClick={() => navigate("login")}>Sign in to view your notifications</Button>
+        </div>
       );
     if (view === "profile")
       return user ? (
@@ -720,6 +745,7 @@ export default function App() {
         goToSection={goToSection}
         cartCount={cart.items.reduce((sum, line) => sum + line.quantity, 0)}
         supportCount={openCount(support.conversations)}
+        unreadNotices={notices.unread}
         onAccountMenu={support.reload}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}

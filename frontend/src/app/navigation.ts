@@ -15,6 +15,7 @@ export type View =
   | "invoice"
   | "orders"
   | "wishlist"
+  | "discount-notifications"
   | "profile"
   | "review"
   | "support-requests"
@@ -28,6 +29,8 @@ export type View =
   | "sales-analytics"
   | "sales-refunds"
   | "support";
+
+export const DISCOUNT_NOTIFICATIONS_PATH = "/notifications";
 
 export const roleDefaults: Record<Role, View> = {
   Customer: "home",
@@ -86,7 +89,9 @@ export function replaceSignedInLogin(
     ? supportPath(requestId)
     : destination === "support-requests"
       ? supportPath()
-      : "/";
+      : destination === "discount-notifications"
+        ? DISCOUNT_NOTIFICATIONS_PATH
+        : "/";
   window.history.replaceState({}, "", path);
   return destination;
 }
@@ -104,5 +109,8 @@ export function pageOf(
   }
   const guide = parseGuidePath(location.pathname);
   if (guide) return { view: "guide", support: null, guide };
+  if (location.pathname === DISCOUNT_NOTIFICATIONS_PATH) {
+    return { view: "discount-notifications", support: null, guide: null };
+  }
   return { view: location.pathname === "/auth" ? "login" : "home", support: null, guide: null };
 }
