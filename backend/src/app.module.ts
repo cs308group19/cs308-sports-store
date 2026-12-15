@@ -19,6 +19,7 @@ import { OrderHistoryModule } from './orders/order-history.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProductDetailModule } from './products/product-detail.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
+import { SalesAnalyticsModule } from './sales-analytics/sales-analytics.module.js';
 import { StaffController } from './staff/staff.controller.js';
 import { SupabaseModule } from './supabase/supabase.module.js';
 import { SupportModule } from './support/support.module.js';
@@ -40,6 +41,7 @@ import { UsersModule } from './users/users.module.js';
     CheckoutModule,
     DeliveriesModule,
     OrderHistoryModule,
+    SalesAnalyticsModule,
     ReviewsModule,
     AssistantModule,
     SupportModule,

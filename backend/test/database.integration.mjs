@@ -3065,3 +3065,154 @@ void test('the demo seed fills a database once and changes nothing the second ti
   assert.equal(second.ordersCreated, 0);
   assert.deepEqual(await state(), afterFirst);
 });
+
+void test('sales analytics reports exact checkout snapshots across Istanbul dates with role isolation', async () => {
+  const account = await checkoutCustomer();
+  const manager = await insertStaff(
+    'sales_manager',
+    'sales-analytics@example.test',
+  );
+  const productManager = await insertStaff(
+    'product_manager',
+    'analytics-pm@example.test',
+  );
+  const agent = await insertStaff(
+    'support_agent',
+    'analytics-support@example.test',
+  );
+  const authorization = `Bearer ${await tokenFor(manager)}`;
+  const path = '/api/staff/sales-analytics';
+  const range = { from: '2024-02-29', to: '2024-03-02' };
+  const report = (query) =>
+    server().get(path).set('Authorization', authorization).query(query);
+
+  const discounted = await checkoutProduct('Analytics discounted product', {
+    price: '20.06',
+    discount_rate: '50',
+  });
+  const freeCost = await checkoutProduct(
+    'Analytics explicit zero cost product',
+    {
+      price: '4.00',
+    },
+  );
+  const lossProduct = await checkoutProduct('Analytics loss product', {
+    price: '3.25',
+  });
+  await sql(
+    'UPDATE public.products SET cost = CASE WHEN id = $1 THEN 0.00 ELSE 7.75 END WHERE id IN ($1, $2)',
+    [freeCost, lossProduct],
+  );
+
+  await cartAdd(account, discounted, 2);
+  await cartAdd(account, freeCost);
+  const first = (
+    await checkout(account, await reviewedCartFor(account)).expect(201)
+  ).body;
+  const storedCosts = await sql(
+    'SELECT unit_cost FROM public.order_items WHERE order_id = $1 ORDER BY id',
+    [first.orderId],
+  );
+  assert.deepEqual(
+    storedCosts.rows.map(({ unit_cost }) => unit_cost),
+    ['5.02', '0.00'],
+  );
+
+  await cartAdd(account, lossProduct, 2);
+  const second = (
+    await checkout(account, await reviewedCartFor(account)).expect(201)
+  ).body;
+  await sql(
+    "UPDATE public.orders SET created_at = '2024-02-28T21:00:00Z' WHERE id = $1",
+    [first.orderId],
+  );
+  await sql(
+    "UPDATE public.orders SET created_at = '2024-03-02T20:59:59.999999Z', status = 'delivered' WHERE id = $1",
+    [second.orderId],
+  );
+  await sql(
+    'UPDATE public.products SET cost = 100.00, price = 130.00 WHERE id IN ($1, $2, $3)',
+    [discounted, freeCost, lossProduct],
+  );
+
+  const returned = await one(
+    `INSERT INTO public.return_requests (return_number, order_id, user_id, status, reason)
+     VALUES ('ANALYTICS-RETURN', $1, $2, 'refunded', 'Test refund') RETURNING id`,
+    [second.orderId, account.id],
+  );
+  await sql(
+    `INSERT INTO public.refunds (return_request_id, order_id, payment_id, approved_by, amount, refunded_at)
+     SELECT $1, $2, id, $3, 3.25, '2024-03-03T07:00:00Z' FROM public.payments WHERE order_id = $2`,
+    [returned.id, second.orderId, manager],
+  );
+
+  for (const [name, createdAt, status] of [
+    ['before', '2024-02-28T20:59:59.999999Z', 'processing'],
+    ['cancelled', '2024-03-01T11:00:00Z', 'cancelled'],
+    ['after', '2024-03-02T21:00:00Z', 'processing'],
+  ]) {
+    const row = await one(
+      `INSERT INTO public.orders
+         (order_number, user_id, subtotal, total_amount, delivery_recipient, delivery_address, status, created_at)
+       VALUES ($1, $2, 42, 42, 'Sales test', 'Test address', $3, $4) RETURNING id`,
+      [`ANALYTICS-${name}`, account.id, status, createdAt],
+    );
+    await sql(
+      `INSERT INTO public.order_items
+         (order_id, product_id, product_name, quantity, unit_list_price, unit_price_paid, unit_cost, line_total)
+       VALUES ($1, $2, 'Historical product name', 1, 42, 42, 30, 42)`,
+      [row.id, freeCost],
+    );
+  }
+
+  const firstDay = {
+    date: range.from,
+    revenue: '24.06',
+    cost: '10.04',
+    profit: '14.02',
+  };
+  const finalDay = {
+    date: range.to,
+    revenue: '6.50',
+    cost: '15.50',
+    profit: '-9.00',
+  };
+  const totals = { revenue: '30.56', cost: '25.54', profit: '5.02' };
+  assert.deepEqual((await report(range).expect(200)).body, {
+    ...range,
+    totals,
+    days: [firstDay, finalDay],
+  });
+  assert.deepEqual(
+    (await report({ from: range.to, to: range.to }).expect(200)).body.days,
+    [finalDay],
+  );
+  assert.deepEqual(
+    (await report({ from: '2024-03-01', to: '2024-03-01' }).expect(200)).body,
+    {
+      from: '2024-03-01',
+      to: '2024-03-01',
+      totals: { revenue: '0.00', cost: '0.00', profit: '0.00' },
+      days: [],
+    },
+  );
+
+  for (const query of [
+    { from: '2025-02-29', to: '2025-03-01' },
+    { from: range.to, to: range.from },
+    { from: '0000-01-01', to: range.to },
+    { from: `${range.from}T00:00:00Z`, to: range.to },
+    { from: [range.from, range.to], to: range.to },
+    { from: range.from },
+  ])
+    await report(query).expect(400);
+
+  await server().get(path).query(range).expect(401);
+  for (const userId of [account.id, productManager, agent]) {
+    await server()
+      .get(path)
+      .set('Authorization', `Bearer ${await tokenFor(userId)}`)
+      .query(range)
+      .expect(403);
+  }
+});

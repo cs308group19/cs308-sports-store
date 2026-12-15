@@ -378,3 +378,11 @@ backend/
 ├── test/                       e2e tests and test helpers
 └── var/                        uploaded support files in development (not in Git)
 ```
+
+## Revenue overview
+
+`GET /api/staff/sales-analytics?from=YYYY-MM-DD&to=YYYY-MM-DD` is available to sales managers. Both dates are inclusive in `Europe/Istanbul`. The response contains the range, its totals and daily amounts in date order. Days without sales have no row. Monetary amounts are exact decimal strings in USD.
+
+Revenue sums the discounted prices saved on the order lines. Product cost sums the saved per-unit costs multiplied by quantity. Profit or loss is revenue minus product cost. This is a booked product sales report. It excludes cancelled orders, tax and delivery fees. Later refunds remain in the original sale totals.
+
+Checkout records the product manager's cost, including an explicit zero. If no cost is set, checkout records half the discounted unit price, rounded to the nearest cent with half a cent rounded up. Historical zeroes are preserved because the order item does not distinguish a legitimate zero cost from the old default used for an unset cost.

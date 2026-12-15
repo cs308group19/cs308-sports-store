@@ -2,7 +2,6 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProductManagement } from "../../pages/product-manager/ProductManagement";
-import { Analytics } from "../../pages/sales-manager/Analytics";
 import { Invoices } from "../../pages/sales-manager/Invoices";
 import { Pricing } from "../../pages/sales-manager/Pricing";
 import { Refunds } from "../../pages/sales-manager/Refunds";
@@ -32,7 +31,6 @@ const pages: Array<[string, ReactElement, string[]]> = [
   ["Products", createElement(ProductManagement, { notify }), ["SCRUM-36", "SCRUM-37"]],
   ["Product invoices", createElement(Invoices, { notify, manager: "product" }), ["SCRUM-41"]],
   ["Invoices", createElement(Invoices, { notify }), ["SCRUM-41"]],
-  ["Revenue overview", createElement(Analytics), ["SCRUM-42"]],
   ["Prices &amp; discounts", createElement(Pricing, { notify }), ["SCRUM-38", "SCRUM-40"]],
   ["Refund requests", createElement(Refunds, { notify }), ["SCRUM-46"]],
 ];

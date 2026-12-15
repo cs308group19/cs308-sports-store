@@ -196,7 +196,7 @@ describe('CheckoutService.placeOrder, approved payment', () => {
       expect.objectContaining({
         productId: SOCKS,
         productName: 'Trail Socks',
-        unitCost: 0,
+        unitCost: 6,
         unitPricePaid: 12,
         lineTotal: 12,
       }),
