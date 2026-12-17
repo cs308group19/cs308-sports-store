@@ -115,7 +115,6 @@ Pages never call `fetch` themselves. They call a service in `services/`, one fil
 | `reviewApi.ts` | Reviews and the review queue |
 | `supportApi.ts`, `supportUpload.ts`, `liveChannel.ts` | Live support, files, the live stream |
 | `assistantApi.ts` | The Rally shopping assistant |
-| `mockStore.ts` | Old sample data. No page imports it any more |
 
 **Showing errors.** A service usually has a small helper such as `cartErrorMessage(error)` or
 `orderErrorMessage(error)`: the server's message for an `ApiError`, a friendly default otherwise.
