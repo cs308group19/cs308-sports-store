@@ -3,6 +3,30 @@ export type Role = "Customer" | "Product Manager" | "Sales Manager" | "Support A
 export type Category = string;
 export type OrderStatus = "Processing" | "In transit" | "Delivered";
 
+export interface ProductImageVariants {
+  thumbWidth?: number | null;
+  cardWidth?: number | null;
+  fullWidth?: number;
+  thumb: string;
+  card: string;
+  full: string;
+}
+
+export interface ProductGalleryImage {
+  id: number | string;
+  thumbWidth?: number | null;
+  cardWidth?: number | null;
+  thumbUrl: string;
+  cardUrl: string;
+  fullUrl: string;
+  altText: string | null;
+  sortOrder: number;
+  isPrimary: boolean;
+  width: number;
+  height: number;
+  sizeBytes: number;
+}
+
 export interface Product {
   id: number | string;
   name: string;
@@ -15,6 +39,9 @@ export interface Product {
   stock: number;
   popularity: number;
   image: string;
+  imageVariants?: ProductImageVariants;
+  images?: ProductGalleryImage[];
+  hasUploadedImage?: boolean;
   model: string;
   serial: string;
   warranty: string;
@@ -58,6 +85,7 @@ export interface CartViewItem {
   discountRate?: number;
   price: number;
   imageUrl: string | null;
+  imageVariants?: ProductImageVariants;
   stock: number;
   quantity: number;
   lineTotal: number;

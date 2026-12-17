@@ -9,7 +9,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
-import { LocalFileStore } from './support.file-store.js';
+import {
+  LocalFileStore,
+  SupabaseFileStore,
+} from './support.file-store.js';
 
 describe('the local file store (SCRUM-48)', () => {
   let root: string;
@@ -78,5 +81,106 @@ describe('the local file store (SCRUM-48)', () => {
     await store.remove(key);
 
     expect(await readdir(store.folder)).toEqual([]);
+  });
+});
+
+describe('the Supabase private bucket file store', () => {
+  const upload = vi.fn();
+  const download = vi.fn();
+  const remove = vi.fn();
+  const createSignedUrl = vi.fn();
+  const from = vi.fn(() => ({ upload, download, remove, createSignedUrl }));
+  const store = new SupabaseFileStore(
+    { storage: { from } } as never,
+    'support-attachments',
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('uploads under a random 48-hex key with cacheControl 0 and no upsert', async () => {
+    upload.mockResolvedValue({ data: { path: 'ignored' }, error: null });
+
+    const key = await store.put(Buffer.from('hello'), 'image/webp');
+
+    expect(key).toMatch(/^[0-9a-f]{48}$/);
+    expect(from).toHaveBeenCalledWith('support-attachments');
+    expect(upload).toHaveBeenCalledWith(key, Buffer.from('hello'), {
+      contentType: 'image/webp',
+      cacheControl: '0',
+      upsert: false,
+    });
+  });
+
+  it('opens an existing object as a stream with exact byte length', async () => {
+    const key = 'a'.repeat(48);
+    download.mockResolvedValue({
+      data: new Blob(['private bytes']),
+      error: null,
+    });
+
+    const opened = await store.open(key);
+
+    expect(opened?.size).toBe(13);
+    expect((await buffer(opened!.stream)).toString()).toBe('private bytes');
+  });
+
+  it('returns null when an object is missing or the key is invalid', async () => {
+    const key = 'b'.repeat(48);
+    download.mockResolvedValue({
+      data: null,
+      error: { status: 404, code: 'NoSuchKey', message: 'Object not found' },
+    });
+
+    expect(await store.open(key)).toBeNull();
+    expect(await store.open('../escape')).toBeNull();
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates short-lived signed URLs for inline preview and forced attachment download', async () => {
+    const key = 'c'.repeat(48);
+    createSignedUrl
+      .mockResolvedValueOnce({
+        data: { signedUrl: 'https://proj.supabase.co/storage/v1/object/sign/inline' },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { signedUrl: 'https://proj.supabase.co/storage/v1/object/sign/download' },
+        error: null,
+      });
+
+    const inline = await store.signUrl(key, { expiresInSeconds: 60 });
+    const attachment = await store.signUrl(key, {
+      expiresInSeconds: 60,
+      downloadFileName: 'receipt.pdf',
+    });
+
+    expect(inline).toEqual({
+      url: 'https://proj.supabase.co/storage/v1/object/sign/inline',
+      expiresInSeconds: 60,
+    });
+    expect(attachment).toEqual({
+      url: 'https://proj.supabase.co/storage/v1/object/sign/download',
+      expiresInSeconds: 60,
+    });
+    expect(createSignedUrl).toHaveBeenNthCalledWith(1, key, 60, undefined);
+    expect(createSignedUrl).toHaveBeenNthCalledWith(2, key, 60, {
+      download: 'receipt.pdf',
+    });
+  });
+
+  it('ignores missing keys on remove and refuses invalid keys', async () => {
+    const key = 'd'.repeat(48);
+    remove.mockResolvedValue({
+      data: null,
+      error: { status: 404, code: 'NoSuchKey', message: 'Not found' },
+    });
+
+    await store.remove(key);
+    await store.remove('../bad');
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledWith([key]);
   });
 });

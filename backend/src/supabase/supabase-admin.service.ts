@@ -22,4 +22,8 @@ export class SupabaseAdminService {
   get auth() {
     return this.client.auth.admin;
   }
+
+  get storage() {
+    return this.client.storage;
+  }
 }

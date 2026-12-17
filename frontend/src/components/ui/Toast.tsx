@@ -1,6 +1,8 @@
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import type { SubmittedReview } from "../../services/reviewApi";
 import type { Product } from "../../types/models";
 import { Icon } from "./Icon";
+import { ProductImage } from "./ProductImage";
 import { Stars } from "./Stars";
 
 export type ToastContent =
@@ -13,7 +15,15 @@ export function Toast({ toast, onViewCart }: { toast: ToastContent; onViewCart: 
     <div className={`toast${"review" in toast ? " toast--review" : ""}`} role="status">
       {"added" in toast ? (
         <>
-          <img src={toast.added.image} alt="" width="40" height="40" />
+          <ProductImage
+            src={toast.added.image}
+            variants={toast.added.imageVariants}
+            fallbackSrc={cataloguePhoto(toast.added.model)}
+            sizes="40px"
+            alt=""
+            width="40"
+            height="40"
+          />
           <span>
             Added <b>{toast.added.name}</b> to your cart
           </span>

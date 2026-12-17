@@ -43,12 +43,12 @@ describe('OrderHistoryService', () => {
     expect(query.select.items.select).toMatchObject({
       id: true,
       productModel: true,
+      productImageUrl: true,
       unitListPrice: true,
       discountRate: true,
       unitPricePaid: true,
       product: {
         select: {
-          imageUrl: true,
           reviews: {
             where: { userId: 'user-1' },
             select: { rating: true, comment: true, commentStatus: true },
@@ -96,7 +96,8 @@ describe('OrderHistoryService', () => {
             discountRate: '0.00',
             unitPricePaid: '50.00',
             lineTotal: '50.00',
-            product: { imageUrl: null, reviews: [] },
+            productImageUrl: null,
+            product: { reviews: [] },
             deliveries: [],
           },
         ],

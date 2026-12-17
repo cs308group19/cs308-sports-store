@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { DiscountDetails } from "../../components/ui/DiscountDetails";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { ProductImage } from "../../components/ui/ProductImage";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { Tracker } from "../../components/ui/Tracker";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { money } from "../../utils/format";
 import {
-  fetchOrderHistory,
   ORDER_STATUS_LABEL,
   orderErrorMessage,
   orderLineImage,
@@ -16,14 +17,17 @@ import { formatInvoiceDate } from "../../utils/invoiceFormat";
 import { productStub } from "../../utils/productStub";
 import type { OrderHistoryItem, OrderHistoryLine } from "../../types/orderHistory";
 import type { Product } from "../../types/models";
+import { watchOrderHistory } from "./watchOrderHistory";
 
 /** SCRUM-27. The customer's orders, newest first, each with its status, products and invoice. */
 export function Orders({
+  customerId,
   onOpenInvoice,
   onShop,
   openProduct,
   onReview,
 }: {
+  customerId: string;
   onOpenInvoice: (invoiceId: string) => void;
   onShop: () => void;
   openProduct: (p: Product) => void;
@@ -34,20 +38,12 @@ export function Orders({
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let active = true;
     setError(null);
     setOrders(null);
-    fetchOrderHistory()
-      .then((list) => {
-        if (active) setOrders(list);
-      })
-      .catch((caught: unknown) => {
-        if (active) setError(orderErrorMessage(caught));
-      });
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
+    return watchOrderHistory(customerId, setOrders, (caught) => {
+      setError(orderErrorMessage(caught));
+    });
+  }, [customerId, attempt]);
 
   return (
     <div className="page orders-page">
@@ -121,7 +117,14 @@ export function Orders({
                         )
                       }
                     >
-                      <img src={orderLineImage(line)} alt="" width="56" height="56" loading="lazy" />
+                      <ProductImage
+                        src={orderLineImage(line)}
+                        fallbackSrc={line.model ? cataloguePhoto(line.model) : undefined}
+                        sizes="56px"
+                        alt=""
+                        width="56"
+                        height="56"
+                      />
                       <span>
                         <b>{line.name}</b>
                         <small>

@@ -1,5 +1,7 @@
 /** How the PDF and the email write amounts, dates and addresses. The page does the same in the browser. */
 
+export const INVOICE_TIME_ZONE = 'Europe/Istanbul';
+
 export function formatAmount(value: number, currency: string): string {
   try {
     return new Intl.NumberFormat('en-US', {
@@ -22,7 +24,7 @@ export function formatInvoiceDate(iso: string): string {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
-    timeZone: 'Europe/Istanbul',
+    timeZone: INVOICE_TIME_ZONE,
   });
 }
 

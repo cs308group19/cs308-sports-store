@@ -5,6 +5,8 @@ import {
   parseSchedule,
 } from '../support/support.hours.js';
 
+export type StorageDriver = 'local' | 'supabase';
+
 export interface Env {
   PORT: number;
   CORS_ORIGIN: string;
@@ -41,6 +43,14 @@ export interface Env {
   APP_URL: string;
   /** The folder for files attached to support messages. Never one a web server publishes. */
   SUPPORT_UPLOAD_DIR: string;
+  /** Where uploaded media lives: local disk (dev/tests) or Supabase Storage buckets. */
+  STORAGE_DRIVER: StorageDriver;
+  /** Local folder for processed catalogue images when STORAGE_DRIVER=local. */
+  CATALOGUE_UPLOAD_DIR: string;
+  /** Public Supabase Storage bucket for processed product and category photos. */
+  SUPABASE_CATALOGUE_BUCKET: string;
+  /** Private Supabase Storage bucket for live support message attachments. */
+  SUPABASE_SUPPORT_BUCKET: string;
 }
 
 function optional(raw: Record<string, unknown>, name: keyof Env) {
@@ -91,6 +101,28 @@ function invalidAppUrl() {
   return new Error(
     'APP_URL must be the http(s) address of the store, for example https://shop.example.com',
   );
+}
+
+const BUCKET_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/;
+
+function parseStorageDriver(value: string | undefined): StorageDriver {
+  if (value === undefined) return 'local';
+  if (value === 'local' || value === 'supabase') return value;
+  throw new Error('STORAGE_DRIVER must be either "local" or "supabase".');
+}
+
+function parseBucketName(
+  value: string | undefined,
+  fallback: string,
+  name: keyof Env,
+): string {
+  const bucket = value ?? fallback;
+  if (!BUCKET_PATTERN.test(bucket)) {
+    throw new Error(
+      `${name} must be 2 to 63 lowercase letters, digits or hyphens (starting with a letter or digit).`,
+    );
+  }
+  return bucket;
 }
 
 function required(raw: Record<string, unknown>, name: keyof Env): string {
@@ -155,6 +187,22 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     );
   }
 
+  const catalogueBucket = parseBucketName(
+    optional(raw, 'SUPABASE_CATALOGUE_BUCKET'),
+    'catalogue-media',
+    'SUPABASE_CATALOGUE_BUCKET',
+  );
+  const supportBucket = parseBucketName(
+    optional(raw, 'SUPABASE_SUPPORT_BUCKET'),
+    'support-attachments',
+    'SUPABASE_SUPPORT_BUCKET',
+  );
+  if (catalogueBucket === supportBucket) {
+    throw new Error(
+      'SUPABASE_CATALOGUE_BUCKET and SUPABASE_SUPPORT_BUCKET must be different.',
+    );
+  }
+
   return {
     PORT: port,
     CORS_ORIGIN:
@@ -184,5 +232,10 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     APP_URL: appUrl,
     SUPPORT_UPLOAD_DIR:
       optional(raw, 'SUPPORT_UPLOAD_DIR') ?? 'var/support-uploads',
+    STORAGE_DRIVER: parseStorageDriver(optional(raw, 'STORAGE_DRIVER')),
+    CATALOGUE_UPLOAD_DIR:
+      optional(raw, 'CATALOGUE_UPLOAD_DIR') ?? 'var/catalogue-uploads',
+    SUPABASE_CATALOGUE_BUCKET: catalogueBucket,
+    SUPABASE_SUPPORT_BUCKET: supportBucket,
   };
 }

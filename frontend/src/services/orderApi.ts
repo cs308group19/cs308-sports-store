@@ -1,4 +1,4 @@
-import { ApiError, apiFetch } from "../lib/api";
+import { ApiError, apiFetch, assertCurrentApiUser } from "../lib/api";
 import type { OrderStatus } from "../types/models";
 import type {
   OrderHistoryItem,
@@ -8,8 +8,10 @@ import type {
 import { cataloguePhoto } from "./cataloguePhoto";
 
 /** SCRUM-27. The order history page loads the signed-in customer's own orders, newest first. */
-export function fetchOrderHistory(): Promise<OrderHistoryItem[]> {
-  return apiFetch<OrderHistoryItem[]>("/me/orders");
+export async function fetchOrderHistory(customerId: string): Promise<OrderHistoryItem[]> {
+  const orders = await apiFetch<OrderHistoryItem[]>("/me/orders", { expectedUserId: customerId });
+  await assertCurrentApiUser(customerId);
+  return orders;
 }
 
 /**

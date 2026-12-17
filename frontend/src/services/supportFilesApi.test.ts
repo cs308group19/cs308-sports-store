@@ -237,6 +237,32 @@ describe("fetching a file", () => {
       kind: "not-found",
     });
   });
+
+  it("requests a signed URL with disposition and handles null on local disk", async () => {
+    signedIn();
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ url: "https://proj.supabase.co/storage/v1/object/sign/x", expiresInSeconds: 60 }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ url: null, expiresInSeconds: null }), { status: 200 }),
+      );
+
+    await expect(api.fetchAttachmentUrl(file, "customer", "inline")).resolves.toEqual({
+      url: "https://proj.supabase.co/storage/v1/object/sign/x",
+      expiresInSeconds: 60,
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/support/attachments/9/url");
+    expect(fetchMock.mock.calls[0][1].body).toBe('{"disposition":"inline"}');
+
+    await expect(api.fetchAttachmentUrl(file, "agent", "attachment")).resolves.toEqual({
+      url: null,
+      expiresInSeconds: null,
+    });
+  });
 });
 
 describe("the customer details", () => {

@@ -4,6 +4,8 @@ Customer store and staff dashboards for the CS308 online store project (Team 19)
 
 Built with **React + TypeScript**, bundled with **Vite**, styled with **plain CSS**.
 
+New to the code? Start with the [frontend walkthrough](WALKTHROUGH.md).
+
 ## Run it
 
 ```bash

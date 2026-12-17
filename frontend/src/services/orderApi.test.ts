@@ -2,17 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** SCRUM-27. The order history page loads the signed-in customer's orders and shows each status. */
 const apiFetch = vi.fn();
+const getSession = vi.fn();
 
-vi.mock("../lib/api", () => ({
+vi.mock("../lib/supabase", () => ({ supabase: { auth: { getSession } } }));
+vi.mock("../lib/api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../lib/api")>(),
   apiFetch,
-  ApiError: class ApiError extends Error {
-    constructor(
-      readonly status: number,
-      message: string,
-    ) {
-      super(message);
-    }
-  },
 }));
 
 vi.mock("./cataloguePhoto", () => ({
@@ -26,12 +21,29 @@ const { fetchOrderHistory, orderErrorMessage, orderLineImage, trackerStep } = aw
 describe("orderApi", () => {
   beforeEach(() => {
     apiFetch.mockReset();
+    getSession.mockReset();
+    getSession.mockResolvedValue({ data: { session: { user: { id: "customer-1" } } } });
   });
 
   it("asks the API for the signed-in customer's orders", async () => {
     apiFetch.mockResolvedValue([]);
-    await expect(fetchOrderHistory()).resolves.toEqual([]);
-    expect(apiFetch).toHaveBeenCalledWith("/me/orders");
+    await expect(fetchOrderHistory("customer-1")).resolves.toEqual([]);
+    expect(apiFetch).toHaveBeenCalledWith("/me/orders", { expectedUserId: "customer-1" });
+  });
+
+  it("discards a response when the session changes after the request starts", async () => {
+    let finishResponse!: () => void;
+    apiFetch.mockReturnValueOnce(new Promise((resolve) => {
+      finishResponse = () => resolve([{ orderNumber: "RLY-CUSTOMER-1" }]);
+    }));
+
+    const response = fetchOrderHistory("customer-1");
+    expect(apiFetch).toHaveBeenCalledWith("/me/orders", { expectedUserId: "customer-1" });
+    expect(getSession).not.toHaveBeenCalled();
+    getSession.mockResolvedValue({ data: { session: { user: { id: "customer-2" } } } });
+    finishResponse();
+
+    await expect(response).rejects.toMatchObject({ status: 401, message: "Your session changed. Please try again." });
   });
 
   it.each([

@@ -41,6 +41,8 @@ keeps. At login the backend moves it into the customer's cart (`/api/me/cart/mer
 | `20261201160000_support_history.sql` | Support history: `support_guest_tokens` (tokens given by the emailed link), `agent_reply_emailed_at`, and an index for the newest-first history |
 | `20261206203831_reviews_unique_user_product.sql` | Restores `unique (user_id, product_id)` on `reviews` so each customer can submit at most one rating per product across repeat purchases |
 | `20261207172000_support_customer_cascade.sql` | Deleting a customer also deletes their support requests (the old `set null` broke the owner check) |
+| `20261215150908_catalogue_media_and_order_image_snapshot.sql` | Adds `public.product_images` (with RLS and table/sequence revokes), `categories.image_url` / `image_card_url` / `image_storage_key`, and `order_items.product_image_url` snapshots |
+| `20261215154625_catalogue_variant_widths.sql` | Records measured WebP widths for responsive product and category photos |
 | `20261215165000_wishlist_discount_notices.sql` | Stores a private notice when a product on a customer's wishlist gains an effective discount or its sale price changes |
 
 Apply pending files in this order with the team's Supabase migration workflow

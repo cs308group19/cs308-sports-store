@@ -9,7 +9,7 @@ import {
 } from "../../services/assistantApi";
 import { cataloguePhoto } from "../../services/cataloguePhoto";
 import type { RallyTurn } from "../../services/supportApi";
-import type { Product } from "../../types/models";
+import type { Product, ProductImageVariants } from "../../types/models";
 import { shortMoney } from "../../utils/format";
 import { productStub } from "../../utils/productStub";
 import { cleanMessage } from "../../utils/supportView";
@@ -196,6 +196,9 @@ export interface RallyCard {
   /** The price and stock line. */
   meta: string;
   image: string;
+  imageVariants?: ProductImageVariants;
+  /** Built-in catalogue photo fallback for the model code. */
+  fallbackImage?: string;
   /** What openProduct needs; the product page loads the rest by id. */
   product: Product;
 }
@@ -209,12 +212,15 @@ export function priceLine({ price, oldPrice, stock }: AssistantProduct): string 
 }
 
 export function toCard(item: AssistantProduct): RallyCard {
-  const image = item.image?.trim() || cataloguePhoto(item.model);
+  const fallbackImage = cataloguePhoto(item.model);
+  const image = item.image?.trim() || fallbackImage;
   return {
     id: item.id,
     name: item.name,
     meta: priceLine(item),
     image,
+    ...(item.imageVariants ? { imageVariants: item.imageVariants } : {}),
+    fallbackImage,
     product: productStub({
       id: item.id,
       name: item.name,

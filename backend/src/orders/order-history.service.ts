@@ -18,6 +18,7 @@ const orderHistorySelect = (userId: string) => ({
       productId: true,
       productName: true,
       productModel: true,
+      productImageUrl: true,
       quantity: true,
       unitListPrice: true,
       discountRate: true,
@@ -25,7 +26,6 @@ const orderHistorySelect = (userId: string) => ({
       lineTotal: true,
       product: {
         select: {
-          imageUrl: true,
           reviews: {
             where: { userId },
             select: { rating: true, comment: true, commentStatus: true },

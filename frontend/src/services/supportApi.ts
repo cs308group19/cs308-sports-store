@@ -642,6 +642,36 @@ export async function fetchCustomerDetails(id: SupportId): Promise<CustomerDetai
 
 // ---------- Files ----------
 
+export interface SignedAttachmentUrl {
+  url: string | null;
+  expiresInSeconds: number | null;
+}
+
+/**
+ * Requests a short-lived signed URL for a private bucket attachment. Returns `{ url: null }`
+ * when the backend uses local disk storage so callers fall back seamlessly to `fetchAttachment`.
+ */
+export async function fetchAttachmentUrl(
+  file: Pick<SupportAttachment, "id">,
+  audience: "customer" | "agent",
+  disposition: "inline" | "attachment" = "attachment",
+): Promise<SignedAttachmentUrl> {
+  const answer = await authorised(
+    `/support/attachments/${encodeURIComponent(String(file.id))}/url`,
+    { method: "POST", body: { disposition } },
+    {
+      tokens: audience === "customer",
+      looksExpired: (status) => status === 404,
+    },
+  );
+  return read<SignedAttachmentUrl>(
+    answer,
+    (body) =>
+      (body.url === null || typeof body.url === "string") &&
+      (body.expiresInSeconds === null || typeof body.expiresInSeconds === "number"),
+  );
+}
+
 /**
  * SCRUM-48. The bytes of an attached file. The route needs the session or the support token,
  * which an <img> or a link cannot send. The type is the server's, if it is one we allow.

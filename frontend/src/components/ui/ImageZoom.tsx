@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { ProductImage } from "./ProductImage";
 import { clampPan, clampZoom, MAX_ZOOM, MIN_ZOOM } from "../../utils/motion";
 import { Icon } from "./Icon";
 
@@ -11,7 +12,7 @@ const DRAG_THRESHOLD = 4;
  * The full-screen photo viewer: wheel, buttons, double-click and pinch zoom between 1x and 4x,
  * dragging pans, and Escape, platform dismiss, the close button or a click on the backdrop closes it.
  */
-export function ImageZoom({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+export function ImageZoom({ src, fallbackSrc, alt, onClose }: { src: string; fallbackSrc?: string; alt: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -139,8 +140,10 @@ export function ImageZoom({ src, alt, onClose }: { src: string; alt: string; onC
         }
       }}
     >
-      <img
+      <ProductImage
         ref={image}
+        fallbackSrc={fallbackSrc}
+        priority="high"
         src={src}
         alt={alt}
         draggable={false}

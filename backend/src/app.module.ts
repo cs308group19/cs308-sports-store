@@ -19,7 +19,9 @@ import { OrderHistoryModule } from './orders/order-history.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProductDetailModule } from './products/product-detail.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
+import { SalesAnalyticsModule } from './sales-analytics/sales-analytics.module.js';
 import { StaffController } from './staff/staff.controller.js';
+import { StorageModule } from './storage/storage.module.js';
 import { SupabaseModule } from './supabase/supabase.module.js';
 import { SupportModule } from './support/support.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -33,11 +35,13 @@ import { WishlistModule } from './wishlist/wishlist.module.js';
     MailModule,
     CryptoModule,
     SupabaseModule,
+    StorageModule,
     UsersModule,
     AuthModule,
     ProductDetailModule,
     CartModule,
     InvoicesModule,
+    SalesAnalyticsModule,
     CheckoutModule,
     DeliveriesModule,
     OrderHistoryModule,
