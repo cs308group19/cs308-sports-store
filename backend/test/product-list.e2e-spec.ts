@@ -165,13 +165,20 @@ describe('Product list (e2e)', () => {
 
   it('lists categories with product counts for guests', async () => {
     prisma.category.findMany.mockResolvedValue([
-      { id: 2n, name: 'Running', slug: 'running', _count: { products: 4 } },
+      {
+        id: 2n,
+        name: 'Running',
+        slug: 'running',
+        imageUrl: null,
+        imageCardUrl: null,
+        _count: { products: 4 },
+      },
     ]);
     const res = await request(app.getHttpServer())
       .get('/api/categories')
       .expect(200);
     expect(res.body).toEqual([
-      { id: 2, name: 'Running', slug: 'running', productCount: 4 },
+      { id: 2, name: 'Running', slug: 'running', image: null, productCount: 4 },
     ]);
   });
 });

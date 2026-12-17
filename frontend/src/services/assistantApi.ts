@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Product } from "../types/models";
+import type { Product, ProductImageVariants } from "../types/models";
 
 const API_URL = import.meta.env.VITE_API_URL || "/api";
 
@@ -29,6 +29,7 @@ export interface AssistantProduct {
   stock: number;
   /** The uploaded photo, or null: the catalogue photo of `model` is shown then. */
   image: string | null;
+  imageVariants?: ProductImageVariants;
   model: string;
 }
 

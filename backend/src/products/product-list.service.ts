@@ -141,6 +141,10 @@ export class ProductListService {
         id: true,
         name: true,
         slug: true,
+        imageUrl: true,
+        imageCardUrl: true,
+        imageCardWidth: true,
+        imageWidth: true,
         _count: { select: { products: { where: { isActive: true } } } },
       },
     });
@@ -148,6 +152,17 @@ export class ProductListService {
       id: catalogueId(row.id),
       name: row.name,
       slug: row.slug,
+      image: row.imageUrl ?? null,
+      ...(row.imageCardUrl && row.imageUrl
+        ? {
+            imageVariants: {
+              card: row.imageCardUrl,
+              full: row.imageUrl,
+              cardWidth: row.imageCardWidth,
+              fullWidth: row.imageWidth,
+            },
+          }
+        : {}),
       productCount: row._count.products,
     }));
   }

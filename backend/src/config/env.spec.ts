@@ -147,6 +147,51 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('media storage settings', () => {
+    it('defaults to local disk and standard Supabase bucket names', () => {
+      const env = validateEnv(TEST_ENV);
+      expect(env.STORAGE_DRIVER).toBe('local');
+      expect(env.CATALOGUE_UPLOAD_DIR).toBe('var/catalogue-uploads');
+      expect(env.SUPABASE_CATALOGUE_BUCKET).toBe('catalogue-media');
+      expect(env.SUPABASE_SUPPORT_BUCKET).toBe('support-attachments');
+    });
+
+    it('accepts supabase driver and custom bucket names', () => {
+      const env = validateEnv({
+        ...TEST_ENV,
+        STORAGE_DRIVER: 'supabase',
+        CATALOGUE_UPLOAD_DIR: '/srv/rally/catalogue',
+        SUPABASE_CATALOGUE_BUCKET: 'store-catalogue',
+        SUPABASE_SUPPORT_BUCKET: 'store-support',
+      });
+      expect(env.STORAGE_DRIVER).toBe('supabase');
+      expect(env.CATALOGUE_UPLOAD_DIR).toBe('/srv/rally/catalogue');
+      expect(env.SUPABASE_CATALOGUE_BUCKET).toBe('store-catalogue');
+      expect(env.SUPABASE_SUPPORT_BUCKET).toBe('store-support');
+    });
+
+    it('rejects a catalogue bucket matching the default private bucket', () => {
+      expect(() =>
+        validateEnv({
+          ...TEST_ENV,
+          SUPABASE_CATALOGUE_BUCKET: ' support-attachments ',
+        }),
+      ).toThrow(/must be different/);
+    });
+
+    it('rejects unknown storage drivers and malformed bucket names', () => {
+      expect(() => validateEnv({ ...TEST_ENV, STORAGE_DRIVER: 's3' })).toThrow(
+        /STORAGE_DRIVER/,
+      );
+      expect(() =>
+        validateEnv({ ...TEST_ENV, SUPABASE_CATALOGUE_BUCKET: 'Bad_Bucket' }),
+      ).toThrow(/SUPABASE_CATALOGUE_BUCKET/);
+      expect(() =>
+        validateEnv({ ...TEST_ENV, SUPABASE_SUPPORT_BUCKET: '-leading' }),
+      ).toThrow(/SUPABASE_SUPPORT_BUCKET/);
+    });
+  });
+
   describe('invoice email settings (SCRUM-26)', () => {
     it('defaults to a local Mailpit with no login', () => {
       const env = validateEnv(TEST_ENV);

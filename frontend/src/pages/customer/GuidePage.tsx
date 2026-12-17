@@ -60,7 +60,7 @@ export function GuidePage({
           ← Back to guides
         </button>
         <div className="journal-photo guide-photo">
-          <img src={guide.image} alt="" width="1600" height="1067" />
+          <img src={guide.image} alt="" width="1600" height="1067" fetchPriority="high" />
           <span className="journal-tag">{guide.tag}</span>
         </div>
         <h1>{guide.title}</h1>

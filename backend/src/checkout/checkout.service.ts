@@ -94,6 +94,7 @@ export class CheckoutService {
             select: {
               name: true,
               model: true,
+              imageUrl: true,
               price: true,
               discountRate: true,
               cost: true,
@@ -120,6 +121,7 @@ export class CheckoutService {
             quantity,
             productName: product.name,
             productModel: product.model,
+            productImageUrl: product.imageUrl ?? null,
             // Halve the paid unit price in cents so a half-cent rounds up.
             unitCost:
               product.cost ??

@@ -1,7 +1,13 @@
 import { cataloguePhoto } from "./cataloguePhoto";
 import { rememberPhoto } from "./productPhotos";
 import { apiFetch } from "../lib/api";
-import type { Category, Product, ProductComment } from "../types/models";
+import type {
+  Category,
+  Product,
+  ProductComment,
+  ProductGalleryImage,
+  ProductImageVariants,
+} from "../types/models";
 
 /** One product from GET /api/products (backend/src/products/product-detail.types.ts). */
 export interface ProductSummaryResponse {
@@ -21,6 +27,7 @@ export interface ProductSummaryResponse {
   warranty: string;
   distributor: string;
   image: string | null;
+  imageVariants?: ProductImageVariants;
   popularity: number;
   rating: number;
   reviews: number;
@@ -28,6 +35,7 @@ export interface ProductSummaryResponse {
 
 /** Shape of GET /api/products/:id. */
 export interface ProductDetailResponse extends ProductSummaryResponse {
+  images?: ProductGalleryImage[];
   comments: ProductComment[];
 }
 
@@ -36,6 +44,13 @@ export interface CategorySummary {
   id: Product["id"];
   name: Category;
   slug: string;
+  image?: string | null;
+  imageVariants?: {
+    cardWidth?: number | null;
+    fullWidth?: number | null;
+    card: string;
+    full: string;
+  };
   productCount: number;
 }
 
@@ -44,7 +59,8 @@ export interface ProductDetail extends Product {
 }
 
 export function toProduct(response: ProductSummaryResponse): Product {
-  const image = response.image?.trim() || cataloguePhoto(response.model);
+  const uploaded = response.image?.trim() || "";
+  const image = uploaded || cataloguePhoto(response.model);
   rememberPhoto(response.id, image);
   return {
     id: response.id,
@@ -58,6 +74,8 @@ export function toProduct(response: ProductSummaryResponse): Product {
     stock: response.stock,
     popularity: response.popularity,
     image,
+    ...(response.imageVariants ? { imageVariants: response.imageVariants } : {}),
+    hasUploadedImage: Boolean(uploaded),
     model: response.model,
     serial: response.serial,
     warranty: response.warranty,
@@ -68,7 +86,11 @@ export function toProduct(response: ProductSummaryResponse): Product {
 }
 
 export function toProductDetail(response: ProductDetailResponse): ProductDetail {
-  return { ...toProduct(response), comments: response.comments };
+  return {
+    ...toProduct(response),
+    ...(response.images ? { images: response.images } : {}),
+    comments: response.comments,
+  };
 }
 
 /** SCRUM-29. Orders GET /api/products accepts. Price is the price after the discount. */

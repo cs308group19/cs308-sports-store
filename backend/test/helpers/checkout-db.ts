@@ -11,6 +11,7 @@ export interface FakeProduct {
   id: bigint;
   name: string;
   model: string;
+  imageUrl?: string | null;
   price: string;
   discountRate: string;
   cost: string | null;
@@ -119,8 +120,10 @@ export function createCheckoutDb(products: FakeProduct[]) {
           }
           product.stockQuantity -= data.stockQuantity.decrement;
           product.popularity += data.popularity.increment;
-          const { name, model, price, discountRate, cost } = product;
-          return [{ name, model, price, discountRate, cost }];
+          const { name, model, imageUrl, price, discountRate, cost } = product;
+          return [
+            { name, model, imageUrl: imageUrl ?? null, price, discountRate, cost },
+          ];
         },
       ),
     },

@@ -20,12 +20,13 @@ describe('toOrderHistoryItem', () => {
         productId: 3n,
         productName: 'Court Vision Elite',
         productModel: 'CV-ELT-25',
+        productImageUrl: null,
         quantity: 2,
         unitListPrice: '145.75',
         discountRate: '0.00',
         unitPricePaid: '145.75',
         lineTotal: '291.50',
-        product: { imageUrl: null, reviews: [] },
+        product: { reviews: [] },
         deliveries: [],
       },
     ],
@@ -80,7 +81,8 @@ describe('toOrderHistoryItem', () => {
             discountRate: '0',
             unitPricePaid: '10',
             lineTotal: '10',
-            product: { imageUrl: '/photo.webp', reviews: [] },
+            productImageUrl: '/photo.webp',
+            product: { reviews: [] },
             deliveries: [],
           },
         ],
@@ -91,6 +93,20 @@ describe('toOrderHistoryItem', () => {
       model: null,
       imageUrl: '/photo.webp',
     });
+  });
+
+  it('prefers the order-item photo snapshot over a later product image change', () => {
+    const line = record().items[0];
+    const product = { imageUrl: '/newer.webp', reviews: [] };
+    const item = toOrderHistoryItem(
+      record({
+        items: [
+          { ...line, productImageUrl: '/snapshot.webp', product },
+          { ...line, productImageUrl: null, product },
+        ],
+      }),
+    );
+    expect(item.items.map((row) => row.imageUrl)).toEqual(['/snapshot.webp', null]);
   });
 
   it('gives each line its own id, so the same product twice keeps both lines apart', () => {
@@ -120,7 +136,6 @@ describe('toOrderHistoryItem', () => {
           {
             ...line,
             product: {
-              imageUrl: null,
               reviews: [
                 {
                   rating: 4,

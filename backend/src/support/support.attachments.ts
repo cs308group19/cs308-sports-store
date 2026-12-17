@@ -51,6 +51,18 @@ export class SupportAttachments {
     return this.store.open(storagePath);
   }
 
+  supportsSignedUrls(): boolean {
+    return typeof this.store.signUrl === 'function';
+  }
+
+  async signUrl(
+    storagePath: string,
+    options: { expiresInSeconds: number; downloadFileName?: string },
+  ) {
+    if (!this.store.signUrl) return null;
+    return this.store.signUrl(storagePath, options);
+  }
+
   private async discard(rows: AttachmentRow[]) {
     for (const { storagePath } of rows) {
       try {

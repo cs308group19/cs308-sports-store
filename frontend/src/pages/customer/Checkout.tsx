@@ -4,7 +4,9 @@ import { useAuth } from "../../auth/AuthProvider";
 import type { SessionUser } from "../../auth/types";
 import { PaymentCard } from "../../components/checkout/PaymentCard";
 import { Button } from "../../components/ui/Button";
+import { ProductImage } from "../../components/ui/ProductImage";
 import { ApiError } from "../../lib/api";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { isTaxIdRequired, placeOrder } from "../../services/checkoutApi";
 import { cartLineImage } from "../../services/productPhotos";
 import { cardDigits, formatCardNumber, formatExpiry } from "../../utils/cardFormat";
@@ -228,7 +230,15 @@ export function Checkout({
           <h2>Your order</h2>
           {cart.items.map((line) => (
             <div className="summary-line" key={line.productId}>
-              <img src={cartLineImage(line)} alt="" width="64" height="64" loading="lazy" />
+              <ProductImage
+                src={cartLineImage(line)}
+                variants={line.imageVariants}
+                fallbackSrc={line.model ? cataloguePhoto(line.model) : undefined}
+                sizes="64px"
+                alt=""
+                width="64"
+                height="64"
+              />
               <span>
                 <b>{line.name}</b>
                 <small>Qty {line.quantity}</small>

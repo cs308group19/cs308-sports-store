@@ -186,3 +186,10 @@ export class StreamTicketDto {
   })
   conversationId?: string | null;
 }
+
+/** Body of POST /api/support/attachments/:id/url. */
+export class AttachmentUrlDto {
+  @ValidateIf(given)
+  @IsIn(['inline', 'attachment'])
+  disposition?: 'inline' | 'attachment';
+}

@@ -5,7 +5,9 @@ import { useReveal } from "../../hooks/useReveal";
 import { useRingSpin } from "../../hooks/useRingSpin";
 import { brandOf } from "../../utils/brands";
 import { shortMoney } from "../../utils/format";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { ringCard } from "../../utils/motion";
+import { ProductImage } from "../ui/ProductImage";
 import { Skeleton } from "../ui/Skeleton";
 
 export const RING_SIZE = 6;
@@ -75,12 +77,14 @@ export function DropRing({
                         aria-label={`${product.name}, ${shortMoney(product.price)}`}
                         onClick={() => openProduct(product)}
                       >
-                        <img
+                        <ProductImage
                           src={product.image}
+                          variants={product.imageVariants}
+                          fallbackSrc={cataloguePhoto(product.model)}
+                          sizes="170px"
                           alt=""
                           width="170"
                           height="170"
-                          loading="lazy"
                           draggable={false}
                         />
                         <span className="ring-brand">{brandOf(product.name) ?? product.category}</span>

@@ -1,3 +1,5 @@
+import type { ProductImageVariants } from '../products/product-detail.types.js';
+
 /** How a customer reaches a person (from SUPPORT_PHONE, SUPPORT_EMAIL and SUPPORT_HOURS). */
 export interface AssistantContact {
   phone: string;
@@ -18,6 +20,7 @@ export interface AssistantProduct {
   stock: number;
   /** The uploaded photo, or null: the frontend then shows its catalogue photo for `model`. */
   image: string | null;
+  imageVariants?: ProductImageVariants;
   model: string;
 }
 

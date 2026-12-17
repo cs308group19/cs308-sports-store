@@ -20,6 +20,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, OptionalAuth } from '../auth/decorators.js';
 import { parseId } from '../common/id.js';
 import {
+  AttachmentUrlDto,
   CreateConversationDto,
   OpenLinkDto,
   StreamTicketDto,
@@ -135,6 +136,28 @@ export class SupportController {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     return new StreamableFile(file.stream, { length: file.size });
+  }
+
+  /**
+   * Short-lived signed URL for a private bucket attachment (or `{ url: null }` on local disk).
+   * Enforces the same owner/agent authorization and 404 semantics as GET /attachments/:id.
+   */
+  @Throttle({ default: { limit: DOWNLOADS_A_MINUTE, ttl: 60_000 } })
+  @Post('attachments/:id/url')
+  @HttpCode(200)
+  @Header('Cache-Control', NO_STORE)
+  attachmentUrl(
+    @CurrentUser() user: AuthUser | undefined,
+    @Headers(SUPPORT_TOKEN_HEADER) tokens: string | undefined,
+    @Ip() ip: string,
+    @Param('id') id: string,
+    @Body() body: AttachmentUrlDto,
+  ) {
+    return this.support.signedAttachmentUrl(
+      callerOf(user, tokens, ip),
+      parseId(id, 'attachment id'),
+      body.disposition ?? 'attachment',
+    );
   }
 
   @Post('conversations/:id/close')

@@ -4,7 +4,9 @@ import { type View } from "../../app/navigation";
 import { Button } from "../../components/ui/Button";
 import { DiscountDetails } from "../../components/ui/DiscountDetails";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { ProductImage } from "../../components/ui/ProductImage";
 import { prefersReducedMotion, REDUCED_MOTION, useMediaQuery } from "../../hooks/useMediaQuery";
+import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { cartLineImage } from "../../services/productPhotos";
 import { cartTotals, type CartTotals } from "../../utils/cartTotals";
 import { nextCartQuantity } from "../../utils/cartUpdates";
@@ -92,7 +94,15 @@ export function Cart({
             {cart.items.map((line) => (
               <article className="cart-line" key={line.productId}>
                 <button className="cart-photo" aria-label={`View ${line.name}`} onClick={() => open(line)}>
-                  <img src={cartLineImage(line)} alt="" width="110" height="110" loading="lazy" />
+                  <ProductImage
+                    src={cartLineImage(line)}
+                    variants={line.imageVariants}
+                    fallbackSrc={line.model ? cataloguePhoto(line.model) : undefined}
+                    sizes="110px"
+                    alt=""
+                    width="110"
+                    height="110"
+                  />
                 </button>
                 <div>
                   <h3>
