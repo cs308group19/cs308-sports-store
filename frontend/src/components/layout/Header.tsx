@@ -33,6 +33,7 @@ export function Header({
   goToSection,
   cartCount,
   supportCount = 0,
+  unreadNotices = 0,
   onAccountMenu,
   mobileOpen,
   setMobileOpen,
@@ -49,6 +50,7 @@ export function Header({
   cartCount: number;
   /** SCRUM-116. Support requests that are waiting or in progress, for the badge. */
   supportCount?: number;
+  unreadNotices?: number;
   /** Called when a menu with the badge opens, so it can be brought up to date. */
   onAccountMenu?: () => void;
   mobileOpen: boolean;
@@ -113,6 +115,7 @@ export function Header({
   ];
 
   const badge = badgeText(supportCount);
+  const noticeBadge = badgeText(unreadNotices);
   /** A menu entry's text, with the support badge on its own entry. */
   const linkText = (label: string, target: View) => (
     <>
@@ -237,6 +240,19 @@ export function Header({
                 Log out
               </button>
             </div>
+          )}
+          {customer && user && (
+            <button
+              className="cart-button"
+              aria-label={unreadNotices > 0
+                ? `Discount notifications, ${unreadNotices} unread`
+                : "Discount notifications"}
+              aria-current={view === "discount-notifications" ? "page" : undefined}
+              onClick={() => go("discount-notifications")}
+            >
+              <Icon name="bell" size={19} />
+              {noticeBadge && <span className="cart-count" aria-hidden="true">{noticeBadge}</span>}
+            </button>
           )}
           {customer && (
             <button

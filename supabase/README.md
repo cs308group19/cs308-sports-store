@@ -43,6 +43,7 @@ keeps. At login the backend moves it into the customer's cart (`/api/me/cart/mer
 | `20261207172000_support_customer_cascade.sql` | Deleting a customer also deletes their support requests (the old `set null` broke the owner check) |
 | `20261215150908_catalogue_media_and_order_image_snapshot.sql` | Adds `public.product_images` (with RLS and table/sequence revokes), `categories.image_url` / `image_card_url` / `image_storage_key`, and `order_items.product_image_url` snapshots |
 | `20261215154625_catalogue_variant_widths.sql` | Records measured WebP widths for responsive product and category photos |
+| `20261215165000_wishlist_discount_notices.sql` | Stores a private notice when a product on a customer's wishlist gains an effective discount or its sale price changes |
 
 Apply pending files in this order with the team's Supabase migration workflow
 (`supabase db push`), or run them one by one in the dashboard's SQL editor. Do not
@@ -75,6 +76,20 @@ so that `supabase db push` does not try to run it a second time.
   product that appears in an order cannot be deleted, and neither can its customer
   (also not through a cascade from `auth.users`): mark products inactive instead.
 - No card numbers or passwords are stored in store tables.
+
+## Wishlist discount notices
+
+The catalogue and checkout use `products.discount_rate` as the active percentage.
+When setting, changing, or ending a sale, the sales pricing code should update that
+field in its pricing transaction. The database creates notices for the customers
+who currently have the affected product saved. It uses the same cent rounding
+as checkout. The product must be active and the rounded discounted price must
+be below its list price. Repeating the same pricing update creates no duplicate.
+
+Customers open their discount notifications from the bell in the storefront
+header. The API reads and marks notices only for the signed-in customer. Each
+notice preserves the product name and sale price as they appeared when it was
+sent.
 
 ## Prisma
 

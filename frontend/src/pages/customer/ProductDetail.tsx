@@ -33,6 +33,7 @@ export function ProductDetail({
   product: initial,
   addToCart,
   inWishlist = false,
+  wishlistBusy = false,
   onWishlist,
   navigate,
   openCategory,
@@ -43,6 +44,7 @@ export function ProductDetail({
   product: Product;
   addToCart: (p: Product) => void;
   inWishlist?: boolean;
+  wishlistBusy?: boolean;
   onWishlist: (p: Product) => void;
   navigate: (v: View) => void;
   openCategory: (slug: string) => void;
@@ -271,6 +273,7 @@ export function ProductDetail({
               className="wishlist-button"
               aria-label="Save to wishlist"
               aria-pressed={inWishlist}
+              disabled={wishlistBusy}
               onClick={() => onWishlist(product)}
             >
               <Icon name="heart" filled={inWishlist} />

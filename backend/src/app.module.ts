@@ -25,6 +25,7 @@ import { StorageModule } from './storage/storage.module.js';
 import { SupabaseModule } from './supabase/supabase.module.js';
 import { SupportModule } from './support/support.module.js';
 import { UsersModule } from './users/users.module.js';
+import { WishlistModule } from './wishlist/wishlist.module.js';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { UsersModule } from './users/users.module.js';
     CheckoutModule,
     DeliveriesModule,
     OrderHistoryModule,
+    WishlistModule,
     ReviewsModule,
     AssistantModule,
     SupportModule,

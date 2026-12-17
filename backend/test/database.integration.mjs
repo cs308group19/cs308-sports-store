@@ -3272,6 +3272,140 @@ void test('the demo seed fills a database once and changes nothing the second ti
   assert.deepEqual(await state(), afterFirst);
 });
 
+// SCRUM-40. The regular store API and the pricing write share the same local PostgreSQL tables.
+void test('wishlist discounts send the rounded price to the customers who saved the product', async () => {
+  const owner = await supportUser();
+  const otherOwner = await supportUser();
+  const removed = await supportUser();
+  const manager = await supportUser('sales_manager');
+  const productId = await insertProduct({
+    name: 'Wishlist Training Ball',
+    price: '19.99',
+    description: 'Discount test',
+  });
+  const itemPath = `me/wishlist/items/${productId}`;
+  const noticePath = 'me/notifications/discounts';
+  const requestAs = (who, method, path) =>
+    server()[method](`/api/${path}`).set('Authorization', who.authorization);
+
+  await server().get('/api/me/wishlist').expect(401);
+  await server().get(`/api/${noticePath}`).expect(401);
+  await requestAs(manager, 'put', itemPath).expect(403);
+  await requestAs(manager, 'get', noticePath).expect(403);
+  await requestAs(owner, 'put', 'me/wishlist/items/invalid').expect(400);
+  await requestAs(owner, 'put', 'me/wishlist/items/9223372036854775807').expect(404);
+
+  await requestAs(owner, 'put', itemPath).expect(200);
+  const resaved = await requestAs(owner, 'put', itemPath).expect(200);
+  assert.deepEqual(resaved.body.map(({ id }) => String(id)), [productId]);
+  const guestMerge = await requestAs(otherOwner, 'post', 'me/wishlist/merge')
+    .send({ productIds: [productId, productId, '9223372036854775807'] })
+    .expect(200);
+  assert.deepEqual(guestMerge.body.map(({ id }) => String(id)), [productId]);
+
+  await requestAs(removed, 'put', itemPath).expect(200);
+  await requestAs(removed, 'delete', itemPath).expect(200);
+  const removedAgain = await requestAs(removed, 'delete', itemPath).expect(200);
+  assert.deepEqual(removedAgain.body, []);
+
+  const activate = 'UPDATE public.products SET discount_rate = 50 WHERE id = $1';
+  await sql(activate, [productId]);
+  await sql(activate, [productId]);
+  await sql('UPDATE public.products SET stock_quantity = 9 WHERE id = $1', [productId]);
+
+  const catalogue = await server().get(`/api/products/${productId}`).expect(200);
+  assert.equal(catalogue.body.price, 10);
+  const wishlist = await requestAs(owner, 'get', 'me/wishlist').expect(200);
+  assert.equal(wishlist.body[0].price, catalogue.body.price);
+
+  const first = await requestAs(owner, 'get', noticePath).expect(200);
+  assert.equal(first.headers['cache-control'], 'private, no-store');
+  assert.equal(first.body.length, 1);
+  const [notice] = first.body;
+  assert.equal(notice.title, 'Wishlist Training Ball');
+  assert.equal(notice.body, 'Discounted price when sent: $10.00');
+  assert.equal(String(notice.productId), productId);
+  assert.equal(notice.isRead, false);
+  const second = await requestAs(otherOwner, 'get', noticePath).expect(200);
+  assert.equal(second.body.length, 1);
+  assert.notEqual(second.body[0].id, notice.id);
+  const third = await requestAs(removed, 'get', noticePath).expect(200);
+  assert.deepEqual(third.body, []);
+
+  const mark = `${noticePath}/${notice.id}/read`;
+  await requestAs(otherOwner, 'patch', mark).expect(404);
+  await requestAs(owner, 'patch', mark).expect(200);
+  await requestAs(owner, 'patch', mark).expect(200);
+  const read = await requestAs(owner, 'get', noticePath).expect(200);
+  assert.equal(read.body[0].isRead, true);
+  const otherUnread = await requestAs(otherOwner, 'get', noticePath).expect(200);
+  assert.equal(otherUnread.body[0].isRead, false);
+});
+
+void test('wishlist discount notices are transactional and preserve the price after product changes', async () => {
+  const owner = await supportUser();
+  const productId = await insertProduct({
+    name: 'Wishlist Running Mat',
+    price: '0.05',
+    description: 'Discount rounding test',
+  });
+  await server().put(`/api/me/wishlist/items/${productId}`)
+    .set('Authorization', owner.authorization)
+    .expect(200);
+  const storedNotices = async () => (
+    await sql(
+      'SELECT title, body FROM public.notifications WHERE user_id = $1 ORDER BY id',
+      [owner.id],
+    )
+  ).rows;
+  const newRate = (rate) => sql(
+    'UPDATE public.products SET discount_rate = $2 WHERE id = $1',
+    [productId, rate],
+  );
+
+  await newRate(1);
+  assert.deepEqual(await storedNotices(), [], '$0.05 still rounds to the list price');
+
+  await sql('BEGIN');
+  try {
+    await newRate(20);
+    assert.equal((await storedNotices()).length, 1);
+  } finally {
+    await sql('ROLLBACK');
+  }
+  assert.deepEqual(await storedNotices(), []);
+
+  await newRate(20);
+  await newRate(21);
+  assert.deepEqual(await storedNotices(), [{
+    title: 'Wishlist Running Mat',
+    body: 'Discounted price when sent: $0.04',
+  }]);
+
+  await sql(
+    "UPDATE public.products SET name = 'Archived Mat', is_active = false WHERE id = $1",
+    [productId],
+  );
+  await newRate(60);
+  assert.equal((await storedNotices()).length, 1);
+  const archived = await server().get('/api/me/notifications/discounts')
+    .set('Authorization', owner.authorization)
+    .expect(200);
+  assert.equal(archived.body[0].productId, null);
+  assert.equal(archived.body[0].title, 'Wishlist Running Mat');
+
+  await sql('UPDATE public.products SET is_active = true WHERE id = $1', [productId]);
+  await newRate(0);
+  await sql('DELETE FROM public.products WHERE id = $1', [productId]);
+  const history = await server().get('/api/me/notifications/discounts')
+    .set('Authorization', owner.authorization)
+    .expect(200);
+  assert.deepEqual(history.body.map(({ title, body, productId }) => ({ title, body, productId })), [
+    { title: 'Archived Mat', body: 'Discounted price when sent: $0.02', productId: null },
+    { title: 'Wishlist Running Mat', body: 'Discounted price when sent: $0.04', productId: null },
+  ]);
+});
+
 void test('two concurrent photo uploads compete for the last gallery slot', async () => {
   const id = await insertProduct({ name: 'Gallery', description: 'Test photo', price: '20' });
   const manager = await insertStaff('product_manager', 'gallery@example.invalid');
