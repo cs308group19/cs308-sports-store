@@ -11,6 +11,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { inflateSync } from 'node:zlib';
 import { Client } from 'pg';
 import sharp from 'sharp';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -3441,6 +3442,166 @@ void test('a discount set through the pricing route notifies the wishlist owner 
   assert.deepEqual(
     notices.body.map(({ title, body: text }) => ({ title, text })),
     [{ title: 'Pricing Route Racket', text: 'Discounted price when sent: $10.00' }],
+  );
+});
+
+async function downloadedInvoiceText(download) {
+  const { body: pdf } = await download
+    .buffer(true)
+    .parse((stream, done) => {
+      const chunks = [];
+      stream.on('data', (chunk) => chunks.push(chunk));
+      stream.on('end', () => done(null, Buffer.concat(chunks)));
+    })
+    .expect('Content-Type', 'application/pdf')
+    .expect(200);
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  // PDFKit compresses the page streams and writes Helvetica text as hex strings in TJ operators.
+  const pages = [
+    ...pdf
+      .toString('latin1')
+      .matchAll(/\/Length (\d+)\n\/Filter \/FlateDecode\n>>\nstream\n/g),
+  ].map((match) => {
+    const start = match.index + match[0].length;
+    return inflateSync(pdf.subarray(start, start + Number(match[1]))).toString(
+      'latin1',
+    );
+  });
+  return pages
+    .join('\n')
+    .split('\n')
+    .filter((line) => line.endsWith(' TJ'))
+    .map((line) =>
+      [...line.matchAll(/<([0-9a-f]*)>/gi)]
+        .map((match) => Buffer.from(match[1], 'hex').toString('latin1'))
+        .join(''),
+    )
+    .join('\n');
+}
+
+void test('a wishlist sale stays private and preserves its checkout, invoice and reporting totals', async () => {
+  const buyer = await checkoutCustomer();
+  const otherCustomer = await checkoutCustomer();
+  const manager = await supportUser('sales_manager');
+  const productName = 'Sales flow training ball';
+  const productId = await checkoutProduct(productName, { price: '100.00' });
+  await sql('UPDATE public.products SET cost = 40.00 WHERE id = $1', [
+    productId,
+  ]);
+
+  const requestAs = (account, method, path) =>
+    server()
+      [method](`/api/${path}`)
+      .set('Authorization', account.authorization);
+  const notices = (account) =>
+    requestAs(account, 'get', 'me/notifications/discounts');
+  const { body: item } = await server()
+    .get(`/api/products/${productId}`)
+    .expect(200);
+  assert.equal(item.price, 100);
+  await requestAs(buyer, 'put', `me/wishlist/items/${productId}`).expect(200);
+  assert.deepEqual((await notices(buyer).expect(200)).body, []);
+
+  const applyDiscount = () =>
+    requestAs(manager, 'post', 'staff/pricing/discount')
+      .send({ productIds: [productId], discountRate: 20 })
+      .expect(200);
+  assert.equal((await applyDiscount()).body[0].salePrice, 80);
+  const firstNotices = await notices(buyer).expect(200);
+  assert.equal(firstNotices.headers['cache-control'], 'private, no-store');
+  assert.equal(firstNotices.body.length, 1);
+  const [notice] = firstNotices.body;
+  assert.equal(String(notice.productId), productId);
+  assert.equal(notice.body, 'Discounted price when sent: $80.00');
+
+  await applyDiscount();
+  assert.deepEqual((await notices(buyer).expect(200)).body, [notice]);
+  assert.deepEqual((await notices(otherCustomer).expect(200)).body, []);
+  await requestAs(
+    otherCustomer,
+    'patch',
+    `me/notifications/discounts/${notice.id}/read`,
+  ).expect(404);
+
+  // The window spans the Istanbul date at checkout, even across midnight.
+  const range = await one(`SELECT
+    ((now() AT TIME ZONE 'Europe/Istanbul')::date - 1)::text AS "from",
+    ((now() AT TIME ZONE 'Europe/Istanbul')::date + 1)::text AS "to"`);
+  const report = (account) =>
+    requestAs(account, 'get', 'staff/sales-analytics').query(range);
+  const beforeSale = (await report(manager).expect(200)).body.totals;
+
+  await cartAdd(buyer, productId, 2);
+  const reviewedCart = await reviewedCartFor(buyer);
+  assert.deepEqual(reviewedCart, {
+    items: [{ productId, quantity: 2, lineTotalCents: 16000 }],
+    totalCents: 17280,
+  });
+  const {
+    body: { orderId, invoiceId },
+  } = await checkout(buyer, reviewedCart).expect(201);
+  assert.equal((await waitForInvoiceEmail(invoiceId)).emailStatus, 'sent');
+  const paid = await one(
+    `SELECT o.subtotal, o.tax_amount, o.total_amount, p.amount, i.unit_cost
+       FROM public.orders o
+       JOIN public.payments p ON p.order_id = o.id AND p.status = 'succeeded'
+       JOIN public.order_items i ON i.order_id = o.id
+      WHERE o.id = $1 AND i.product_id = $2`,
+    [orderId, productId],
+  );
+  assert.deepEqual(paid, {
+    subtotal: '160.00',
+    tax_amount: '12.80',
+    total_amount: '172.80',
+    amount: '172.80',
+    unit_cost: '40.00',
+  });
+
+  const invoicePath = `me/invoices/${invoiceId}`;
+  const { body: invoice } = await requestAs(buyer, 'get', invoicePath).expect(
+    200,
+  );
+  assert.equal(invoice.tax, 12.8);
+  assert.equal(invoice.total, 172.8);
+  const pdfText = await downloadedInvoiceText(
+    requestAs(buyer, 'get', `${invoicePath}/pdf`),
+  );
+  assert.ok(pdfText.includes(invoice.invoiceNumber));
+  assert.ok(pdfText.includes(productName));
+  assert.match(pdfText, /^Tax \(8%\)\n\$12\.80\nTOTAL PAID\n\$172\.80$/m);
+
+  await requestAs(otherCustomer, 'get', invoicePath).expect(404);
+  await requestAs(otherCustomer, 'get', `${invoicePath}/pdf`).expect(404);
+  await report(buyer).expect(403);
+
+  const afterSale = (await report(manager).expect(200)).body;
+  const cents = (value) => Math.round(Number(value) * 100);
+  assert.deepEqual(
+    ['revenue', 'cost', 'profit'].map(
+      (field) => cents(afterSale.totals[field]) - cents(beforeSale[field]),
+    ),
+    [16000, 8000, 8000],
+  );
+  const { body: revised } = await requestAs(
+    manager,
+    'patch',
+    `staff/pricing/${productId}`,
+  )
+    .send({ price: 125 })
+    .expect(200);
+  assert.equal(revised.salePrice, 100);
+  assert.equal(
+    (await server().get(`/api/products/${productId}`).expect(200)).body.price,
+    100,
+  );
+  assert.deepEqual((await report(manager).expect(200)).body, afterSale);
+  assert.deepEqual(
+    (await requestAs(buyer, 'get', invoicePath).expect(200)).body,
+    invoice,
+  );
+  assert.equal(
+    await downloadedInvoiceText(requestAs(buyer, 'get', `${invoicePath}/pdf`)),
+    pdfText,
   );
 });
 
