@@ -993,6 +993,54 @@ void test('same-cart submissions are serialized and an email failure leaves the 
   assert.equal(invoiceEmails.length, mailCount + 3);
 });
 
+void test('Prisma preserves timestamp instants on pooled connections with a non-UTC default', async () => {
+  const [{ ConfigService }, { PrismaService }] = await Promise.all([
+    import('@nestjs/config'),
+    import('../dist/prisma/prisma.service.js'),
+  ]);
+  const nonUtcUrl = new URL(connectionString);
+  nonUtcUrl.searchParams.set(
+    'options',
+    '-c timezone=Europe/Istanbul -c statement_timeout=10000',
+  );
+  const raw = new Client({ connectionString: nonUtcUrl.href });
+  const appPrisma = new PrismaService(
+    new ConfigService({ DATABASE_URL: nonUtcUrl.href }),
+  );
+
+  try {
+    await raw.connect();
+    const {
+      rows: [expected],
+    } = await raw.query(`SELECT
+      current_setting('TimeZone') AS timezone,
+      '2026-10-01T00:00:00Z'::timestamptz AS instant`);
+    assert.equal(expected.timezone, 'Europe/Istanbul');
+    assert.equal(expected.instant.toISOString(), '2026-10-01T00:00:00.000Z');
+
+    const readSession = async (client) => {
+      const [row] = await client.$queryRaw`SELECT pg_backend_pid() AS pid,
+        current_setting('TimeZone') AS timezone,
+        current_setting('statement_timeout') AS statement_timeout,
+        '2026-10-01T00:00:00Z'::timestamptz AS instant`;
+      return row;
+    };
+    // Keep the transaction's connection checked out while querying another one.
+    const [transaction, pooled] = await appPrisma.$transaction(async (tx) => [
+      await readSession(tx),
+      await readSession(appPrisma),
+    ]);
+    assert.notEqual(transaction.pid, pooled.pid);
+    for (const row of [transaction, pooled]) {
+      assert.equal(row.timezone, 'UTC');
+      assert.equal(row.statement_timeout, '10s');
+      assert.equal(row.instant.toISOString(), expected.instant.toISOString());
+    }
+  } finally {
+    await Promise.all([raw.end(), appPrisma.$disconnect()]);
+  }
+});
+
 void test('invoice date ranges use Istanbul dates regardless of the PostgreSQL session time zone', async () => {
   const account = await checkoutCustomer();
   for (const [suffix, issuedAt] of [
