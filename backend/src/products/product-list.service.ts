@@ -95,9 +95,10 @@ export class ProductListService {
     if (categorySlug !== undefined) {
       const category = await this.prisma.category.findUnique({
         where: { slug: categorySlug },
-        select: { id: true },
+        select: { isActive: true },
       });
-      if (!category) throw new NotFoundException('Category not found.');
+      // An archived category (SCRUM-36) is gone from the shop, like one that never existed.
+      if (!category?.isActive) throw new NotFoundException('Category not found.');
     }
 
     const rows = await this.prisma.product.findMany({
@@ -136,6 +137,7 @@ export class ProductListService {
   /** SCRUM-13. Categories for the shop sidebar and the home page, with how many products each has. */
   async listCategories(): Promise<CategoryResponse[]> {
     const rows = await this.prisma.category.findMany({
+      where: { isActive: true },
       orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
       select: {
         id: true,

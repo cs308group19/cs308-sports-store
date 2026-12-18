@@ -44,23 +44,22 @@ keeps. At login the backend moves it into the customer's cart (`/api/me/cart/mer
 | `20261215150908_catalogue_media_and_order_image_snapshot.sql` | Adds `public.product_images` (with RLS and table/sequence revokes), `categories.image_url` / `image_card_url` / `image_storage_key`, and `order_items.product_image_url` snapshots |
 | `20261215154625_catalogue_variant_widths.sql` | Records measured WebP widths for responsive product and category photos |
 | `20261215165000_wishlist_discount_notices.sql` | Stores a private notice when a product on a customer's wishlist gains an effective discount or its sale price changes |
+| `20261218195000_archive_categories.sql` | Adds `categories.is_active` with a default of `true` so managers can archive empty categories while preserving product references and category photos |
 
 Apply pending files in this order with the team's Supabase migration workflow
 (`supabase db push`), or run them one by one in the dashboard's SQL editor. Do not
 rerun a file that is already applied. The files expect Supabase's `auth.users`,
 `anon`, `authenticated` and `supabase_auth_admin` to exist.
 
-The last two files carry over the useful parts of the earlier store-table proposal
-(closed PR #3), whose own store migration overlapped with the schema above.
+The two November 22 migrations carry over parts of the earlier store proposal
+(closed PR #3). The November 22 migration history check covered only the first
+five files. Verify the target project's current history before deployment.
 
-All five files are applied to the team's hosted project (checked on 22 November
-2026 in its migration history), and their versions match the file names. The
-hosted project already gave the browser roles no sequence access, so there the
-`revoke` in the last file changes nothing; it matters for a fresh database.
-
-When a migration is applied outside the CLI (dashboard, MCP), the history records
-the time it ran, not the file's timestamp. Rename the file to the recorded version
-so that `supabase db push` does not try to run it a second time.
+Before applying `20261218195000_archive_categories.sql`, check for the earlier
+`20261209180000` version from PR #43 and for an existing `categories.is_active`
+column. If either exists, compare the definition and reconcile migration history
+with the database owner before proceeding. Do not add the column twice. Regenerate
+Prisma Client and deploy the updated API only after the database is ready.
 
 ## Identity and access
 
