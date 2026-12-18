@@ -100,15 +100,16 @@ export function matchesSearch(product: Pick<PricingProduct, "name" | "model">, s
   return product.name.toLowerCase().includes(needle) || product.model.toLowerCase().includes(needle);
 }
 
-/** The toast after a save. Only an active product with a discount notifies wishlist owners. */
+/**
+ * The toast after a save. It only states what the save response confirms: the database sends
+ * wishlist notices itself, and only when the sale price really changes (the same discount again
+ * sends none), so the toast never claims that customers were notified.
+ */
 export function savedMessage(change: PricingChange, saved: readonly PricingProduct[]): string {
   const several = saved.length > 1;
   if (change.discountRate === undefined) return several ? "Prices saved." : "Price saved.";
   if (change.discountRate === 0) {
     return several ? `Discount removed from ${saved.length} products.` : "Discount removed.";
   }
-  if (!saved.some((product) => product.isActive)) return "Discount saved.";
-  return several
-    ? "Discount saved. Customers with these products in their wishlist were notified."
-    : "Discount saved. Customers with this product in their wishlist were notified.";
+  return several ? `Discount saved on ${saved.length} products.` : "Discount saved.";
 }

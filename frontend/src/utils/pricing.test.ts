@@ -92,10 +92,9 @@ describe("search and messages", () => {
     expect(matchesSearch(product(), "ball")).toBe(false);
   });
 
-  it("says wishlist owners were notified only for a discount on an active product", () => {
-    expect(savedMessage({ discountRate: 20 }, [product(), product({ id: "2" })])).toBe(
-      "Discount saved. Customers with these products in their wishlist were notified.",
-    );
+  it("confirms the save without claiming that customers were notified", () => {
+    expect(savedMessage({ discountRate: 20 }, [product(), product({ id: "2" })])).toBe("Discount saved on 2 products.");
+    expect(savedMessage({ discountRate: 20 }, [product()])).toBe("Discount saved.");
     expect(savedMessage({ discountRate: 20 }, [product({ isActive: false })])).toBe("Discount saved.");
     expect(savedMessage({ discountRate: 0 }, [product(), product({ id: "2" })])).toBe("Discount removed from 2 products.");
     expect(savedMessage({ price: 10 }, [product()])).toBe("Price saved.");
