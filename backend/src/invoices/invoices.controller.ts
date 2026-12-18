@@ -23,6 +23,7 @@ export class InvoicesController {
   ) {}
 
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store')
   async get(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

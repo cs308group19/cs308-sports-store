@@ -257,6 +257,7 @@ void test('registration and a signed JWT reach /me through the real UUID profile
   const me = await server()
     .get('/api/auth/me')
     .set('Authorization', `Bearer ${await tokenFor(customer.id)}`)
+    .expect('Cache-Control', 'private, no-store')
     .expect(200);
   assert.equal(me.body.id, customer.id);
   assert.equal(me.body.role, 'customer');
@@ -349,6 +350,7 @@ void test('the guest cart is stored and locked in PostgreSQL', async () => {
   const view = await server()
     .get(cart())
     .set('X-Cart-Token', GUEST)
+    .expect('Cache-Control', 'private, no-store')
     .expect(200);
   assert.deepEqual(
     view.body.items.map((i) => [i.name, i.quantity, i.price, i.lineTotal]),
@@ -448,6 +450,7 @@ void test('two merges of the same guest cart at the same time copy it once', asy
   const owned = await server()
     .get('/api/me/cart')
     .set('Authorization', auth)
+    .expect('Cache-Control', 'private, no-store')
     .expect(200);
   assert.deepEqual(
     owned.body.items.map((i) => [i.name, i.quantity]),
@@ -791,6 +794,7 @@ void test('checkout commits product and address snapshots, payment, deliveries a
   const invoiceView = await server()
     .get(`/api/me/invoices/${invoiceId}`)
     .set('Authorization', account.authorization)
+    .expect('Cache-Control', 'private, no-store')
     .expect(200);
   assert.equal(invoiceView.body.deliveryFee, 8);
   assert.equal(invoiceView.body.total, 35);
@@ -1277,7 +1281,10 @@ void test('sales analytics reports exact checkout snapshots across Istanbul date
     profit: '-9.00',
   };
   const totals = { revenue: '72.56', cost: '25.54', profit: '47.02' };
-  assert.deepEqual((await report(range).expect(200)).body, {
+  const summary = await report(range)
+    .expect('Cache-Control', 'private, no-store')
+    .expect(200);
+  assert.deepEqual(summary.body, {
     ...range,
     totals,
     zeroCostLineCount: 2,
@@ -1496,6 +1503,7 @@ void test('a product manager lists deliveries and moves them forward; the order 
   const list = await server()
     .get('/api/staff/deliveries?status=processing')
     .set('Authorization', auth)
+    .expect('Cache-Control', 'private, no-store')
     .expect(200);
   const mine = list.body.filter((row) => row.orderNumber === 'DB-DLV-1');
   assert.deepEqual(
