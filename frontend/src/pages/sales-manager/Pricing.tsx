@@ -176,7 +176,10 @@ export function Pricing({ notify, userId }: { notify: (s: string) => void; userI
     try {
       await work();
     } catch (error) {
-      if (mounted.current) setActionError(pricingErrorMessage(error, fallback));
+      if (!mounted.current) return;
+      const message = pricingErrorMessage(error, fallback);
+      setActionError(message);
+      notify(message);
     } finally {
       if (mounted.current) setBusy(false);
     }

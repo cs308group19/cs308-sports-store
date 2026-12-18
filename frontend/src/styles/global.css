@@ -5149,6 +5149,12 @@ html[data-tab-hidden="true"] *::after {
 .dashboard .pricing-table table {
   min-width: 820px;
 }
+.dashboard .pricing-table input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--accent);
+}
 .dashboard .pricing-product {
   display: flex;
   flex-direction: column;
