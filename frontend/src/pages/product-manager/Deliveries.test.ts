@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Delivery } from "../../services/deliveryApi";
-import { CustomerCell } from "./Deliveries";
+import { CustomerCell, ProductCell } from "./Deliveries";
 
 const CUSTOMER_ID = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed";
 
@@ -36,5 +36,33 @@ describe("Deliveries customer cell", () => {
 
     expect(html).toContain(`<td title="${CUSTOMER_ID}">1b9d6bcd</td>`);
     expect(html).not.toContain("<b>");
+  });
+});
+
+describe("Deliveries product cell", () => {
+  it("distinguishes same-name products by their full IDs", () => {
+    const productName = "Training Ball";
+    const productIds = [788134206, "9223372036854775807"];
+    const html = renderToStaticMarkup(
+      createElement(
+        "table",
+        null,
+        createElement(
+          "tbody",
+          null,
+          productIds.map((productId) =>
+            createElement(
+              "tr",
+              { key: productId },
+              createElement(ProductCell, { delivery: { productId, productName } }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (const productId of productIds) {
+      expect(html).toContain(`<span>${productName}</span><small>ID ${productId}</small>`);
+    }
   });
 });
