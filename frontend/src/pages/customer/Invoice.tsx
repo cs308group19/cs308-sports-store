@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type View } from "../../app/navigation";
 import { Button } from "../../components/ui/Button";
 import { Icon } from "../../components/ui/Icon";
@@ -9,6 +9,7 @@ import {
   fetchInvoicePdf,
   invoiceErrorMessage,
   isInvoiceNotFound,
+  retryInvoiceEmail,
 } from "../../services/invoiceApi";
 import type { InvoiceView } from "../../types/invoice";
 import { saveBlob } from "../../utils/download";
@@ -27,32 +28,46 @@ type State =
   | { kind: "error"; message: string };
 
 export function Invoice({
+  customerId,
   invoiceId,
   notify,
   navigate,
 }: {
+  customerId: string | null;
   /** From the checkout response ({ orderId, orderNumber, invoiceId }). */
   invoiceId: string | null;
   notify: (message: string) => void;
   navigate: (v: View) => void;
 }) {
-  const [state, setState] = useState<State>({ kind: "loading" });
+  const [state, setState] = useState<State>(
+    invoiceId === null ? { kind: "not-found" } : { kind: "loading" },
+  );
   const [attempt, setAttempt] = useState(0);
   const [downloading, setDownloading] = useState(false);
+  const [emailAction, setEmailAction] = useState<"retry" | "check" | null>(null);
+  const [emailStatusUnknown, setEmailStatusUnknown] = useState(false);
+  const mounted = useRef(false);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
-    if (invoiceId === null) {
+    if (invoiceId === null || customerId === null) {
       setState({ kind: "not-found" });
       return;
     }
     let cancelled = false;
     setState({ kind: "loading" });
-    fetchInvoice(invoiceId).then(
+    fetchInvoice(invoiceId, customerId).then(
       (invoice) => {
-        if (!cancelled) setState({ kind: "ready", invoice });
+        if (!cancelled && mounted.current) setState({ kind: "ready", invoice });
       },
       (error: unknown) => {
-        if (cancelled) return;
+        if (cancelled || !mounted.current) return;
         setState(
           isInvoiceNotFound(error)
             ? { kind: "not-found" }
@@ -63,7 +78,7 @@ export function Invoice({
     return () => {
       cancelled = true;
     };
-  }, [invoiceId, attempt]);
+  }, [invoiceId, customerId, attempt]);
 
   if (state.kind === "loading")
     return (
@@ -106,19 +121,50 @@ export function Invoice({
     );
 
   const { invoice } = state;
+  const { seller, billedTo, deliverTo, payment } = invoice;
+  const emailStatus = emailStatusUnknown ? undefined : invoice.emailStatus;
+  const emailMessages = {
+    pending: `The invoice email to ${billedTo.email} is pending.`,
+    sent: `A copy of this invoice was sent to ${billedTo.email}.`,
+    failed: `We couldn’t send the invoice to ${billedTo.email}.`,
+  };
+  const emailMessage = (emailStatus && emailMessages[emailStatus]) ?? "The invoice email status is unavailable.";
+
+  const updateEmailStatus = async () => {
+    if (!customerId || emailAction || emailStatus === "sent") return;
+    const retry = emailStatus === "failed";
+    setEmailAction(retry ? "retry" : "check");
+    try {
+      const result = retry
+        ? await retryInvoiceEmail(invoice.id, customerId)
+        : await fetchInvoice(invoice.id, customerId);
+      if (!mounted.current) return;
+      setState({ kind: "ready", invoice: { ...invoice, emailStatus: result.emailStatus } });
+      setEmailStatusUnknown(false);
+    } catch (error) {
+      if (!mounted.current) return;
+      if (retry) setEmailStatusUnknown(true);
+      notify(invoiceErrorMessage(error, "Could not check the invoice email status. Please try again."));
+    } finally {
+      if (mounted.current) setEmailAction(null);
+    }
+  };
+
   const downloadPdf = async () => {
+    if (!customerId) return;
     setDownloading(true);
     try {
-      const { blob, filename } = await fetchInvoicePdf(invoice.id, `${invoice.invoiceNumber}.pdf`);
-      saveBlob(blob, filename);
+      const { blob, filename } = await fetchInvoicePdf(invoice.id, `${invoice.invoiceNumber}.pdf`, customerId);
+      if (mounted.current) saveBlob(blob, filename);
     } catch (error) {
-      notify(invoiceErrorMessage(error));
+      if (mounted.current) {
+        notify(invoiceErrorMessage(error, "Could not prepare the invoice PDF. Please try again."));
+      }
     } finally {
-      setDownloading(false);
+      if (mounted.current) setDownloading(false);
     }
   };
   const money = (value: number) => formatAmount(value, invoice.currency);
-  const { seller, billedTo, deliverTo, payment } = invoice;
 
   return (
     <div className="page invoice-page">
@@ -127,7 +173,7 @@ export function Invoice({
       </div>
       <span className="eyebrow">Order confirmed</span>
       <h1>Thanks, {firstName(billedTo.name)}!</h1>
-      <p>Your order is confirmed. A copy of this invoice is being emailed to {billedTo.email}.</p>
+      <p role="status">{emailAction === "retry" ? "Retrying the invoice email…" : emailMessage}</p>
       <article className="invoice">
         <div className="invoice-head">
           <div className="invoice-seller">
@@ -224,6 +270,11 @@ export function Invoice({
         </div>
       </article>
       <div className="center-actions">
+        {emailStatus !== "sent" && (
+          <Button variant="outline" onClick={updateEmailStatus} disabled={emailAction !== null}>
+            {emailStatus === "failed" ? "Retry email" : "Check email status"}
+          </Button>
+        )}
         <Button onClick={downloadPdf} disabled={downloading}>
           <Icon name="download" size={18} /> {downloading ? "Preparing PDF…" : "Download PDF"}
         </Button>
