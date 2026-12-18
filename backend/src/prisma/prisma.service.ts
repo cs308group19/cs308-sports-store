@@ -17,6 +17,10 @@ export class PrismaService
     super({
       adapter: new PrismaPg({
         connectionString: config.get('DATABASE_URL', { infer: true }),
+        // Prisma's pg adapter reads timestamptz text as UTC, ignoring its offset.
+        onConnect: async (client) => {
+          await client.query("SET TIME ZONE 'UTC'");
+        },
       }),
     });
   }

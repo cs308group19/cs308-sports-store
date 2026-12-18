@@ -53,6 +53,10 @@ npm run start:dev      # http://localhost:3000/api
 | `SUPABASE_SUPPORT_BUCKET` | Optional. Private Supabase Storage bucket for live support message attachments when `STORAGE_DRIVER=supabase`. Default `support-attachments` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | SMTP settings for signup, invoice, and support emails. The default is a local [Mailpit](https://mailpit.axllent.org) (`localhost:1025`, no login, read the mail at http://localhost:8025). For [Ethereal](https://ethereal.email) put its test account here. Set both `SMTP_USER` and `SMTP_PASS` when authenticating. Never commit a real password |
 
+The backend sets the PostgreSQL session time zone to `UTC` on every Prisma connection because the adapter reads `timestamptz` values as UTC and ignores their offsets. The database can keep its configured default time zone. Sales and invoice reports use `Europe/Istanbul` calendar dates, and support history uses `SUPPORT_TIMEZONE`, which defaults to `Europe/Istanbul`.
+
+Use a direct PostgreSQL connection locally or the **Session pooler** URL above. Session pooling keeps the database session assigned to the connection, so its time zone setting persists. The UTC setup was verified against direct PostgreSQL locally. Hosted Session pooler behavior and transaction pooling are unverified.
+
 ### One-time Supabase dashboard settings
 
 1. Authentication → Sign In / Providers → turn **"Allow new users to sign up" off**. Registration must go through this API; otherwise anyone could create accounts straight against Supabase and skip the validation.
