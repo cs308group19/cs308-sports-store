@@ -3493,6 +3493,147 @@ void test('a discount set through the pricing route notifies the wishlist owner 
   );
 });
 
+async function discountRace(gate, startFirst, startSecond) {
+  const holder = new Client({
+    connectionString,
+    connectionTimeoutMillis: 2_000,
+  });
+  const requests = [];
+  const start = (makeRequest) => {
+    const request = makeRequest()
+      .timeout({ deadline: 6_000 })
+      .expect(200)
+      .then();
+    requests.push(request);
+    // Keep a rejection handled while PostgreSQL establishes the lock order.
+    void request.catch(() => {});
+  };
+  const blockedBy = async (blocker, message) => {
+    const deadline = performance.now() + 2_000;
+    do {
+      const waiting = await one(
+        `SELECT pid FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND $1::integer = ANY(pg_blocking_pids(pid))`,
+        [blocker],
+      );
+      if (waiting) return waiting.pid;
+    } while (performance.now() < deadline);
+    assert.fail(message);
+  };
+
+  try {
+    await holder.connect();
+    await holder.query('BEGIN');
+    await holder.query("SET LOCAL lock_timeout = '2s'");
+    const {
+      rows: [{ pid }],
+    } = await holder.query('SELECT pg_backend_pid() AS pid');
+    await holder.query(gate);
+    start(startFirst);
+    const firstPid = await blockedBy(
+      pid,
+      'the first request must reach the table gate',
+    );
+    start(startSecond);
+    await blockedBy(
+      firstPid,
+      'the second request must wait behind the first on the product',
+    );
+    await holder.query('COMMIT');
+    await Promise.all(requests);
+  } finally {
+    // Closing the connection releases the gate even when an assertion fails.
+    await holder.end();
+    await Promise.allSettled(requests);
+  }
+}
+
+void test('concurrent wishlist edits serialize with the discount and determine who receives a notice', async () => {
+  const customer = await supportUser();
+  const manager = await supportUser('sales_manager');
+  for (const [method, wishlistFirst, receivesNotice] of [
+    ['put', true, true],
+    ['put', false, false],
+    ['delete', true, false],
+    ['delete', false, true],
+  ]) {
+    const label = `${method}, ${wishlistFirst ? 'wishlist first' : 'discount first'}`;
+    const productId = await checkoutProduct(`Concurrent sale: ${label}`, {
+      price: '100.00',
+    });
+    const itemPath = `/api/me/wishlist/items/${productId}`;
+    const changeWishlist = () =>
+      server()[method](itemPath).set('Authorization', customer.authorization);
+    const discount = (productIds = [productId], discountRate = 20) =>
+      server()
+        .post('/api/staff/pricing/discount')
+        .set('Authorization', manager.authorization)
+        .send({ productIds, discountRate });
+    const notices = async () =>
+      (
+        await server()
+          .get('/api/me/notifications/discounts')
+          .set('Authorization', customer.authorization)
+          .expect(200)
+      ).body.filter((notice) => String(notice.productId) === productId);
+
+    if (method === 'delete') {
+      await server()
+        .put(itemPath)
+        .set('Authorization', customer.authorization)
+        .expect(200);
+    }
+    // Each gate pauses the first request after it has locked the product row,
+    // without making the other request wait directly on the gate holder.
+    if (wishlistFirst) {
+      await discountRace(
+        'LOCK TABLE public.wishlist_items IN SHARE MODE',
+        changeWishlist,
+        discount,
+      );
+    } else {
+      await discountRace(
+        'LOCK TABLE public.notifications IN SHARE MODE',
+        discount,
+        changeWishlist,
+      );
+    }
+
+    const { body: wishlist } = await server()
+      .get('/api/me/wishlist')
+      .set('Authorization', customer.authorization)
+      .expect(200);
+    assert.equal(
+      wishlist.some(({ id }) => String(id) === productId),
+      method === 'put',
+      label,
+    );
+    const originalNotices = await notices();
+    assert.deepEqual(
+      originalNotices.map(({ body }) => body),
+      receivesNotice ? ['Discounted price when sent: $80.00'] : [],
+      label,
+    );
+    if (method === 'put' && wishlistFirst) {
+      // A new rate would send another notice if the bulk write committed.
+      await discount([productId, '9223372036854775807'], 30).expect(404);
+      assert.equal(
+        (await server().get(`/api/products/${productId}`).expect(200)).body
+          .price,
+        80,
+      );
+      assert.deepEqual(
+        await notices(),
+        originalNotices,
+        'the failed bulk update rolls back its notice',
+      );
+    }
+    await discount().expect(200);
+    assert.deepEqual(await notices(), originalNotices, `replay: ${label}`);
+  }
+});
+
 async function downloadedInvoiceText(download) {
   const { body: pdf } = await download
     .buffer(true)
