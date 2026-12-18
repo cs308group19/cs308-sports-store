@@ -70,6 +70,25 @@ To try a customer signup locally, start Mailpit and the frontend. Register with 
 
 The schema is in `../supabase/migrations/`; SQL owns the tables, checks, grants and RLS. `prisma/schema.prisma` mirrors the public tables: update it by hand after a schema change, then run `npm run prisma:generate`. Never use Prisma Migrate or `db push` on this schema. See the [database guide](../supabase/README.md), including how to run the tests against a real PostgreSQL.
 
+## Wishlist discount emails
+
+Single price edits and bulk discounts both use `PricingService.write`. The existing
+PostgreSQL trigger determines when a discount generates a bell notification.
+The pricing transaction collects just the new discount notices for its products,
+using the transaction ID and the existing `created_at` default. After commit,
+the server sends each saved product name and price to one recipient through the
+shared SMTP transport. The pricing response does not wait for SMTP.
+
+An accepted message sets `notifications.emailed_at`. A failed send leaves the
+price and bell notification intact. There is no automatic replay of older notices.
+The queue is in memory. A restart can interrupt delivery, and a missing timestamp
+alone does not prove that a message was never accepted.
+
+To check locally, use Mailpit and a disposable store. Have one of two customers
+save a $29.99 product, then apply 25% off as a sales manager and save it again.
+Expect one email for the customer who saved it, with the product name and $22.49.
+A rolled-back bulk change should produce no email.
+
 ## Deliveries (product managers)
 
 | Endpoint | What it does |
@@ -347,7 +366,7 @@ SCRUM-50. `GET /api/staff/support/conversations/:id/customer`, support agents on
 }
 ```
 
-`orders` are the newest five, with their delivery status. There are no addresses, tax ids, invoices or payment data. The cart and orders come from the cart and order history services. `wishlist` is read from `wishlist_items`: **nothing in the store writes that table yet** (the shop page keeps the wishlist in the browser), so it is empty until saving it is built. A guest's request answers `404`; the agent already has the name and email from the request.
+`orders` are the newest five, with their delivery status. There are no addresses, tax ids, invoices or payment data. The cart and orders come from the cart and order history services. The wishlist comes from the customer’s saved `wishlist_items`. A guest's request answers `404`; the agent already has the name and email from the request.
 
 ### Limits and privacy
 

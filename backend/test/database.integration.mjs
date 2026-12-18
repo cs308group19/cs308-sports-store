@@ -30,6 +30,8 @@ const GUEST = randomUUID();
 let app, prisma, encryption, privateKey, customer, category, uploadsFolder;
 const invoiceEmailFailures = new Set();
 const invoiceEmails = [];
+const discountEmails = [];
+const discountEmailFailures = new Set();
 const supportEmails = [];
 const confirmationEmails = [];
 /** Product ids by name, filled by the catalogue test. */
@@ -201,6 +203,20 @@ before(async () => {
     .overrideProvider(MAIL_TRANSPORT)
     .useValue({
       async sendMail(message) {
+        if (message.subject === 'RALLY wishlist discount') {
+          const to = message.to.address;
+          // This connection cannot see an uncommitted row from the pricing transaction.
+          const row = await one(
+            `SELECT n.id FROM public.notifications n
+             JOIN public.profiles p ON p.id = n.user_id
+             WHERE p.email = $1 AND n.type = 'discount'
+               AND n.title || chr(10) || chr(10) || n.body = $2`,
+            [to, message.text],
+          );
+          discountEmails.push({ to, text: message.text, committed: Boolean(row) });
+          if (discountEmailFailures.has(to)) throw new Error('Test SMTP failure');
+          return { accepted: [to] };
+        }
         if (message.subject === 'Confirm your RALLY email address') {
           confirmationEmails.push(message);
           return;
@@ -3456,6 +3472,87 @@ void test('wishlist discount notices are transactional and preserve the price af
 });
 
 // SCRUM-38. The sales manager's discount route writes the product row; the trigger sends the notice.
+void test('pricing emails only new committed wishlist notices, even on concurrent replay or mail failure', async () => {
+  const manager = await supportUser('sales_manager');
+  const name = 'Wishlist Trail Shoe';
+  const id = await insertProduct({ name, price: '100.00', description: name });
+  const recipients = ['first', 'second', 'unsubscribed'].map(
+    (prefix) => `${prefix}-wishlist@example.invalid`,
+  );
+  const [first, second, outsider] = recipients;
+  const owners = [];
+  for (const email of recipients) {
+    const userId = await insertStaff('customer', email);
+    if (email === outsider) continue;
+    owners.push(userId);
+    await server().put(`/api/me/wishlist/items/${id}`)
+      .set('Authorization', `Bearer ${await tokenFor(userId)}`)
+      .expect(200);
+  }
+  // An old unsent notice on this product must not be picked up by the new change.
+  await sql(
+    `INSERT INTO public.notifications (user_id, type, title, body, product_id)
+     VALUES ($1, 'discount', $2, 'Previous sale', $3)`,
+    [owners[0], name, id],
+  );
+  const discount = (ids) => server().post('/api/staff/pricing/discount')
+    .set('Authorization', manager.authorization)
+    .send({ productIds: ids, discountRate: 20 });
+  const attempts = () => discountEmails.filter((m) => m.text.startsWith(name + '\n'));
+  const waitForMail = async (expectedAttempts, expectedSent) => {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const { sent } = await one(
+        'SELECT count(emailed_at)::int AS sent FROM public.notifications WHERE product_id = $1',
+        [id],
+      );
+      if (sent >= expectedSent && attempts().length >= expectedAttempts) return;
+      await delay(20);
+    }
+    assert.fail('Wishlist email delivery did not settle.');
+  };
+
+  await discount([id, '9223372036854775807']).expect(404);
+  discountEmailFailures.add(second);
+  try {
+    const results = await Promise.all([
+      discount([id, id]).expect(200),
+      discount([id]).expect(200),
+    ]);
+    for (const result of results) {
+      assert.equal(result.body[0].salePrice, 80);
+      assert.ok(!JSON.stringify(result.body).includes('@example.invalid'));
+    }
+    await waitForMail(2, 1);
+    await discount([id]).expect(200);
+  } finally {
+    discountEmailFailures.delete(second);
+  }
+  const revised = await server().patch(`/api/staff/pricing/${id}`)
+    .set('Authorization', manager.authorization)
+    .send({ price: 90 })
+    .expect(200);
+  assert.equal(revised.body.salePrice, 72);
+  await waitForMail(4, 3);
+  const sent = attempts();
+  assert.equal(sent.length, 4);
+  assert.ok(sent.every((message) => message.committed));
+  for (const recipient of [first, second]) {
+    assert.deepEqual(
+      sent.filter(({ to }) => to === recipient).map(({ text }) => text),
+      ['80.00', '72.00'].map((price) => `${name}\n\nDiscounted price when sent: $${price}`),
+    );
+  }
+  const unsent = await sql(
+    `SELECT user_id, body FROM public.notifications
+     WHERE product_id = $1 AND emailed_at IS NULL ORDER BY id`, [id],
+  );
+  assert.deepEqual(unsent.rows, [
+    { user_id: owners[0], body: 'Previous sale' },
+    { user_id: owners[1], body: 'Discounted price when sent: $80.00' },
+  ]);
+});
+
 void test('a discount set through the pricing route notifies the wishlist owner once', async () => {
   const owner = await supportUser();
   const manager = await supportUser('sales_manager');
