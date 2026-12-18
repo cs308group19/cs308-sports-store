@@ -3406,6 +3406,44 @@ void test('wishlist discount notices are transactional and preserve the price af
   ]);
 });
 
+// SCRUM-38. The sales manager's discount route writes the product row; the trigger sends the notice.
+void test('a discount set through the pricing route notifies the wishlist owner once', async () => {
+  const owner = await supportUser();
+  const manager = await supportUser('sales_manager');
+  const productId = await insertProduct({
+    name: 'Pricing Route Racket',
+    price: '19.99',
+    description: 'Pricing route test',
+  });
+  await server().put(`/api/me/wishlist/items/${productId}`)
+    .set('Authorization', owner.authorization)
+    .expect(200);
+  const discount = (productIds, discountRate) => server()
+    .post('/api/staff/pricing/discount')
+    .set('Authorization', manager.authorization)
+    .send({ productIds, discountRate });
+
+  await discount([productId, '9223372036854775807'], 50).expect(404);
+  assert.equal(
+    (await one('SELECT discount_rate FROM public.products WHERE id = $1', [productId]))
+      .discount_rate,
+    '0.00',
+  );
+
+  const { body } = await discount([productId, productId], 50).expect(200);
+  assert.equal(body.length, 1);
+  assert.equal(body[0].salePrice, 10);
+  await discount([productId], 50).expect(200);
+
+  const notices = await server().get('/api/me/notifications/discounts')
+    .set('Authorization', owner.authorization)
+    .expect(200);
+  assert.deepEqual(
+    notices.body.map(({ title, body: text }) => ({ title, text })),
+    [{ title: 'Pricing Route Racket', text: 'Discounted price when sent: $10.00' }],
+  );
+});
+
 void test('two concurrent photo uploads compete for the last gallery slot', async () => {
   const id = await insertProduct({ name: 'Gallery', description: 'Test photo', price: '20' });
   const manager = await insertStaff('product_manager', 'gallery@example.invalid');
