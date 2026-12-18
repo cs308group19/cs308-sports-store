@@ -46,7 +46,7 @@ Everything lives in `src/`.
 | `lib/` | `api.ts` (calls the backend), `supabase.ts` (sign-in client), `guestToken.ts` |
 | `pages/` | One folder per role: `auth/`, `customer/`, `product-manager/`, `sales-manager/`, `support-agent/` |
 | `services/` | One file per backend area (`productApi.ts`, `cartApi.ts`...) |
-| `styles/` | `global.css` (all styles) and `fonts.css` |
+| `styles/` | `global.css` (almost all styles) and `fonts.css` |
 | `types/` | Shared data types: `models.ts`, `invoice.ts`, `orderHistory.ts` |
 | `utils/` | Small pure helpers: money format, routes, cart totals, checks |
 | `assets/` | Catalogue photos |
@@ -145,7 +145,9 @@ request**, so hiding a page is never the real protection.
 
 ## 6. Styling
 
-- Plain CSS, all in `styles/global.css`. No CSS modules, no Tailwind.
+- Plain CSS, almost all in `styles/global.css`. No CSS modules, no Tailwind.
+- A page may keep its own CSS file next to it when only that page uses the styles, for example
+  `pages/sales-manager/analytics.css`, imported by `Analytics.tsx`. The same naming rules below apply.
 - The design tokens are the `:root` variables at the top: colours (`--ink`, `--accent`, `--hot`,
   `--panel`...), fonts (`--font-head`, `--font-body`, `--font-mono`), radius (`--r-sm`, `--r-md`,
   `--r-pill`), shadows and timing (`--dur`, `--ease-out`). Use them instead of new hex values.
@@ -217,8 +219,11 @@ From git history (most commits per area) and the Jira board. Ask these people fi
 | Order history (`orderApi.ts`, `Orders.tsx`) | Sezgin Berk Özer, Baran Aksoy |
 | Reviews and the review queue | Baran Aksoy |
 | Invoices and deliveries | Rayen Tabassi |
-| Product manager: product and stock management | planned page for now; Sezgin Berk Özer's catalogue management is in PR #43 |
-| Sales manager pages | planned pages for now; open Jira cards: pricing and discounts (Yiğit Turan), invoices by date range and the revenue chart (Baran Aksoy) |
+| Product manager: product photos (Products & media page, Supabase Storage) | Emre Tutal |
+| Product manager: product and stock management | Sezgin Berk Özer's catalogue management is in PR #43 |
+| Sales manager: invoices by date range, revenue and profit chart | Baran Aksoy |
+| Sales manager: pricing and discounts | planned page for now; open Jira card (Yiğit Turan) |
+| Wishlist and discount notifications | Baran Aksoy |
 | Live support, support desk, Rally assistant | Rayen Tabassi |
 | Home page sections, guides | Rayen Tabassi, Emre Tutal |
 | Layout, shared UI and `global.css` | Rayen Tabassi, Emre Tutal, Baran Aksoy |
