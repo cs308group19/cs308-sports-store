@@ -5097,6 +5097,93 @@ html[data-tab-hidden="true"] *::after {
   min-width: 640px;
 }
 
+/* ---------- SCRUM-38. Sales manager: prices and discounts ---------- */
+.dashboard .pricing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.dashboard .pricing-toolbar small {
+  color: var(--muted);
+  max-width: 460px;
+}
+.dashboard .pricing-search input {
+  width: min(320px, 100%);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+.dashboard .pricing-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: #eef7fd;
+}
+.dashboard .pricing-bulk label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.dashboard .pricing-input {
+  width: 92px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .pricing-input[aria-invalid="true"] {
+  border-color: #b73737;
+  background: #fdf3f3;
+}
+.dashboard .pricing-table table {
+  min-width: 820px;
+}
+.dashboard .pricing-table input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.dashboard .pricing-product {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 200px;
+}
+.dashboard .pricing-product small {
+  color: var(--muted);
+}
+.dashboard .pricing-inactive .pricing-product b {
+  color: var(--muted);
+}
+.dashboard .pricing-sale {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .pricing-sale s {
+  margin-right: 6px;
+  color: var(--muted);
+}
+.dashboard .pricing-invalid,
+.dashboard .pricing-error {
+  color: #b73737;
+}
+.dashboard .pricing-error {
+  margin: 0 0 14px;
+}
+
 /* ---------- Rally, the shopping assistant ---------- */
 .rally {
   position: fixed;

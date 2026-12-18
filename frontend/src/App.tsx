@@ -731,7 +731,12 @@ export default function App() {
       ) : (
         <p className="page">The review queue is available to product managers.</p>
       );
-    if (view === "sales-pricing") return <Pricing notify={notify} />;
+    if (view === "sales-pricing")
+      return user?.role === "Sales Manager" ? (
+        <Pricing key={user.id} userId={user.id} notify={notify} />
+      ) : (
+        <p className="page">Prices and discounts are available to sales managers.</p>
+      );
     if (view === "sales-invoices")
       return user?.role === "Sales Manager" ? (
         <Invoices key={user.id} userId={user.id} notify={notify} />
