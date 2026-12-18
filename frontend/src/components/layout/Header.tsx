@@ -7,6 +7,7 @@ import type { NavHomeSection } from "../../utils/activeHomeSection";
 import { badgeText } from "../../utils/supportList";
 import { Icon } from "../ui/Icon";
 import { Logo } from "../ui/Logo";
+import { nextCompact } from "./headerScroll";
 
 /** Sections of the home page the header links to. */
 export type HomeSection = "drop" | "brands" | "sports" | "trending" | "guides" | "sale";
@@ -18,9 +19,8 @@ const SECTION_LINKS: Array<[string, NavHomeSection]> = [
   ["Sale", "sale"],
 ];
 
-/** The page is scrolled this far before the bar behind the header appears, and before it shrinks. */
+/** The page is scrolled this far before the bar behind the header appears. When it shrinks is in headerScroll.ts. */
 const BAR_AFTER = 24;
-const COMPACT_AFTER = 150;
 
 export function Header({
   role,
@@ -69,7 +69,7 @@ export function Header({
     const bar = header.current;
     if (!bar) return;
     const y = window.scrollY;
-    bar.classList.toggle("header--compact", y > COMPACT_AFTER);
+    bar.classList.toggle("header--compact", nextCompact(bar.classList.contains("header--compact"), y));
     bar.classList.toggle("header--scrolled", y > BAR_AFTER);
   };
 
