@@ -463,5 +463,66 @@ describe('Returns and refunds (e2e)', () => {
         .send({ reason: 'Again' });
       expect(again.status).toBe(409);
     });
+
+    it('keeps the approval when the email fails, and shows it as not sent', async () => {
+      const id = await requested();
+      const auth = await as(SALES);
+      await staff('post', `/${id}/received`).set('Authorization', auth);
+      sendMail.mockRejectedValueOnce(new Error('SMTP down'));
+
+      const res = await staff('post', `/${id}/approve`).set(
+        'Authorization',
+        auth,
+      );
+
+      expect(res.status).toBe(200);
+      await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+      expect(db.tables.returnRequests[0].status).toBe('refunded');
+      expect(db.tables.refunds).toHaveLength(1);
+      expect(db.tables.refunds[0].notifiedAt).toBeNull();
+      expect(
+        db.tables.products.find(({ id: p }) => p === 7n)?.stockQuantity,
+      ).toBe(6);
+      const listed = await staff('get', '').set('Authorization', auth);
+      expect(listed.body[0]).toMatchObject({
+        status: 'refunded',
+        emailSentAt: null,
+      });
+    });
+
+    it('keeps the rejection when the email fails; a sent one shows its time', async () => {
+      const auth = await as(SALES);
+      const failed = await requested();
+      sendMail.mockRejectedValueOnce(new Error('SMTP down'));
+      expect(
+        (
+          await staff('post', `/${failed}/reject`)
+            .set('Authorization', auth)
+            .send({ reason: 'Used' })
+        ).status,
+      ).toBe(200);
+      await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+      expect(db.tables.notifications.at(-1)?.emailedAt).toBeNull();
+
+      const sent = await requested();
+      await staff('post', `/${sent}/reject`)
+        .set('Authorization', auth)
+        .send({ reason: 'Worn' });
+      await vi.waitFor(() =>
+        expect(db.tables.notifications.at(-1)?.emailedAt).toBeInstanceOf(Date),
+      );
+
+      const listed = await staff('get', '?status=rejected').set(
+        'Authorization',
+        auth,
+      );
+      const byId = Object.fromEntries(
+        (listed.body as Array<{ id: string; emailSentAt: string | null }>).map(
+          (row) => [row.id, row.emailSentAt],
+        ),
+      );
+      expect(byId[failed]).toBeNull();
+      expect(byId[sent]).toEqual(expect.any(String));
+    });
   });
 });

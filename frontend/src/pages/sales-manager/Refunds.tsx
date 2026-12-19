@@ -128,7 +128,7 @@ export function RefundRow({ row, actions }: { row: StaffReturn; actions: React.R
       <td>
         <ul className="refund-items">
           {row.items.map((item) => (
-            <li key={item.id}>
+            <li key={item.orderItemId}>
               <b>{item.productName}</b>
               <small>
                 {item.quantity} × Price paid {money(item.unitPricePaid)} = {money(item.priceTotal)} · tax{" "}
