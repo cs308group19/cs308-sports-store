@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { BulkDiscountDto, UpdatePricingDto } from './pricing.dto.js';
 import { PricingService, toPricingRow } from './pricing.service.js';
+import type {
+  WishlistDiscountEmail,
+  WishlistDiscountMailer,
+} from './wishlist-discount.mailer.js';
 
 interface Row {
   id: bigint;
@@ -55,12 +59,14 @@ function fakePrisma(initial: Row[]) {
       },
     ),
   };
+  const $queryRaw = vi.fn(async (): Promise<WishlistDiscountEmail[]> => []);
   const prisma = {
+    $queryRaw,
     product,
     $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) => {
       const before = rows.map((row) => ({ ...row }));
       try {
-        return await run({ product });
+        return await run({ product, $queryRaw });
       } catch (error) {
         rows = before;
         throw error;
@@ -73,6 +79,7 @@ function fakePrisma(initial: Row[]) {
 describe('PricingService (SCRUM-38)', () => {
   let db: ReturnType<typeof fakePrisma>;
   let service: PricingService;
+  let mailer: { enqueue: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     db = fakePrisma([
@@ -80,7 +87,11 @@ describe('PricingService (SCRUM-38)', () => {
       product(1n, 'Ball'),
       product(3n, 'Ball', '0.05'),
     ]);
-    service = new PricingService(db.prisma as unknown as PrismaService);
+    mailer = { enqueue: vi.fn() };
+    service = new PricingService(
+      db.prisma as unknown as PrismaService,
+      mailer as unknown as WishlistDiscountMailer,
+    );
   });
 
   it('lists every product by name, then id, with the sale price', async () => {
@@ -162,6 +173,31 @@ describe('PricingService (SCRUM-38)', () => {
       service.applyDiscount([1n, 99n, 2n], 20),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(db.rows().every((row) => row.discountRate === '0.00')).toBe(true);
+    expect(db.prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(mailer.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('queues the captured notices only after the transaction commits', async () => {
+    const notice = {
+      id: 12n,
+      email: 'owner@example.invalid',
+      title: 'Ball',
+      body: '$80.00',
+    };
+    db.prisma.$queryRaw.mockResolvedValue([notice]);
+    const transaction = db.prisma.$transaction.getMockImplementation()!;
+    db.prisma.$transaction.mockImplementation(async (run) => {
+      const result = await transaction(run);
+      expect(mailer.enqueue).not.toHaveBeenCalled();
+      return result;
+    });
+
+    await expect(
+      service.update(1n, { discountRate: 20 }),
+    ).resolves.toMatchObject({
+      salePrice: 80,
+    });
+    expect(mailer.enqueue).toHaveBeenCalledExactlyOnceWith([notice]);
   });
 
   it('counts a product sent twice once', async () => {

@@ -7,6 +7,8 @@ import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { JWKS } from '../src/auth/jwks.js';
 import { UserRole } from '../src/auth/roles.js';
+import { MAIL_TRANSPORT } from '../src/mail/mail.transport.js';
+import type { WishlistDiscountEmail } from '../src/pricing/wishlist-discount.mailer.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js';
 
@@ -87,15 +89,25 @@ describe('Pricing (e2e)', () => {
       },
     ),
   };
+  const capturedNotices = vi.fn(
+    async (): Promise<WishlistDiscountEmail[]> => [],
+  );
+  const markEmailed = vi.fn(async () => ({ count: 1 }));
+  const sendMail = vi.fn();
+  let inTransaction = false;
   const prisma = {
     product,
+    notification: { updateMany: markEmailed },
     $transaction: async (run: (tx: unknown) => Promise<unknown>) => {
       const before = rows.map((row) => ({ ...row }));
+      inTransaction = true;
       try {
-        return await run({ product });
+        return await run({ product, $queryRaw: capturedNotices });
       } catch (error) {
         rows = before;
         throw error;
+      } finally {
+        inTransaction = false;
       }
     },
     profile: {
@@ -120,6 +132,8 @@ describe('Pricing (e2e)', () => {
       .useValue(prisma)
       .overrideProvider(SupabaseAdminService)
       .useValue({ auth: {} })
+      .overrideProvider(MAIL_TRANSPORT)
+      .useValue({ sendMail })
       .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
@@ -132,6 +146,9 @@ describe('Pricing (e2e)', () => {
 
   beforeEach(() => {
     rows = start();
+    capturedNotices.mockClear();
+    markEmailed.mockClear();
+    sendMail.mockReset();
   });
 
   const server = () => request(app.getHttpServer());
@@ -222,6 +239,56 @@ describe('Pricing (e2e)', () => {
     });
   });
 
+  it('returns the committed discount while its new wishlist email is still pending', async () => {
+    const email = 'owner@example.invalid';
+    let accept!: (result: { accepted: string[] }) => void;
+    const accepted = new Promise<{ accepted: string[] }>((resolve) => {
+      accept = resolve;
+    });
+    capturedNotices.mockResolvedValueOnce([
+      {
+        id: 7n,
+        email,
+        title: 'Trail Shoe',
+        body: 'Discounted price when sent: $10.00',
+      },
+    ]);
+    sendMail.mockImplementationOnce(async () => {
+      expect(inTransaction).toBe(false);
+      return accepted;
+    });
+    const auth = await as(SALES);
+    const update = () =>
+      server()
+        .patch('/api/staff/pricing/1')
+        .set('Authorization', auth)
+        .send({ discountRate: 50 })
+        .timeout({ deadline: 2_000 })
+        .expect(200);
+
+    try {
+      expect((await update()).body.salePrice).toBe(10);
+      expect(sendMail).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          to: { name: '', address: email },
+          subject: 'RALLY wishlist discount',
+          text: 'Trail Shoe\n\nDiscounted price when sent: $10.00',
+        }),
+      );
+      expect(markEmailed).not.toHaveBeenCalled();
+      expect((await update()).body.salePrice).toBe(10);
+      expect(sendMail).toHaveBeenCalledTimes(1);
+    } finally {
+      accept({ accepted: [email] });
+    }
+    await vi.waitFor(() =>
+      expect(markEmailed).toHaveBeenCalledExactlyOnceWith({
+        where: { id: 7n, emailedAt: null },
+        data: { emailedAt: expect.any(Date) },
+      }),
+    );
+  });
+
   it('gives several products a discount, counting a repeated id once', async () => {
     const res = await server()
       .post('/api/staff/pricing/discount')
@@ -300,5 +367,7 @@ describe('Pricing (e2e)', () => {
 
     expect(res.status).toBe(404);
     expect(rows).toEqual(start());
+    expect(capturedNotices).not.toHaveBeenCalled();
+    expect(sendMail).not.toHaveBeenCalled();
   });
 });

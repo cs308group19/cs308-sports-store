@@ -10,7 +10,12 @@ import {
   roundToCents,
   toNumber,
 } from '../common/money.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  type WishlistDiscountEmail,
+  WishlistDiscountMailer,
+} from './wishlist-discount.mailer.js';
 
 /** One product as the sales manager's price list shows it. Amounts are in dollars. */
 export interface PricingRow {
@@ -84,7 +89,11 @@ const cents = (value: number) => value.toFixed(2);
  */
 @Injectable()
 export class PricingService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(WishlistDiscountMailer)
+    private readonly mailer: WishlistDiscountMailer,
+  ) {}
 
   async list(): Promise<PricingRow[]> {
     const rows = await this.prisma.product.findMany({
@@ -112,12 +121,13 @@ export class PricingService {
   }
 
   /** All or nothing: an id that does not exist rolls back every change, notices included. */
-  private write(
+  private async write(
     ids: bigint[],
     data: { price?: string; discountRate?: string },
   ): Promise<PricingRow[]> {
     const unique = [...new Set(ids)];
-    return this.prisma.$transaction(async (tx) => {
+    if (unique.length === 0) return [];
+    const { rows, notices } = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.product.updateMany({
         where: { id: { in: unique } },
         data,
@@ -134,7 +144,20 @@ export class PricingService {
         select: PRICING_SELECT,
         orderBy: [...BY_NAME],
       });
-      return rows.map(toPricingRow);
+      // The trigger writes the new notices in this transaction. Neither a replay nor a
+      // concurrently committed price edit can make this query pick up another transaction's rows.
+      const notices = await tx.$queryRaw<WishlistDiscountEmail[]>`
+        SELECT n.id, p.email, n.title, n.body
+        FROM public.notifications n
+        JOIN public.profiles p ON p.id = n.user_id
+        WHERE n.type = 'discount' AND n.emailed_at IS NULL
+          AND n.product_id IN (${Prisma.join(unique)})
+          AND n.xmin = pg_current_xact_id()::xid
+          AND n.created_at = transaction_timestamp()
+        ORDER BY n.id`;
+      return { rows: rows.map(toPricingRow), notices };
     });
+    this.mailer.enqueue(notices);
+    return rows;
   }
 }
