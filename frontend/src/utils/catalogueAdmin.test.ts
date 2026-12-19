@@ -76,6 +76,26 @@ describe("readProductForm (SCRUM-36)", () => {
     });
   });
 
+  it.each(["0", "0.00"])("rejects a selling price of %s", (price) => {
+    expect(readProductForm(form({ price }))).toEqual({
+      ok: false,
+      errors: ["Price must be at least 0.01, with at most two decimals."],
+    });
+  });
+
+  it("accepts the minimum selling price and keeps the cost optional", () => {
+    const result = readProductForm(form({ price: "0.01" }));
+    expect(result).toMatchObject({ ok: true, product: { price: 0.01 } });
+    expect(result).not.toHaveProperty("product.cost");
+  });
+
+  it("accepts the minimum selling price with an explicit zero cost", () => {
+    expect(readProductForm(form({ price: "0.01", cost: "0" }))).toMatchObject({
+      ok: true,
+      product: { price: 0.01, cost: 0 },
+    });
+  });
+
   it("lists every problem at once", () => {
     const result = readProductForm(
       form({ name: " ", categoryId: "", stock: "-1", price: "9.999", cost: "abc", imageUrl: "ftp://x" }),
@@ -86,7 +106,7 @@ describe("readProductForm (SCRUM-36)", () => {
         "Product name is required.",
         "Choose a category.",
         "Stock must be a whole number, 0 or more.",
-        "Price must be 0 or more, with at most two decimals.",
+        "Price must be at least 0.01, with at most two decimals.",
         "Cost must be 0 or more, with at most two decimals.",
         "Image URL must start with https:// or /.",
       ],

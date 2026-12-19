@@ -2,7 +2,6 @@ import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { Button } from "../../components/ui/Button";
 import { Icon } from "../../components/ui/Icon";
 import { Skeleton } from "../../components/ui/Skeleton";
-import { Stat } from "../../components/ui/Stat";
 import {
   archiveCategory,
   archiveProduct,
@@ -17,6 +16,7 @@ import {
 } from "../../services/catalogueAdminApi";
 import { cataloguePhoto } from "../../services/cataloguePhoto";
 import {
+  MIN_PRODUCT_PRICE,
   productStatus,
   type ProductFormValues,
   readProductForm,
@@ -210,6 +210,8 @@ export function CatalogueManagement({ notify, busy, runMutation }: CataloguePane
   }
 
   const summary = stockSummary(products);
+  const hasLowStock = summary.lowStock > 0;
+  const hasOutOfStock = summary.outOfStock > 0;
   const activeCategories = categories.filter((category) => category.isActive);
 
   return (
@@ -264,7 +266,14 @@ export function CatalogueManagement({ notify, busy, runMutation }: CataloguePane
           </label>
           <label>
             Price
-            <input name="price" required type="number" min={0} step={0.01} placeholder="0.00" />
+            <input
+              name="price"
+              required
+              type="number"
+              min={MIN_PRODUCT_PRICE}
+              step={0.01}
+              placeholder={String(MIN_PRODUCT_PRICE)}
+            />
           </label>
           <label>
             Cost (optional)
@@ -306,19 +315,25 @@ export function CatalogueManagement({ notify, busy, runMutation }: CataloguePane
       )}
 
       <div className="stats-row">
-        <Stat label="Active products" value={String(summary.active)} change="In the shop" />
-        <Stat
-          label="Low stock"
-          value={String(summary.lowStock)}
-          change={summary.lowStock > 0 ? "Needs attention" : "All stocked"}
-          warning={summary.lowStock > 0}
-        />
-        <Stat
-          label="Out of stock"
-          value={String(summary.outOfStock)}
-          change={summary.outOfStock > 0 ? "Restock now" : "None"}
-          warning={summary.outOfStock > 0}
-        />
+        <article className="stat-card">
+          <small>Active products</small>
+          <b>{summary.active}</b>
+          <span className="">In the shop</span>
+        </article>
+        <article className="stat-card">
+          <small>Low stock</small>
+          <b>{summary.lowStock}</b>
+          <span className={hasLowStock ? "warning" : ""}>
+            {hasLowStock ? "Needs attention" : "All stocked"}
+          </span>
+        </article>
+        <article className="stat-card">
+          <small>Out of stock</small>
+          <b>{summary.outOfStock}</b>
+          <span className={hasOutOfStock ? "warning" : ""}>
+            {hasOutOfStock ? "Restock now" : "None"}
+          </span>
+        </article>
       </div>
 
       <div className="table-wrap" aria-busy={state.status === "loading"}>

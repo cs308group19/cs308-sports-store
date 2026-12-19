@@ -103,7 +103,7 @@ Only product managers can use them (customers, sales managers and support agents
 - Apply `20261218195000_archive_categories.sql` before starting this version of the API. It marks existing categories active by default. Regenerate Prisma Client after pulling the schema.
 - Stock changes use one conditional update. Removing more than the available stock, exceeding the integer limit, changing an archived product or trying to adjust the total for an item with sized variants returns **409**. Zero and fractional changes return **400**.
 - The product and category lists use `Cache-Control: private, no-store` so manager data, including cost, stays out of HTTP caches.
-- Prices and costs are non-negative with at most two decimals. A SKU or serial number that is already used is **409**.
+- A new product's selling price must be at least `0.01`. Cost is optional and must be `0` or more when supplied. Both amounts allow up to two decimals. A SKU or serial number that is already used is **409**.
 - A category can be archived only when it has no active products (**409** otherwise), and a new product cannot go into an archived category (**409**). Archiving locks the category row `FOR UPDATE` and adding a product locks it `FOR SHARE`, so a product cannot slip into a category while it is being archived.
 - Category names are unique regardless of letter case, and two names that give the same slug (`Gym-Fitness`, `Gym Fitness`) clash too (**409**).
 

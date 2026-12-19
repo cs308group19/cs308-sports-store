@@ -18,6 +18,17 @@ describe("catalogue management and media integration", () => {
     expect(html).not.toContain("Product photos (");
   });
 
+  it("renders all three stock summaries without warnings before products load", () => {
+    const html = renderToStaticMarkup(createElement(ProductManagement, { notify: () => {} }));
+    const cards = html.match(/<article class="stat-card">.*?<\/article>/g);
+
+    expect(cards).toEqual([
+      '<article class="stat-card"><small>Active products</small><b>0</b><span class="">In the shop</span></article>',
+      '<article class="stat-card"><small>Low stock</small><b>0</b><span class="">All stocked</span></article>',
+      '<article class="stat-card"><small>Out of stock</small><b>0</b><span class="">None</span></article>',
+    ]);
+  });
+
   it("switches to both existing photo sections and removes management controls", () => {
     function SwitchToPhotos() {
       const [selected, setSelected] = useState(false);

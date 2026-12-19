@@ -293,6 +293,35 @@ describe('Catalogue management (e2e)', () => {
       });
     });
 
+    it('rejects a zero selling price before inserting the product', async () => {
+      tables.product.create.mockClear();
+      const res = await server()
+        .post('/api/staff/products')
+        .set('Authorization', await as('product-1'))
+        .send({ ...NEW_PRODUCT, price: 0 });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('Price must be at least 0.01.');
+      expect(tables.product.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['omitted', {}, null],
+      ['zero', { cost: 0 }, 0],
+    ] as const)(
+      'creates a product priced at 0.01 with %s cost',
+      async (_label, costInput, expectedCost) => {
+        const res = await server()
+          .post('/api/staff/products')
+          .set('Authorization', await as('product-1'))
+          .send({ ...NEW_PRODUCT, price: 0.01, ...costInput });
+
+        expect(res.status).toBe(201);
+        expect(res.body).toMatchObject({ price: 0.01, cost: expectedCost });
+        expect(products.at(-1)).toMatchObject({ price: 0.01, cost: expectedCost });
+      },
+    );
+
     it('rejects a product with missing properties', async () => {
       const res = await server()
         .post('/api/staff/products')

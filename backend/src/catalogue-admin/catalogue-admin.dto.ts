@@ -94,6 +94,7 @@ export class CreateProductDto {
   stock!: number;
 
   @IsCatalogueMoney('Price')
+  @Min(0.01, { message: 'Price must be at least 0.01.' })
   @Max(MAX_MONEY)
   price!: number;
 

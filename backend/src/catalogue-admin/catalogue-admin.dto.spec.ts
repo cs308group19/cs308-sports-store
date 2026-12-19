@@ -46,6 +46,16 @@ describe('CreateProductDto (SCRUM-36)', () => {
     expect(instance.cost).toBe(64.95);
   });
 
+  it('accepts a price of 0.01 with an explicit zero cost', async () => {
+    const { instance, fields } = await check(CreateProductDto, {
+      ...validProduct,
+      price: 0.01,
+      cost: 0,
+    });
+    expect(fields).toEqual([]);
+    expect(instance).toMatchObject({ price: 0.01, cost: 0 });
+  });
+
   it.each([
     'sku',
     'name',
@@ -72,6 +82,7 @@ describe('CreateProductDto (SCRUM-36)', () => {
   });
 
   it.each([
+    ['price', 0],
     ['price', -1],
     ['price', 10.999],
     ['price', 1e-7],

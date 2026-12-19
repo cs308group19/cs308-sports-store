@@ -2,6 +2,7 @@ import type { NewProduct, StaffProduct, WarrantyStatus } from "../services/catal
 
 /** At or below this many items an active product counts as low on stock. */
 export const LOW_STOCK = 5;
+export const MIN_PRODUCT_PRICE = 0.01;
 
 export const WARRANTY_OPTIONS: { value: WarrantyStatus; label: string }[] = [
   { value: "active", label: "Active" },
@@ -67,7 +68,9 @@ export function readProductForm(values: ProductFormValues): ProductFormResult {
   if (stock === null || stock < 0) errors.push("Stock must be a whole number, 0 or more.");
 
   const price = parseMoney(values.price);
-  if (price === null) errors.push("Price must be 0 or more, with at most two decimals.");
+  if (price === null || price < MIN_PRODUCT_PRICE) {
+    errors.push(`Price must be at least ${MIN_PRODUCT_PRICE}, with at most two decimals.`);
+  }
 
   const costText = values.cost.trim();
   const cost = costText === "" ? undefined : parseMoney(costText);
