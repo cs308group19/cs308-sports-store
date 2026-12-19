@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Inject,
   Patch,
@@ -28,6 +29,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @Header('Cache-Control', 'private, no-store')
   me(@CurrentUser() user: AuthUser) {
     return this.auth.toMe(user);
   }

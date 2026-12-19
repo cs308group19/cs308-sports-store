@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   HttpCode,
   Inject,
@@ -39,6 +40,7 @@ export class CartController {
   ) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   async get(@CurrentUser() user: AuthUser): Promise<CartResponse> {
     return this.cartView.view(userOwnerKey(user.id));
   }
@@ -101,6 +103,7 @@ export class GuestCartController {
   ) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   async get(@Headers(GUEST_TOKEN_HEADER) token: string | undefined) {
     return this.cartView.view(guestOwnerKey(token));
   }

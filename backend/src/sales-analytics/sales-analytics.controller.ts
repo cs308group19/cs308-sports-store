@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Controller,
   Get,
+  Header,
   Inject,
   Query,
 } from '@nestjs/common';
@@ -35,6 +36,7 @@ export class SalesAnalyticsController {
   ) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   report(@Query() { from, to }: SalesDateRangeDto) {
     if (!isCalendarDate(from) || !isCalendarDate(to)) {
       throw new BadRequestException(

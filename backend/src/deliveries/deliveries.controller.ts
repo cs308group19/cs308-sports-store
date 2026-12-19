@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Inject,
   Param,
   Patch,
@@ -36,6 +37,7 @@ export class DeliveriesController {
 
   /** GET /api/staff/deliveries?status=processing */
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   list(@Query('status') status?: unknown) {
     return this.deliveries.list(parseStatusFilter(status));
   }
