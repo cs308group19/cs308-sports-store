@@ -1,0 +1,357 @@
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { toCents } from '../common/money.js';
+import type { OrderStatus } from '../generated/prisma/enums.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import {
+  type CustomerNoticeEmail,
+  CustomerNoticeMailer,
+} from '../mail/customer-notice.mailer.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { StockService } from '../stock/stock.service.js';
+import {
+  approvalEmailSubject,
+  approvalText,
+  approvalTitle,
+  findRejectionNotice,
+  rejectionEmailSubject,
+  rejectionEmailText,
+  rejectionTitle,
+} from './return-notices.js';
+import { checkStaffAction, type StaffAction } from './return-rules.js';
+import {
+  STAFF_RETURN_SELECT,
+  type StaffReturnRecord,
+  toStaffReturn,
+} from './returns.mapper.js';
+import type { ReturnStatusShown, StaffReturn } from './returns.types.js';
+
+const RETURN_NOT_FOUND = 'Return request not found.';
+const CHANGED_MEANWHILE =
+  'This return was changed by someone else. Refresh the list and try again.';
+
+/**
+ * SCRUM-46. Course requirement 16: the sales manager evaluates a return request and, once the
+ * product is back in the store, authorizes the refund. The product goes back in stock, the price
+ * paid is refunded, and the customer is notified by email of the approval and the amount.
+ */
+@Injectable()
+export class RefundApprovalService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(StockService) private readonly stock: StockService,
+    @Inject(CustomerNoticeMailer) private readonly mailer: CustomerNoticeMailer,
+  ) {}
+
+  /** GET /api/staff/returns?status=: newest first, optionally one status only. */
+  async list(
+    status: ReturnStatusShown | undefined,
+    now = new Date(),
+  ): Promise<StaffReturn[]> {
+    return this.listWhere(status ? { status } : {}, now);
+  }
+
+  /** POST /api/staff/returns/:id/received: the product is back in the store. */
+  async markReceived(id: bigint, now = new Date()): Promise<StaffReturn> {
+    // Only a request that is still `requested` changes; anything else explains why not.
+    const { count } = await this.prisma.returnRequest.updateMany({
+      where: { id, status: 'requested' },
+      data: { status: 'received', updatedAt: now },
+    });
+    if (count === 0) await this.refuse(id, 'receive');
+    return this.one(id, now);
+  }
+
+  /**
+   * POST /api/staff/returns/:id/approve. One transaction with the order row locked: the status,
+   * the stock, the Refund row, the payment and the notification change together.
+   */
+  async approve(
+    id: bigint,
+    managerId: string,
+    now = new Date(),
+  ): Promise<StaffReturn> {
+    const email = await this.prisma.$transaction(
+      async (tx) => {
+        const found = await tx.returnRequest.findUnique({
+          where: { id },
+          select: { orderId: true },
+        });
+        if (!found) throw new NotFoundException(RETURN_NOT_FOUND);
+        const { orderId } = found;
+
+        // The same lock as a cancel, a delivery update and a new return request of this order.
+        await tx.$queryRaw<{ status: OrderStatus }[]>`
+        SELECT status FROM public.orders WHERE id = ${orderId}::bigint FOR UPDATE`;
+
+        const request = await tx.returnRequest.findUnique({
+          where: { id },
+          select: { status: true, returnNumber: true, userId: true },
+        });
+        if (!request) throw new NotFoundException(RETURN_NOT_FOUND);
+        const check = checkStaffAction(request.status, 'approve');
+        if (!check.allowed) throw new ConflictException(check.reason);
+
+        // Conditional on `received`, so a rejection at the same moment cannot also go through.
+        const moved = await tx.returnRequest.updateMany({
+          where: { id, status: 'received' },
+          data: {
+            status: 'refunded',
+            resolvedBy: managerId,
+            resolvedAt: now,
+            updatedAt: now,
+          },
+        });
+        if (moved.count === 0) throw new ConflictException(CHANGED_MEANWHILE);
+
+        const items = await tx.returnItem.findMany({
+          where: { returnRequestId: id },
+          orderBy: { id: 'asc' },
+          select: {
+            orderItemId: true,
+            productId: true,
+            quantity: true,
+            unitPricePaid: true,
+            refundAmount: true,
+            stockRestored: true,
+          },
+        });
+        // Each returned unit goes back in stock once; popularity stays (it was still sold).
+        await this.stock.putBack(
+          tx,
+          items.filter((item) => !item.stockRestored),
+          { lowerPopularity: false },
+        );
+        await tx.returnItem.updateMany({
+          where: { returnRequestId: id, stockRestored: false },
+          data: { stockRestored: true, stockRestoredAt: now },
+        });
+
+        const payment = await tx.payment.findFirst({
+          where: { orderId },
+          orderBy: { id: 'asc' },
+          select: { id: true },
+        });
+        const totalCents = items.reduce(
+          (sum, item) => sum + toCents(item.refundAmount),
+          0,
+        );
+        const refund = await tx.refund.create({
+          data: {
+            returnRequestId: id,
+            orderId,
+            paymentId: payment?.id ?? null,
+            approvedBy: managerId,
+            amount: totalCents / 100,
+            refundedAt: now,
+          },
+          select: { id: true },
+        });
+        await this.refundPaymentIfEverythingReturned(tx, orderId);
+
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          select: { orderNumber: true },
+        });
+        const lines = await tx.orderItem.findMany({
+          where: { orderId },
+          select: { id: true, productName: true },
+        });
+        const text = approvalText(
+          request.returnNumber,
+          order?.orderNumber ?? '',
+          items.map((item) => ({
+            productName:
+              lines.find(({ id: lineId }) => lineId === item.orderItemId)
+                ?.productName ?? 'Product',
+            quantity: item.quantity,
+            unitPricePaidCents: toCents(item.unitPricePaid),
+            refundCents: toCents(item.refundAmount),
+          })),
+        );
+        const notification = await tx.notification.create({
+          data: {
+            userId: request.userId,
+            type: 'refund',
+            title: approvalTitle(request.returnNumber),
+            body: text,
+            orderId,
+          },
+          select: { id: true },
+        });
+        const customer = await tx.profile.findUniqueOrThrow({
+          where: { id: request.userId },
+          select: { email: true },
+        });
+        const email: CustomerNoticeEmail = {
+          to: customer.email,
+          subject: approvalEmailSubject(request.returnNumber),
+          text,
+          notificationId: notification.id,
+          refundId: refund.id,
+        };
+        return email;
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
+
+    // Only after the commit, so an approval that rolled back is never emailed.
+    this.mailer.enqueue(email);
+    return this.one(id, now);
+  }
+
+  /** POST /api/staff/returns/:id/reject with { reason }. The reason is the notification's body. */
+  async reject(
+    id: bigint,
+    managerId: string,
+    reason: string,
+    now = new Date(),
+  ): Promise<StaffReturn> {
+    const email = await this.prisma.$transaction(
+      async (tx) => {
+        const request = await tx.returnRequest.findUnique({
+          where: { id },
+          select: {
+            status: true,
+            returnNumber: true,
+            userId: true,
+            orderId: true,
+          },
+        });
+        if (!request) throw new NotFoundException(RETURN_NOT_FOUND);
+        const check = checkStaffAction(request.status, 'reject');
+        if (!check.allowed) throw new ConflictException(check.reason);
+
+        const moved = await tx.returnRequest.updateMany({
+          where: { id, status: { in: ['requested', 'received'] } },
+          data: {
+            status: 'rejected',
+            resolvedBy: managerId,
+            resolvedAt: now,
+            updatedAt: now,
+          },
+        });
+        if (moved.count === 0) throw new ConflictException(CHANGED_MEANWHILE);
+
+        const order = await tx.order.findUnique({
+          where: { id: request.orderId },
+          select: { orderNumber: true },
+        });
+        const notification = await tx.notification.create({
+          data: {
+            userId: request.userId,
+            type: 'refund',
+            title: rejectionTitle(request.returnNumber),
+            body: reason,
+            orderId: request.orderId,
+          },
+          select: { id: true },
+        });
+        const customer = await tx.profile.findUniqueOrThrow({
+          where: { id: request.userId },
+          select: { email: true },
+        });
+        const email: CustomerNoticeEmail = {
+          to: customer.email,
+          subject: rejectionEmailSubject(request.returnNumber),
+          text: rejectionEmailText(
+            request.returnNumber,
+            order?.orderNumber ?? '',
+            reason,
+          ),
+          notificationId: notification.id,
+        };
+        return email;
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
+
+    this.mailer.enqueue(email);
+    return this.one(id, now);
+  }
+
+  /**
+   * The payment becomes `refunded` only when every unit of every line of the order is in a
+   * refunded request. A partly returned order keeps its payment `succeeded`.
+   */
+  private async refundPaymentIfEverythingReturned(
+    tx: Prisma.TransactionClient,
+    orderId: bigint,
+  ): Promise<void> {
+    const lines = await tx.orderItem.findMany({
+      where: { orderId },
+      select: { id: true, quantity: true },
+    });
+    const refunded = await tx.returnRequest.findMany({
+      where: { orderId, status: 'refunded' },
+      select: { id: true },
+    });
+    const returned = await tx.returnItem.findMany({
+      where: { returnRequestId: { in: refunded.map(({ id }) => id) } },
+      select: { orderItemId: true, quantity: true },
+    });
+    const everything = lines.every(
+      (line) =>
+        returned
+          .filter((item) => item.orderItemId === line.id)
+          .reduce((sum, item) => sum + item.quantity, 0) === line.quantity,
+    );
+    if (everything) {
+      await tx.payment.updateMany({
+        where: { orderId, status: 'succeeded' },
+        data: { status: 'refunded' },
+      });
+    }
+  }
+
+  /** 404 for an unknown request, otherwise 409 with the reason the move is not allowed. */
+  private async refuse(id: bigint, action: StaffAction): Promise<never> {
+    const row = await this.prisma.returnRequest.findUnique({
+      where: { id },
+      select: { status: true },
+    });
+    if (!row) throw new NotFoundException(RETURN_NOT_FOUND);
+    const check = checkStaffAction(row.status, action);
+    throw new ConflictException(
+      check.allowed ? CHANGED_MEANWHILE : check.reason,
+    );
+  }
+
+  private async one(id: bigint, now: Date): Promise<StaffReturn> {
+    const [row] = await this.listWhere({ id }, now);
+    if (!row) throw new NotFoundException(RETURN_NOT_FOUND);
+    return row;
+  }
+
+  private async listWhere(
+    where: { id: bigint } | { status?: ReturnStatusShown },
+    now: Date,
+  ): Promise<StaffReturn[]> {
+    const records: StaffReturnRecord[] =
+      await this.prisma.returnRequest.findMany({
+        where,
+        orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
+        select: STAFF_RETURN_SELECT,
+      });
+    const orderIds = [...new Set(records.map(({ orderId }) => orderId))];
+    // A rejected request's reason and email time are on its refund notification.
+    const notices =
+      orderIds.length === 0
+        ? []
+        : await this.prisma.notification.findMany({
+            where: { orderId: { in: orderIds }, type: 'refund' },
+            select: { title: true, body: true, emailedAt: true },
+          });
+    return records.map((record) =>
+      toStaffReturn(
+        record,
+        findRejectionNotice(record.returnNumber, notices),
+        now,
+      ),
+    );
+  }
+}

@@ -31,3 +31,15 @@ export interface CustomerReturn {
   refundedAt: string | null;
   rejectionReason: string | null;
 }
+
+/** SCRUM-46. A return request as the sales manager sees it (GET /api/staff/returns). */
+export interface StaffReturn extends CustomerReturn {
+  customer: { id: string; name: string; email: string };
+  purchasedAt: string;
+  daysSincePurchase: number;
+  resolvedAt: string | null;
+  /** The sales manager who approved or rejected it. */
+  resolvedBy: string | null;
+  /** When the approval or rejection email was accepted by the mail server. */
+  emailSentAt: string | null;
+}

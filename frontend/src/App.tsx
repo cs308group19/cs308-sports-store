@@ -753,7 +753,12 @@ export default function App() {
         <p className="page">These invoices are available to sales managers.</p>
       );
     if (view === "sales-analytics") return <Analytics />;
-    if (view === "sales-refunds") return <Refunds notify={notify} />;
+    if (view === "sales-refunds")
+      return user?.role === "Sales Manager" ? (
+        <Refunds key={user.id} userId={user.id} notify={notify} />
+      ) : (
+        <p className="page">Refund requests are available to sales managers.</p>
+      );
     return <SupportDesk notify={notify} />;
   })();
 

@@ -57,7 +57,7 @@ export const roleNav: Record<Role, Array<[string, View]>> = {
     ["Overview", "sales-analytics"],
     ["Pricing", "sales-pricing"],
     ["Invoices", "sales-invoices"],
-    ["Refunds", "sales-refunds"],
+    ["Refund requests", "sales-refunds"],
   ],
   "Support Agent": [["Support desk", "support"]],
 };

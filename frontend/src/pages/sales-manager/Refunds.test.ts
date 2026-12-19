@@ -1,0 +1,117 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { StaffReturn } from "../../types/returns";
+import { RefundActions, RefundRow } from "./Refunds";
+
+const request = (overrides: Partial<StaffReturn> = {}): StaffReturn => ({
+  id: "5",
+  returnNumber: "RET-1",
+  orderId: "31",
+  orderNumber: "RLY-9",
+  status: "requested",
+  reason: "Too small",
+  requestedAt: "2026-12-05T07:00:00.000Z",
+  items: [
+    {
+      id: "8",
+      orderItemId: "40",
+      productId: "7",
+      productName: "Match ball",
+      quantity: 2,
+      unitPricePaid: 16,
+      priceTotal: 32,
+      taxShare: 2.56,
+      refundAmount: 34.56,
+    },
+  ],
+  itemsTotal: 32,
+  taxTotal: 2.56,
+  refundAmount: 34.56,
+  refundedAt: null,
+  rejectionReason: null,
+  customer: { id: "c1", name: "Ada Owner", email: "ada@example.invalid" },
+  purchasedAt: "2026-12-01T07:00:00.000Z",
+  daysSincePurchase: 4,
+  resolvedAt: null,
+  resolvedBy: null,
+  emailSentAt: null,
+  ...overrides,
+});
+
+const noop = () => {};
+const actions = (row: StaffReturn, confirming: "receive" | "approve" | "reject" | null = null, reason = "") =>
+  renderToStaticMarkup(
+    createElement(RefundActions, {
+      row,
+      confirming,
+      reason,
+      busy: false,
+      onAsk: noop,
+      onReason: noop,
+      onConfirm: noop,
+      onKeep: noop,
+    }),
+  );
+
+/** SCRUM-46. The sales manager's refund requests page. */
+describe("Refunds", () => {
+  it("shows the buttons that fit each status", () => {
+    expect(actions(request())).toContain("Mark received");
+    expect(actions(request())).not.toContain("Approve refund");
+    expect(actions(request({ status: "received" }))).toContain("Approve refund");
+    expect(actions(request({ status: "received" }))).not.toContain("Mark received");
+    for (const status of ["refunded", "rejected"] as const) {
+      const html = actions(request({ status }));
+      expect(html).not.toContain("<button");
+    }
+  });
+
+  it("asks before approving, and needs a reason before rejecting", () => {
+    expect(actions(request({ status: "received" }), "approve")).toContain("Yes, approve refund");
+    const empty = actions(request(), "reject");
+    expect(empty).toContain("Reason for the customer");
+    expect(empty).toMatch(/<button[^>]*disabled=""[^>]*>Yes, reject/);
+    expect(actions(request(), "reject", "Worn")).not.toMatch(/<button[^>]*disabled=""[^>]*>Yes, reject/);
+  });
+
+  it("shows the customer, the price paid, the split and the days since purchase", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        "table",
+        null,
+        createElement("tbody", null, createElement(RefundRow, { row: request(), actions: null })),
+      ),
+    );
+    expect(html).toContain("Ada Owner");
+    expect(html).toContain("ada@example.invalid");
+    expect(html).toContain("RLY-9");
+    expect(html).toContain("4 days since purchase");
+    expect(html).toContain("2 × Price paid $16.00 = $32.00 · tax $2.56 · $34.56");
+    expect(html).toContain("$32.00 + tax $2.56");
+    expect(html).toContain("Requested");
+  });
+
+  it("shows who approved and whether the email was sent", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        "table",
+        null,
+        createElement(
+          "tbody",
+          null,
+          createElement(RefundRow, {
+            row: request({
+              status: "refunded",
+              resolvedBy: "Sam Sales",
+              emailSentAt: "2026-12-05T07:01:00.000Z",
+            }),
+            actions: null,
+          }),
+        ),
+      ),
+    );
+    expect(html).toContain("Approved by Sam Sales");
+    expect(html).toContain("Email sent 5 Dec 2026, 10:01");
+  });
+});

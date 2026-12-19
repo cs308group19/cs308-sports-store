@@ -1,0 +1,120 @@
+import type { ReturnStatus, StaffReturn } from "../types/returns";
+import { money } from "./format";
+
+/** "5 Dec 2026, 10:00" in the store's time zone, like the other staff pages. */
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Istanbul",
+  });
+}
+
+/** SCRUM-46. The tabs of the Refund requests page, in the order a request moves through them. */
+export type RefundTab = ReturnStatus | "all";
+
+export const REFUND_TABS: { key: RefundTab; label: string }[] = [
+  { key: "requested", label: "Requested" },
+  { key: "received", label: "Received" },
+  { key: "refunded", label: "Refunded" },
+  { key: "rejected", label: "Rejected" },
+  { key: "all", label: "All" },
+];
+
+export const RETURN_STATUS_LABEL: Record<ReturnStatus, string> = {
+  requested: "Requested",
+  received: "Received",
+  refunded: "Refunded",
+  rejected: "Rejected",
+};
+
+export function returnStatusClass(status: ReturnStatus): string {
+  if (status === "refunded") return "green";
+  if (status === "rejected") return "red";
+  if (status === "received") return "blue";
+  return "orange-status";
+}
+
+export function filterReturns(rows: StaffReturn[], tab: RefundTab): StaffReturn[] {
+  return tab === "all" ? rows : rows.filter((row) => row.status === tab);
+}
+
+export function countByTab(rows: StaffReturn[]): Record<RefundTab, number> {
+  const counts: Record<RefundTab, number> = {
+    requested: 0,
+    received: 0,
+    refunded: 0,
+    rejected: 0,
+    all: rows.length,
+  };
+  for (const row of rows) counts[row.status] += 1;
+  return counts;
+}
+
+export type RefundAction = "receive" | "approve" | "reject";
+
+/**
+ * The buttons a request shows, from its status only: requested → Mark received or Reject,
+ * received → Approve refund or Reject, refunded and rejected → none. The server enforces the same.
+ */
+export function refundActions(status: ReturnStatus): RefundAction[] {
+  if (status === "requested") return ["receive", "reject"];
+  if (status === "received") return ["approve", "reject"];
+  return [];
+}
+
+export const ACTION_LABEL: Record<RefundAction, string> = {
+  receive: "Mark received",
+  approve: "Approve refund",
+  reject: "Reject",
+};
+
+/** The question asked on the page before the action is sent. */
+export function confirmQuestion(action: RefundAction, row: Pick<StaffReturn, "returnNumber" | "refundAmount">): string {
+  switch (action) {
+    case "receive":
+      return `Is the product of ${row.returnNumber} back in the store?`;
+    case "approve":
+      return `Refund ${money(row.refundAmount)} for ${row.returnNumber}? The products go back in stock and the customer is emailed.`;
+    case "reject":
+      return `Reject ${row.returnNumber}? The customer is emailed the reason.`;
+  }
+}
+
+export const CONFIRM_LABEL: Record<RefundAction, string> = {
+  receive: "Yes, received",
+  approve: "Yes, approve refund",
+  reject: "Yes, reject",
+};
+
+/** The toast after an action: only what the server answered. */
+export function doneMessage(row: Pick<StaffReturn, "returnNumber" | "status" | "refundAmount">): string {
+  switch (row.status) {
+    case "received":
+      return `${row.returnNumber} is marked as received.`;
+    case "refunded":
+      return `${row.returnNumber} is refunded: ${money(row.refundAmount)}.`;
+    case "rejected":
+      return `${row.returnNumber} is rejected.`;
+    case "requested":
+      return `${row.returnNumber} is requested.`;
+  }
+}
+
+/** "Approved by Sam on 5 Dec 2026, 10:00" or "Rejected by ...", once decided. */
+export function decisionLine(row: Pick<StaffReturn, "status" | "resolvedBy" | "resolvedAt">): string | null {
+  if (row.status !== "refunded" && row.status !== "rejected") return null;
+  const verb = row.status === "refunded" ? "Approved" : "Rejected";
+  const who = row.resolvedBy ? ` by ${row.resolvedBy}` : "";
+  const when = row.resolvedAt ? ` on ${formatDateTime(row.resolvedAt)}` : "";
+  return `${verb}${who}${when}`;
+}
+
+/** Whether the customer's email went out, once the request is decided. */
+export function emailLine(row: Pick<StaffReturn, "status" | "emailSentAt">): string | null {
+  if (row.status !== "refunded" && row.status !== "rejected") return null;
+  return row.emailSentAt ? `Email sent ${formatDateTime(row.emailSentAt)}` : "Email not sent";
+}

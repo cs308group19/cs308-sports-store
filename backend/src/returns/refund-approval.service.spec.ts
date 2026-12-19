@@ -1,0 +1,292 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { createReturnsDb } from '../../test/helpers/returns-db.js';
+import type { CustomerNoticeMailer } from '../mail/customer-notice.mailer.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import { StockService } from '../stock/stock.service.js';
+import { RefundApprovalService } from './refund-approval.service.js';
+import { ReturnRequestsService } from './return-requests.service.js';
+
+/** SCRUM-46. The sales manager receives a returned product, then approves or rejects the refund. */
+describe('RefundApprovalService', () => {
+  const OWNER = 'customer-1';
+  const SALES = 'sales-1';
+  const boughtAt = new Date('2026-12-01T07:00:00.000Z');
+  const now = new Date('2026-12-10T09:00:00.000Z');
+
+  async function setup() {
+    const db = createReturnsDb([
+      { id: OWNER, email: 'owner@example.invalid', fullName: 'Ada Owner' },
+      { id: SALES, role: 'sales_manager', fullName: 'Sam Sales' },
+    ]);
+    // 2 × $20.00 (product 7) + 1 × $15.50 (product 4): tax $4.44, delivery $8.00.
+    const { order, items } = db.addOrder({
+      userId: OWNER,
+      status: 'delivered',
+      createdAt: boughtAt,
+      deliveryStatuses: ['delivered', 'delivered'],
+      items: [
+        {
+          productId: 7n,
+          quantity: 2,
+          unitPricePaid: '20.00',
+          productName: 'Ball',
+          stock: 3,
+          popularity: 9,
+        },
+        {
+          productId: 4n,
+          quantity: 1,
+          unitPricePaid: '15.50',
+          productName: 'Cap',
+          stock: 0,
+          popularity: 4,
+        },
+      ],
+    });
+    const enqueue = vi.fn();
+    const prisma = db.prisma as unknown as PrismaService;
+    const requests = new ReturnRequestsService(prisma);
+    const refunds = new RefundApprovalService(prisma, new StockService(), {
+      enqueue,
+    } as unknown as CustomerNoticeMailer);
+    const ask = async (wanted: Array<[bigint, number]>) =>
+      BigInt(
+        (
+          await requests.requestReturn(
+            OWNER,
+            order.id,
+            {
+              items: wanted.map(([id, quantity]) => ({
+                orderItemId: id.toString(),
+                quantity,
+              })),
+              reason: 'Too small',
+            },
+            now,
+          )
+        ).id,
+      );
+    return { db, refunds, enqueue, order, ball: items[0], cap: items[1], ask };
+  }
+
+  const product = (db: ReturnType<typeof createReturnsDb>, id: bigint) =>
+    db.tables.products.find((row) => row.id === id)!;
+
+  it('refuses to approve before the product is received, and changes nothing', async () => {
+    const { db, refunds, enqueue, ask, ball } = await setup();
+    const id = await ask([[ball.id, 1]]);
+    const before = structuredClone(db.tables);
+
+    await expect(refunds.approve(id, SALES, now)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(db.tables).toEqual(before);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('approves a received return: stock back, refund saved, popularity kept, customer told', async () => {
+    const { db, refunds, enqueue, ask, ball, order } = await setup();
+    const id = await ask([[ball.id, 1]]);
+    await refunds.markReceived(id, now);
+    enqueue.mockImplementation(() => {
+      expect(db.inTransaction).toBe(false);
+    });
+
+    const shown = await refunds.approve(id, SALES, now);
+
+    expect(shown).toMatchObject({
+      status: 'refunded',
+      refundAmount: 21.6,
+      itemsTotal: 20,
+      taxTotal: 1.6,
+      resolvedBy: 'Sam Sales',
+      refundedAt: now.toISOString(),
+      emailSentAt: null,
+    });
+    expect(product(db, 7n)).toEqual({
+      id: 7n,
+      stockQuantity: 4,
+      popularity: 9,
+    });
+    expect(db.tables.returnItems[0]).toMatchObject({
+      stockRestored: true,
+      stockRestoredAt: now,
+    });
+    const [refund] = db.tables.refunds;
+    expect(refund).toMatchObject({
+      returnRequestId: id,
+      orderId: order.id,
+      paymentId: db.tables.payments[0].id,
+      approvedBy: SALES,
+      amount: '21.60',
+      status: 'succeeded',
+    });
+    expect(db.tables.returnRequests[0]).toMatchObject({
+      status: 'refunded',
+      resolvedBy: SALES,
+      resolvedAt: now,
+    });
+    // Only one of the three units came back, so the payment stays succeeded.
+    expect(db.tables.payments[0].status).toBe('succeeded');
+
+    const notification = db.tables.notifications.at(-1)!;
+    expect(notification).toMatchObject({ userId: OWNER, type: 'refund' });
+    expect(notification.body).toContain('Refunded amount: $21.60');
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith({
+      to: 'owner@example.invalid',
+      subject: `Your refund for ${shown.returnNumber} was approved`,
+      text: notification.body,
+      notificationId: notification.id,
+      refundId: refund.id,
+    });
+  });
+
+  it('never approves twice and puts the stock back only once', async () => {
+    const { db, refunds, enqueue, ask, ball } = await setup();
+    const id = await ask([[ball.id, 2]]);
+    await refunds.markReceived(id, now);
+    await refunds.approve(id, SALES, now);
+    const afterFirst = structuredClone(db.tables);
+
+    await expect(refunds.approve(id, SALES, now)).rejects.toThrow(
+      new ConflictException('This refund was already approved.'),
+    );
+    expect(db.tables).toEqual(afterFirst);
+    expect(product(db, 7n).stockQuantity).toBe(5);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks the payment refunded only when every unit of the order is refunded', async () => {
+    const { db, refunds, ask, ball, cap } = await setup();
+    const first = await ask([[ball.id, 2]]);
+    await refunds.markReceived(first, now);
+    await refunds.approve(first, SALES, now);
+    expect(db.tables.payments[0].status).toBe('succeeded');
+
+    const last = await ask([[cap.id, 1]]);
+    await refunds.markReceived(last, now);
+    await refunds.approve(last, SALES, now);
+    expect(db.tables.payments[0].status).toBe('refunded');
+
+    // Both refunds together are exactly subtotal + tax: never the delivery fee.
+    const refunded = db.tables.refunds.reduce(
+      (sum, row) => sum + Math.round(Number(row.amount) * 100),
+      0,
+    );
+    expect(refunded).toBe(5550 + 444);
+  });
+
+  it('rolls everything back when a later step fails, and sends no email', async () => {
+    const { db, refunds, enqueue, ask, ball } = await setup();
+    const id = await ask([[ball.id, 1]]);
+    await refunds.markReceived(id, now);
+    const before = structuredClone(db.tables);
+    db.prisma.refund.create.mockRejectedValueOnce(new Error('disk full'));
+
+    await expect(refunds.approve(id, SALES, now)).rejects.toThrow('disk full');
+    expect(db.tables).toEqual(before);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('locks the order row before approving', async () => {
+    const { db, refunds, ask, ball, order } = await setup();
+    const id = await ask([[ball.id, 1]]);
+    await refunds.markReceived(id, now);
+    db.locks.length = 0;
+    await refunds.approve(id, SALES, now);
+    expect(db.locks).toEqual([order.id]);
+  });
+
+  it('moves requested → received once', async () => {
+    const { refunds, ask, ball } = await setup();
+    const id = await ask([[ball.id, 1]]);
+    await expect(refunds.markReceived(id, now)).resolves.toMatchObject({
+      status: 'received',
+    });
+    await expect(refunds.markReceived(id, now)).rejects.toThrow(
+      new ConflictException('This return is already marked as received.'),
+    );
+  });
+
+  it.each(['markReceived', 'approve', 'reject'] as const)(
+    '%s answers 404 to an unknown request',
+    async (action) => {
+      const { refunds } = await setup();
+      const run =
+        action === 'markReceived'
+          ? refunds.markReceived(999n, now)
+          : action === 'approve'
+            ? refunds.approve(999n, SALES, now)
+            : refunds.reject(999n, SALES, 'No', now);
+      await expect(run).rejects.toThrow(
+        new NotFoundException('Return request not found.'),
+      );
+    },
+  );
+
+  it.each([false, true])(
+    'rejects a request (received first: %s) with the reason as the notification body',
+    async (receivedFirst) => {
+      const { db, refunds, enqueue, ask, ball } = await setup();
+      const id = await ask([[ball.id, 1]]);
+      if (receivedFirst) await refunds.markReceived(id, now);
+
+      const shown = await refunds.reject(id, SALES, 'The ball was used.', now);
+
+      expect(shown).toMatchObject({
+        status: 'rejected',
+        rejectionReason: 'The ball was used.',
+        resolvedBy: 'Sam Sales',
+      });
+      const notification = db.tables.notifications.at(-1)!;
+      expect(notification).toMatchObject({
+        type: 'refund',
+        title: `Return ${shown.returnNumber} rejected`,
+        body: 'The ball was used.',
+      });
+      expect(product(db, 7n).stockQuantity).toBe(3);
+      expect(db.tables.refunds).toEqual([]);
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          subject: `Your return request ${shown.returnNumber} was rejected`,
+          notificationId: notification.id,
+        }),
+      );
+    },
+  );
+
+  it('refuses to reject a refunded request', async () => {
+    const { refunds, ask, ball } = await setup();
+    const id = await ask([[ball.id, 1]]);
+    await refunds.markReceived(id, now);
+    await refunds.approve(id, SALES, now);
+    await expect(refunds.reject(id, SALES, 'Late', now)).rejects.toThrow(
+      ConflictException,
+    );
+  });
+
+  it('lists by status, newest first, with the customer, the days since purchase and the email time', async () => {
+    const { db, refunds, ask, ball, cap } = await setup();
+    const older = await ask([[ball.id, 1]]);
+    db.tables.returnRequests[0].requestedAt = new Date('2026-12-05T10:00:00Z');
+    const newer = await ask([[cap.id, 1]]);
+    await refunds.reject(older, SALES, 'Used', now);
+    db.tables.notifications.at(-1)!.emailedAt = now;
+
+    const all = await refunds.list(undefined, now);
+    expect(all.map(({ id }) => id)).toEqual([String(newer), String(older)]);
+    expect(all[1]).toMatchObject({
+      customer: {
+        id: OWNER,
+        name: 'Ada Owner',
+        email: 'owner@example.invalid',
+      },
+      daysSincePurchase: 9,
+      emailSentAt: now.toISOString(),
+      rejectionReason: 'Used',
+    });
+    expect((await refunds.list('requested', now)).map(({ id }) => id)).toEqual([
+      String(newer),
+    ]);
+  });
+});

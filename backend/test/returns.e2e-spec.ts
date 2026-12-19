@@ -278,4 +278,190 @@ describe('Returns and refunds (e2e)', () => {
       expect(theirs.body).toEqual([]);
     });
   });
+
+  describe('sales manager routes', () => {
+    /** A request for one ball, made through the customer route. */
+    async function requested(): Promise<string> {
+      const res = await askReturn().set('Authorization', await as(OWNER));
+      expect(res.status).toBe(201);
+      return res.body.id as string;
+    }
+
+    const staff = (method: 'get' | 'post', path: string) =>
+      server()[method](`/api/staff/returns${path}`);
+
+    const routes = [
+      ['get', '', undefined],
+      ['post', '/{id}/received', undefined],
+      ['post', '/{id}/approve', undefined],
+      ['post', '/{id}/reject', { reason: 'Used' }],
+    ] as const;
+
+    describe.each(routes)('%s /api/staff/returns%s', (method, path, body) => {
+      it('answers 401 without a token', async () => {
+        const id = await requested();
+        const res = await staff(method, path.replace('{id}', id)).send(body);
+        expect(res.status).toBe(401);
+      });
+
+      it.each([OWNER, 'product-manager', 'support-agent'])(
+        'answers 403 to %s',
+        async (who) => {
+          const id = await requested();
+          const res = await staff(method, path.replace('{id}', id))
+            .set('Authorization', await as(who))
+            .send(body);
+          expect(res.status).toBe(403);
+          expect(db.tables.returnRequests[0].status).toBe('requested');
+        },
+      );
+
+      it('answers 200 to the sales manager', async () => {
+        const id = await requested();
+        if (path.includes('approve')) {
+          await staff('post', `/${id}/received`).set(
+            'Authorization',
+            await as(SALES),
+          );
+        }
+        const res = await staff(method, path.replace('{id}', id))
+          .set('Authorization', await as(SALES))
+          .send(body);
+        expect(res.status).toBe(200);
+        expect(res.headers['cache-control']).toBe('private, no-store');
+      });
+
+      if (path !== '') {
+        it('answers 404 to an unknown request and 400 to an id that is not a number', async () => {
+          const auth = await as(SALES);
+          expect(
+            (
+              await staff(method, path.replace('{id}', '999'))
+                .set('Authorization', auth)
+                .send(body)
+            ).status,
+          ).toBe(404);
+          expect(
+            (
+              await staff(method, path.replace('{id}', 'abc'))
+                .set('Authorization', auth)
+                .send(body)
+            ).status,
+          ).toBe(400);
+        });
+      }
+    });
+
+    it('lists the requests with the customer and filters by status', async () => {
+      const id = await requested();
+      const auth = await as(SALES);
+
+      const all = await staff('get', '').set('Authorization', auth);
+      expect(all.body).toEqual([
+        expect.objectContaining({
+          id,
+          status: 'requested',
+          customer: {
+            id: OWNER,
+            name: 'Ada Owner',
+            email: 'owner@example.invalid',
+          },
+          daysSincePurchase: 0,
+          emailSentAt: null,
+        }),
+      ]);
+      const received = await staff('get', '?status=received').set(
+        'Authorization',
+        auth,
+      );
+      expect(received.body).toEqual([]);
+      const wrong = await staff('get', '?status=approved').set(
+        'Authorization',
+        auth,
+      );
+      expect(wrong.status).toBe(400);
+    });
+
+    it('answers 409 to an approval before the product is received, and to a second approval', async () => {
+      const id = await requested();
+      const auth = await as(SALES);
+
+      const early = await staff('post', `/${id}/approve`).set(
+        'Authorization',
+        auth,
+      );
+      expect(early.status).toBe(409);
+      expect(early.body.message).toContain('Mark the return as received');
+
+      await staff('post', `/${id}/received`).set('Authorization', auth);
+      const approved = await staff('post', `/${id}/approve`).set(
+        'Authorization',
+        auth,
+      );
+      expect(approved.status).toBe(200);
+      expect(approved.body).toMatchObject({
+        status: 'refunded',
+        refundAmount: 21.6,
+        resolvedBy: 'Sam Sales',
+      });
+      // One ball is back on the shelf.
+      expect(
+        db.tables.products.find(({ id: p }) => p === 7n)?.stockQuantity,
+      ).toBe(6);
+
+      const again = await staff('post', `/${id}/approve`).set(
+        'Authorization',
+        auth,
+      );
+      expect(again.status).toBe(409);
+      expect(db.tables.refunds).toHaveLength(1);
+      await vi.waitFor(() =>
+        expect(db.tables.refunds[0].notifiedAt).toBeInstanceOf(Date),
+      );
+      expect(sendMail).toHaveBeenCalledTimes(1);
+      expect(sendMail.mock.calls[0][0].text).toContain(
+        '- Ball: 1 × $20.00 = $20.00, tax share $1.60, refunded $21.60',
+      );
+    });
+
+    it.each([
+      [{}, 'reason must be 1 to 1000 characters.'],
+      [{ reason: '  ' }, 'reason must be 1 to 1000 characters.'],
+      [{ reason: 'Used', refund: 0 }, 'property refund should not exist'],
+    ])('answers 400 to the rejection %o', async (body, message) => {
+      const id = await requested();
+      const res = await staff('post', `/${id}/reject`)
+        .set('Authorization', await as(SALES))
+        .send(body);
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body.message)).toContain(message);
+      expect(db.tables.returnRequests[0].status).toBe('requested');
+    });
+
+    it('rejects with a reason the customer then sees, and emails it once', async () => {
+      const id = await requested();
+      const res = await staff('post', `/${id}/reject`)
+        .set('Authorization', await as(SALES))
+        .send({ reason: '  The ball was used.  ' });
+      expect(res.status).toBe(200);
+      expect(res.body.rejectionReason).toBe('The ball was used.');
+
+      const mine = await server()
+        .get('/api/me/returns')
+        .set('Authorization', await as(OWNER));
+      expect(mine.body[0]).toMatchObject({
+        status: 'rejected',
+        rejectionReason: 'The ball was used.',
+      });
+      await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+      expect(sendMail.mock.calls[0][0].subject).toMatch(
+        /^Your return request RET-[0-9A-F]+ was rejected$/,
+      );
+
+      const again = await staff('post', `/${id}/reject`)
+        .set('Authorization', await as(SALES))
+        .send({ reason: 'Again' });
+      expect(again.status).toBe(409);
+    });
+  });
 });

@@ -224,7 +224,11 @@ before(async () => {
           confirmationEmails.push(message);
           return;
         }
-        if (/^Your order RLY-[0-9A-F]+ was cancelled$/.test(message.subject)) {
+        if (
+          /^Your order RLY-[0-9A-F]+ was cancelled$/.test(message.subject) ||
+          /^Your refund for RET-[0-9A-F]+ was approved$/.test(message.subject) ||
+          /^Your return request RET-[0-9A-F]+ was rejected$/.test(message.subject)
+        ) {
           const to = message.to.address;
           orderEmails.push({ to, subject: message.subject, text: message.text });
           if (orderEmailFailures.has(to)) throw new Error('Test SMTP failure');
@@ -4228,4 +4232,180 @@ void test('return requests for the same order at the same moment never return mo
     [order.orderId],
   );
   assert.equal(units, 2);
+});
+
+// SCRUM-46. The sales manager receives the product, then approves or rejects the refund.
+
+const staffReturn = (manager, id, action, body) =>
+  server()
+    .post(`/api/staff/returns/${id}/${action}`)
+    .set('Authorization', manager.authorization)
+    .send(body);
+
+async function waitForRefundEmail(refundId) {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const row = await one('SELECT notified_at FROM public.refunds WHERE id = $1', [refundId]);
+    if (row.notified_at) return row.notified_at;
+    await delay(20);
+  }
+  assert.fail(`Refund ${refundId} was never emailed.`);
+}
+
+void test('a product bought at a discount is refunded at the price paid after the discount ended', async () => {
+  const salesManager = await supportUser('sales_manager');
+  const productManager = await insertStaff('product_manager', 'pm-refund@example.invalid');
+  const buyer = await checkoutCustomer();
+  const productId = await checkoutProduct('Refund racket', {
+    price: '100.00',
+    stock_quantity: 10,
+  });
+  const discount = (discountRate) =>
+    server()
+      .post('/api/staff/pricing/discount')
+      .set('Authorization', salesManager.authorization)
+      .send({ productIds: [String(productId)], discountRate })
+      .expect(200);
+
+  await discount(20);
+  await cartAdd(buyer, productId, 2);
+  const { order, deliveries } = await purchaseReviewItems(buyer, []);
+  // $80.00 × 2 = $160.00, tax $12.80, free delivery.
+  assert.equal(Number((await one('SELECT total_amount FROM public.orders WHERE id = $1', [order.orderId])).total_amount), 172.8);
+  await discount(0);
+  await deliverReviewItem(`Bearer ${await tokenFor(productManager)}`, deliveries[0].id);
+
+  const { body: created } = await askReturn(buyer, order.orderId, [
+    [deliveries[0].orderItemId, 1],
+  ]).expect(201);
+  // The current price is $100.00; the refund is the $80.00 paid plus its $6.40 of tax.
+  assert.equal(created.refundAmount, 86.4);
+
+  // Only the sales manager decides.
+  await staffReturn(buyer, created.id, 'received').expect(403);
+  await staffReturn(
+    { authorization: `Bearer ${await tokenFor(productManager)}` },
+    created.id,
+    'received',
+  ).expect(403);
+  await staffReturn(salesManager, created.id, 'approve').expect(409);
+  await staffReturn(salesManager, created.id, 'received').expect(200);
+  const { body: approved } = await staffReturn(salesManager, created.id, 'approve').expect(200);
+  assert.equal(approved.status, 'refunded');
+  await staffReturn(salesManager, created.id, 'approve').expect(409);
+
+  const refund = await one(
+    'SELECT id, amount, payment_id, approved_by, status FROM public.refunds WHERE return_request_id = $1',
+    [created.id],
+  );
+  assert.equal(Number(refund.amount), 86.4);
+  assert.equal(refund.approved_by, salesManager.id);
+  assert.equal(refund.status, 'succeeded');
+  assert.ok(refund.payment_id);
+  // One unit is back on the shelf; popularity still counts the sale.
+  assert.deepEqual(await productStock(productId), { stock_quantity: 9, popularity: 2 });
+  const item = await one(
+    'SELECT stock_restored, stock_restored_at FROM public.return_items WHERE return_request_id = $1',
+    [created.id],
+  );
+  assert.equal(item.stock_restored, true);
+  assert.ok(item.stock_restored_at);
+  // Half of the order is still kept, so the payment is not refunded as a whole.
+  assert.equal(
+    (await one('SELECT status FROM public.payments WHERE order_id = $1', [order.orderId])).status,
+    'succeeded',
+  );
+
+  await waitForRefundEmail(refund.id);
+  const sent = orderEmails.filter(({ to }) => to === buyer.email);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].subject, `Your refund for ${created.returnNumber} was approved`);
+  assert.ok(sent[0].text.includes('Refunded amount: $86.40'));
+  assert.ok(sent[0].text.includes('1 × $80.00 = $80.00, tax share $6.40'));
+
+  const [entry] = await orderHistory(buyer);
+  assert.equal(entry.status, 'delivered');
+  assert.equal(entry.items[0].returnableQuantity, 1);
+  assert.equal(entry.items[0].returns[0].status, 'refunded');
+  assert.ok(entry.items[0].returns[0].refundedAt);
+
+  const { body: listed } = await server()
+    .get('/api/staff/returns?status=refunded')
+    .set('Authorization', salesManager.authorization)
+    .expect('Cache-Control', 'private, no-store')
+    .expect(200);
+  const row = listed.find(({ id }) => id === created.id);
+  assert.equal(row.customer.email, buyer.email);
+  assert.equal(row.daysSincePurchase, 0);
+  assert.ok(row.emailSentAt);
+});
+
+void test('returning every unit over several requests with a rejection in between refunds exactly subtotal + tax', async () => {
+  const salesManager = await supportUser('sales_manager');
+  const productManager = await insertStaff('product_manager', 'pm-full-return@example.invalid');
+  const pmAuth = `Bearer ${await tokenFor(productManager)}`;
+  const buyer = await checkoutCustomer();
+  const shirt = await checkoutProduct('Full return shirt', { price: '19.99', discount_rate: '15', stock_quantity: 10 });
+  const socks = await checkoutProduct('Full return socks', { price: '7.49', stock_quantity: 10 });
+  await cartAdd(buyer, shirt, 3);
+  const { order, deliveries } = await purchaseReviewItems(buyer, [socks]);
+  for (const delivery of deliveries) await deliverReviewItem(pmAuth, delivery.id);
+  const lineOf = (productId) =>
+    deliveries.find((delivery) => String(delivery.productId) === String(productId)).orderItemId;
+
+  async function refundThrough(items) {
+    const { body } = await askReturn(buyer, order.orderId, items).expect(201);
+    await staffReturn(salesManager, body.id, 'received').expect(200);
+    await staffReturn(salesManager, body.id, 'approve').expect(200);
+  }
+
+  await refundThrough([[lineOf(shirt), 1]]);
+  const { body: rejected } = await askReturn(buyer, order.orderId, [[lineOf(shirt), 2]]).expect(201);
+  await staffReturn(salesManager, rejected.id, 'received').expect(200);
+  await staffReturn(salesManager, rejected.id, 'reject', { reason: 'Worn and washed.' }).expect(200);
+  await staffReturn(salesManager, rejected.id, 'approve').expect(409);
+  await refundThrough([
+    [lineOf(shirt), 2],
+    [lineOf(socks), 1],
+  ]);
+
+  const totals = await one(
+    `SELECT (subtotal + tax_amount)::text AS refundable, total_amount - delivery_fee AS paid_without_delivery
+     FROM public.orders WHERE id = $1`,
+    [order.orderId],
+  );
+  const { refunded } = await one(
+    'SELECT sum(amount)::text AS refunded FROM public.refunds WHERE order_id = $1',
+    [order.orderId],
+  );
+  assert.equal(refunded, totals.refundable);
+  assert.equal(Number(refunded), Number(totals.paid_without_delivery));
+  assert.equal(
+    (await one('SELECT status FROM public.payments WHERE order_id = $1', [order.orderId])).status,
+    'refunded',
+  );
+  assert.deepEqual(await productStock(shirt), { stock_quantity: 10, popularity: 3 });
+  assert.deepEqual(await productStock(socks), { stock_quantity: 10, popularity: 1 });
+
+  const [entry] = await orderHistory(buyer);
+  const shirtLine = entry.items.find(({ productId }) => String(productId) === String(shirt));
+  assert.equal(shirtLine.returnableQuantity, 0);
+  assert.deepEqual(
+    shirtLine.returns.map(({ status, rejectionReason }) => [status, rejectionReason]),
+    [
+      ['refunded', null],
+      ['rejected', 'Worn and washed.'],
+      ['refunded', null],
+    ],
+  );
+  const notice = await one(
+    "SELECT id, body FROM public.notifications WHERE order_id = $1 AND title = $2",
+    [order.orderId, `Return ${rejected.returnNumber} rejected`],
+  );
+  assert.equal(notice.body, 'Worn and washed.');
+  await waitForOrderEmail(notice.id);
+  assert.equal(
+    orderEmails.filter(({ subject }) => subject === `Your return request ${rejected.returnNumber} was rejected`).length,
+    1,
+  );
 });

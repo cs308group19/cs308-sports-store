@@ -7,7 +7,7 @@ step so it can be walked through in the demo.
 Course document, requirement 14: a customer can cancel an existing order only while it is
 "processing". The cancelled order's payment is refunded and its products go back in stock.
 
-## The route
+## The routes
 
 ### `POST /api/me/orders/:id/cancel` (customers only)
 
@@ -125,45 +125,132 @@ and a quantity, and a reason (`frontend/src/pages/customer/ReturnForm.tsx`). Und
 shows Requested, Received, Refunded $X on a date, or Rejected with the reason, and after the deadline
 "Returns closed on <date>" (`frontend/src/utils/returns.ts`).
 
+### `GET /api/staff/returns?status=` (sales manager only)
+
+Course document, requirement 16: the sales manager evaluates the requests. No token → 401;
+customer, product manager and support agent → 403 (`@Roles(UserRole.sales_manager)` on
+`StaffReturnsController`, `backend/src/returns/staff-returns.controller.ts`).
+
+`RefundApprovalService.list` (`backend/src/returns/refund-approval.service.ts`): newest first,
+optionally one status (`requested`, `received`, `refunded`, `rejected`; anything else is 400). Each
+request has the customer's name and email, the order number, the lines with the price paid, the
+quantities and the split, the days since purchase (`daysSincePurchase`), who approved or rejected
+it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and reading never writes.
+
+### `POST /api/staff/returns/:id/received` (sales manager only)
+
+`RefundApprovalService.markReceived`: one `updateMany` that changes the request only if it is still
+`requested`. If nothing changed, `refuse` answers 404 for an unknown id, or 409 with the reason
+(`checkStaffAction` in `backend/src/returns/return-rules.ts`).
+
+### `POST /api/staff/returns/:id/approve` (sales manager only)
+
+`RefundApprovalService.approve`, one transaction:
+
+1. Finds the request (404 if unknown) and locks its order row with the same query as a cancel, so it
+   takes turns with a new return request of the same order.
+2. 409 unless the request is `received` (`checkStaffAction`): it cannot be approved before the
+   product is back, and never twice.
+3. Moves it to `refunded` (only if it is still `received`, so a rejection at the same moment cannot
+   also go through) and sets `resolvedBy` and `resolvedAt`.
+4. Puts every returned unit back in stock (`StockService.putBack` with `lowerPopularity: false`)
+   for the lines whose `stockRestored` is still false, then sets `stockRestored` and
+   `stockRestoredAt`. Popularity stays: the product was still sold.
+5. Creates the `Refund` row: `amount` = the sum of the lines' `refundAmount`, `approvedBy`, the
+   order's one payment and the default status.
+6. Sets the payment to `refunded` only when, for every line of the order, the units in refunded
+   requests equal the units bought (`refundPaymentIfEverythingReturned`). A partly returned order
+   keeps `succeeded`. The order itself stays `delivered`.
+7. Creates a `refund` notification with the amount and the split (`approvalText` in
+   `backend/src/returns/return-notices.ts`).
+
+After the commit, `CustomerNoticeMailer` sends the approval email ("Your refund for RET-... was
+approved") with the amount and the split, then sets `Refund.notifiedAt`.
+
+### `POST /api/staff/returns/:id/reject` (sales manager only)
+
+Body: `{ "reason": "The ball was used." }` (trimmed, 1 to 1000 characters, `RejectReturnDto`).
+
+`RefundApprovalService.reject`, one transaction: 404 if unknown, 409 unless `requested` or
+`received`, then `rejected` with `resolvedBy` and `resolvedAt`, and a `refund` notification titled
+"Return RET-... rejected" whose body is the reason. There is no column for the reason, so this
+notification is where it is kept; the customer's pages and the staff list read it from there. After
+the commit the reason is emailed and the notification's `emailedAt` is set.
+
+### On the Refund requests page
+
+`frontend/src/pages/sales-manager/Refunds.tsx`, in the sales manager area, with the look of Prices &
+discounts: tabs by status, one row per request with the customer, the order and its days since
+purchase, each product with "Price paid", the amounts, who approved or rejected it and "Email sent
+<time>" or "Email not sent". The buttons come from the status only (`refundActions` in
+`frontend/src/utils/refunds.ts`): Mark received, Approve refund, Reject with a reason field. Each
+asks on the page first; the toast says only what the server answered, a 409 shows the server's
+message, and the list is loaded again after every action.
+
+### Revenue report
+
+Not changed. Cancelled orders drop out of the revenue report (`sales-analytics.service.ts` excludes
+status `cancelled`); refunds stay in the original sale totals.
+
 ## Status diagram
 
 ```
-order:     processing ──cancel──▶ cancelled
+order:      processing ──cancel──▶ cancelled
 deliveries: processing ──cancel──▶ cancelled      (all of them, in the same transaction)
 payment:    succeeded  ──cancel──▶ refunded
                  ✗ refused (409) once any delivery is in transit or delivered
+
+return request:
+  requested ──Mark received──▶ received ──Approve refund──▶ refunded
+      │                            │
+      └────────── Reject ──────────┴──────────▶ rejected
+
+  Every other move is 409. `approved` exists in the database enum but is never stored: approving
+  refunds in the same step. The order stays `delivered`; the payment becomes `refunded` only when
+  every unit of the order has been refunded.
 ```
 
 ## Choices and why
 
 | Choice | Why |
 | --- | --- |
-| Lock the order row first | The product manager's delivery update locks the same row. A cancel and an "in transit" update of the same order take turns, so exactly one of them wins and the other gets a 409. Without the lock, a parcel could ship after the order was cancelled. |
-| Email after the commit | A cancel that rolls back is never emailed. A failed email never undoes the cancel; it is logged and not retried (the Orders page already shows the new status). |
-| 409 for a cancel that is not allowed | The request is valid, but the order's current state does not allow it. The message says why. |
+| Lock the order row first | The product manager's delivery update locks the same row. A cancel and an "in transit" update of the same order take turns, so exactly one of them wins and the other gets a 409. Two return requests, or a request and an approval, of the same order also take turns, so units are never returned twice. |
+| Email after the commit | A cancel, approval or rejection that rolls back is never emailed. A failed email never undoes anything; it is logged and not retried (the pages already show the new status, and the staff page shows "Email not sent"). |
+| 409 for a move that is not allowed | The request is valid, but the order's or the return's current state does not allow it. The message says why. |
 | 404 for someone else's order | The same answer as for an unknown id, so order ids of other customers stay private. |
-| Stock in ascending product id order | Checkout locks products in that order, so a cancel and a checkout never wait for each other in a circle. |
-| Popularity lowered on cancel only | Popularity counts the units of orders that were not cancelled (migration `20261126194500_reset_popularity_to_sales.sql`). |
-| No migration | The schema already has `orders.cancelled_at`, the `cancelled` status and the `refunded` payment status. |
+| Tax split with a running total | Each line's share of the order's tax is rounded on the running total, so the shares add up to the tax exactly and all refunds of an order are at most `totalAmount − deliveryFee`, to the cent. |
+| Price paid, not today's price | `OrderItem.unitPricePaid` already has the discount of the day of purchase; requirement 16 says the refund is the price at the time of purchase. |
+| Sales manager only | Requirement 16 names the sales manager for evaluating returns and authorizing refunds, so no product manager or support agent route. |
+| Stock in ascending product id order | Checkout locks products in that order, so a cancel or approval and a checkout never wait for each other in a circle. |
+| Popularity lowered on cancel only | Popularity counts the units of orders that were not cancelled (migration `20261126194500_reset_popularity_to_sales.sql`). A returned product was still sold. |
+| No migration | The schema already has `orders.cancelled_at`, the return, return item and refund tables and their statuses. The rejection reason is the body of the rejection notification. |
 
 ## Questions a TA could ask
 
 1. **Why can't I cancel an order that still says "processing"?** One of its items is already in
    transit. `checkCancel` in `backend/src/orders/order-cancel.rules.ts` needs every delivery to be
    processing.
-2. **What if the product manager ships the order at the same moment?** Both lock the order row
-   first, so one waits for the other and then sees its change. The database test "a cancel and a
-   product manager's in-transit update at the same moment" in `backend/test/database.integration.mjs`
-   checks that exactly one wins.
-3. **How much is refunded?** `Order.totalAmount`, delivery fee included: everything the customer
-   paid (`OrderCancelService.cancel`).
-4. **Where does the stock go back?** `StockService.putBack` in `backend/src/stock/stock.service.ts`,
-   inside the same transaction.
-5. **What if the email fails?** The cancel stays. `CustomerNoticeMailer` logs it and leaves
-   `emailedAt` empty; it is not retried (`backend/src/mail/customer-notice.mailer.ts`).
-6. **Can a customer cancel someone else's order?** No: 404, the same as an unknown order
-   (`OrderCancelService.cancel`).
-7. **Does the invoice disappear?** No. It keeps the card details because the invoice reads a
-   `refunded` payment too (`backend/src/invoices/invoice.mapper.ts`).
-8. **How does the page know when to show the button?** From `cancellable` in `GET /api/me/orders`
-   (`toOrderHistoryItem`); the page does not decide it from the status text.
+2. **What if the product manager ships the order at the same moment as a cancel?** Both lock the
+   order row first, so one waits for the other and then sees its change. The database test "a cancel
+   and a product manager's in-transit update at the same moment" in
+   `backend/test/database.integration.mjs` checks that exactly one wins.
+3. **How much is refunded on a cancel, and on a return?** A cancel refunds `Order.totalAmount`,
+   delivery fee included (`OrderCancelService.cancel`). A return refunds the price paid × quantity
+   plus that line's tax share, never the delivery fee (`refundCents` in
+   `backend/src/returns/return-refund.ts`).
+4. **When exactly does the 30-day window close?** At 00:00 Istanbul time on the 31st day after the
+   Istanbul purchase date (`returnDeadline` in `backend/src/orders/return-window.ts`); the tests use
+   a fixed `now` for day 30 and day 31 (`return-requests.service.spec.ts`).
+5. **What if two return requests for the same order arrive together?** The order row lock makes them
+   take turns; the second sees the units the first took. The database test "return requests for the
+   same order at the same moment never return more than was bought" checks it.
+6. **Can a refund be approved twice, or before the product is back?** No: `checkStaffAction` in
+   `backend/src/returns/return-rules.ts` allows approve only from `received`, and the status update
+   is conditional on `received`. `stockRestored` makes sure the stock comes back once
+   (`refund-approval.service.spec.ts`).
+7. **If the discount ended before the return, what price is refunded?** The price paid,
+   `OrderItem.unitPricePaid`, copied to `ReturnItem.unitPricePaid`. The database test "a product
+   bought at a discount is refunded at the price paid after the discount ended" checks it.
+8. **What if the email fails?** Nothing is undone. `CustomerNoticeMailer`
+   (`backend/src/mail/customer-notice.mailer.ts`) logs it and leaves `emailedAt` / `notifiedAt`
+   empty; it is not retried, and the Refund requests page shows "Email not sent".

@@ -51,3 +51,11 @@ export class CreateReturnDto {
   @Length(1, MAX_REASON_LENGTH, { message: REASON_RULE })
   reason!: string;
 }
+
+/** SCRUM-46. POST /api/staff/returns/:id/reject. The reason is sent to the customer. */
+export class RejectReturnDto {
+  @trimmed
+  @IsString({ message: REASON_RULE })
+  @Length(1, MAX_REASON_LENGTH, { message: REASON_RULE })
+  reason!: string;
+}

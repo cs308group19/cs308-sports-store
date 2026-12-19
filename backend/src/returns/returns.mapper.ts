@@ -1,8 +1,10 @@
 import { type DecimalLike, toCents } from '../common/money.js';
+import { daysSincePurchase } from '../orders/return-window.js';
 import {
   type CustomerReturn,
   isReturnStatus,
   type ReturnItemView,
+  type StaffReturn,
 } from './returns.types.js';
 
 /** The rows one return request is shown from. Prisma returns NUMERIC columns as Decimal. */
@@ -95,5 +97,53 @@ export function toCustomerReturn(
     refundAmount: dollars(cents((item) => item.refundAmount)),
     refundedAt: record.refund?.refundedAt.toISOString() ?? null,
     rejectionReason: record.status === 'rejected' ? rejectionReason : null,
+  };
+}
+
+/** SCRUM-46. What the sales manager's list adds: who asked, who decided and the email. */
+export interface StaffReturnRecord extends ReturnRecord {
+  userId: string;
+  resolvedAt: Date | null;
+  user: { fullName: string; email: string };
+  resolver: { fullName: string } | null;
+  refund: { refundedAt: Date; notifiedAt: Date | null } | null;
+}
+
+export const STAFF_RETURN_SELECT = {
+  ...RETURN_SELECT,
+  userId: true,
+  resolvedAt: true,
+  user: { select: { fullName: true, email: true } },
+  resolver: { select: { fullName: true } },
+  refund: { select: { refundedAt: true, notifiedAt: true } },
+};
+
+/**
+ * One request for the sales manager's page. The email time is the refund's notifiedAt for an
+ * approved refund and the rejection notification's emailedAt for a rejected request.
+ */
+export function toStaffReturn(
+  record: StaffReturnRecord,
+  rejection: { body: string; emailedAt: Date | null } | null,
+  now: Date,
+): StaffReturn {
+  const emailSentAt =
+    record.status === 'refunded'
+      ? (record.refund?.notifiedAt ?? null)
+      : record.status === 'rejected'
+        ? (rejection?.emailedAt ?? null)
+        : null;
+  return {
+    ...toCustomerReturn(record, rejection?.body ?? null),
+    customer: {
+      id: record.userId,
+      name: record.user.fullName,
+      email: record.user.email,
+    },
+    purchasedAt: record.order.createdAt.toISOString(),
+    daysSincePurchase: daysSincePurchase(record.order.createdAt, now),
+    resolvedAt: record.resolvedAt?.toISOString() ?? null,
+    resolvedBy: record.resolver?.fullName ?? null,
+    emailSentAt: emailSentAt?.toISOString() ?? null,
   };
 }

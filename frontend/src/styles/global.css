@@ -4548,26 +4548,6 @@ html[data-tab-hidden="true"] *::after {
 .panel {
   padding: 32px;
 }
-/* SCRUM-133. A staff page that is planned for the final demo. */
-.planned-page {
-  max-width: 640px;
-}
-.planned-page-status {
-  margin: 0 0 12px;
-  font-weight: 700;
-}
-.planned-page ul {
-  margin: 0 0 16px;
-  padding-left: 20px;
-  color: var(--muted);
-  line-height: 1.7;
-}
-.planned-page-cards {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-}
 .profile-form {
   display: flex;
   flex-direction: column;
@@ -5288,6 +5268,58 @@ html[data-tab-hidden="true"] *::after {
 }
 .dashboard .pricing-error {
   margin: 0 0 14px;
+}
+
+/* ---------- SCRUM-46. Sales manager: refund requests ---------- */
+.dashboard .refund-table table {
+  min-width: 1080px;
+}
+.dashboard .refund-table td {
+  vertical-align: top;
+}
+.dashboard .refund-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.dashboard .refund-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dashboard .refund-items li + li {
+  margin-top: 6px;
+}
+.dashboard .refund-items small {
+  display: block;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .refund-amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .refund-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 260px;
+}
+.dashboard .refund-confirm p {
+  margin: 0;
+}
+.dashboard .refund-confirm label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+}
+.dashboard .refund-confirm textarea {
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
 }
 
 /* ---------- Rally, the shopping assistant ---------- */
