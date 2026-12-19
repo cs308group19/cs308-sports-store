@@ -20,6 +20,8 @@ export interface StaffInvoiceSummary {
   currency: string;
 }
 
+export type InvoiceEmailStatus = "pending" | "sent" | "failed";
+
 export interface InvoiceView {
   id: string;
   invoiceNumber: string;
@@ -44,6 +46,7 @@ export interface InvoiceView {
   tax: number;
   total: number;
   currency: string;
+  emailStatus: InvoiceEmailStatus;
   payment: {
     cardBrand: string | null;
     cardLast4: string | null;

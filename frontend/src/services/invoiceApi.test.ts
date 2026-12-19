@@ -26,6 +26,7 @@ const {
   fetchStaffInvoicePdf,
   invoiceErrorMessage,
   isInvoiceNotFound,
+  retryInvoiceEmail,
 } = await import("./invoiceApi");
 const { ApiError } = await import("../lib/api");
 
@@ -38,14 +39,14 @@ beforeEach(() => {
 describe("fetchInvoice", () => {
   it("asks for the invoice by the id from the checkout response", async () => {
     apiFetch.mockResolvedValue({ id: "7", invoiceNumber: "INV-2026-000007" });
-    await expect(fetchInvoice("7")).resolves.toMatchObject({ invoiceNumber: "INV-2026-000007" });
-    expect(apiFetch).toHaveBeenCalledWith("/me/invoices/7");
+    await expect(fetchInvoice("7", "customer")).resolves.toMatchObject({ invoiceNumber: "INV-2026-000007" });
+    expect(apiFetch).toHaveBeenCalledWith("/me/invoices/7", { expectedUserId: "customer" });
   });
 
   it("keeps a path-like id inside the invoice URL", async () => {
     apiFetch.mockResolvedValue({});
-    await fetchInvoice("7/pdf");
-    expect(apiFetch).toHaveBeenCalledWith("/me/invoices/7%2Fpdf");
+    await fetchInvoice("7/pdf", "customer");
+    expect(apiFetch).toHaveBeenCalledWith("/me/invoices/7%2Fpdf", { expectedUserId: "customer" });
   });
 });
 
@@ -54,22 +55,75 @@ describe("fetchInvoicePdf (SCRUM-26)", () => {
 
   it("downloads the PDF of that invoice and keeps the server's file name", async () => {
     apiFetchFile.mockResolvedValue({ blob, filename: "INV-2026-000007.pdf" });
-    await expect(fetchInvoicePdf("7", "fallback.pdf")).resolves.toEqual({
+    await expect(fetchInvoicePdf("7", "fallback.pdf", "customer")).resolves.toEqual({
       blob,
       filename: "INV-2026-000007.pdf",
     });
-    expect(apiFetchFile).toHaveBeenCalledWith("/me/invoices/7/pdf");
+    expect(apiFetchFile).toHaveBeenCalledWith("/me/invoices/7/pdf", { expectedUserId: "customer" });
   });
 
   it("names the file after the invoice number when the server's name is not readable", async () => {
     apiFetchFile.mockResolvedValue({ blob, filename: null });
-    const file = await fetchInvoicePdf("7", "INV-2026-000007.pdf");
+    const file = await fetchInvoicePdf("7", "INV-2026-000007.pdf", "customer");
     expect(file.filename).toBe("INV-2026-000007.pdf");
   });
 
   it("passes an error on, so the page can show a toast", async () => {
     apiFetchFile.mockRejectedValue(new ApiError(404, "Invoice not found."));
-    await expect(fetchInvoicePdf("7", "x.pdf")).rejects.toMatchObject({ status: 404 });
+    await expect(fetchInvoicePdf("7", "x.pdf", "customer")).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("customer invoice email retry", () => {
+  it.each(["failed", "sent", "pending"])("returns the recorded %s status from the owner route", async (emailStatus) => {
+    apiFetch.mockResolvedValue({ emailStatus });
+    await expect(retryInvoiceEmail("7/email", "customer")).resolves.toEqual({ emailStatus });
+    expect(apiFetch).toHaveBeenCalledExactlyOnceWith(
+      "/me/invoices/7%2Femail/email",
+      expect.objectContaining({ method: "POST", expectedUserId: "customer" }),
+    );
+  });
+
+  it("surfaces the throttle response without sending another request", async () => {
+    apiFetch.mockRejectedValue(new ApiError(429, "Too many requests."));
+    await expect(retryInvoiceEmail("7", "customer")).rejects.toMatchObject({ status: 429 });
+    expect(apiFetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("customer invoice account changes", () => {
+  it.each([
+    ["switches accounts", "new-customer"],
+    ["logs out", null],
+  ])("withholds invoice data, PDF, and email results if the customer %s", async (_, newUser) => {
+    let currentUser: string | null = "customer";
+    let finishRequests!: () => void;
+    const waitForResponse = new Promise<void>((resolve) => {
+      finishRequests = resolve;
+    });
+    apiFetch.mockImplementation(async (url: string) => {
+      await waitForResponse;
+      return url.endsWith("/email") ? { emailStatus: "sent" } : { id: "7" };
+    });
+    apiFetchFile.mockImplementation(async () => {
+      await waitForResponse;
+      return { blob: new Blob(["%PDF-1.3"]), filename: "private.pdf" };
+    });
+    assertCurrentApiUser.mockImplementation(async (expectedUserId: string) => {
+      if (currentUser !== expectedUserId) throw new ApiError(401, "Your session changed.");
+    });
+
+    const invoice = fetchInvoice("7", "customer");
+    const pdf = fetchInvoicePdf("7", "fallback.pdf", "customer");
+    const email = retryInvoiceEmail("7", "customer");
+    currentUser = newUser;
+    finishRequests();
+
+    await Promise.all([
+      expect(invoice).rejects.toMatchObject({ status: 401 }),
+      expect(pdf).rejects.toMatchObject({ status: 401 }),
+      expect(email).rejects.toMatchObject({ status: 401 }),
+    ]);
   });
 });
 

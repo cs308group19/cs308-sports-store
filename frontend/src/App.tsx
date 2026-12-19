@@ -605,10 +605,18 @@ export default function App() {
       );
     }
     if (view === "invoice") {
-      const invoiceId = user?.role === "Customer" && checkoutInvoice?.customerId === user.id
+      const invoiceId = customerId !== null && checkoutInvoice?.customerId === customerId
         ? checkoutInvoice.id
         : null;
-      return <Invoice key={invoiceId ?? "missing"} invoiceId={invoiceId} notify={notify} navigate={navigate} />;
+      return (
+        <Invoice
+          key={`${customerId ?? "guest"}:${invoiceId ?? "missing"}`}
+          customerId={customerId}
+          invoiceId={invoiceId}
+          notify={notify}
+          navigate={navigate}
+        />
+      );
     }
     // Keyed by the account, so signing in as someone else always loads their own orders.
     if (view === "orders")
