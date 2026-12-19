@@ -122,7 +122,8 @@ The balls' tax share is $3.20 and the cap's $1.24. One ball refunds $20.00 + $1.
 when every unit is in a request) and `returns[]` (`toOrderHistoryItem`). The page shows "Return"
 only when `returnableQuantity > 0`; the return form lists each returnable product with a checkbox
 and a quantity, and a reason (`frontend/src/pages/customer/ReturnForm.tsx`). Under each product it
-shows Requested, Received, Refunded $X on a date, or Rejected with the reason, and after the deadline
+shows Requested, Received, Refunded $X on a date, or Rejected with the reason, each with its split
+("$20.00 + tax $1.60 = $21.60", from `priceTotal` and `taxShare`), and after the deadline
 "Returns closed on <date>" (`frontend/src/utils/returns.ts`).
 
 ### `GET /api/staff/returns?status=` (sales manager only)
