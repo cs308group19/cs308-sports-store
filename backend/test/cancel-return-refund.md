@@ -225,6 +225,18 @@ purchase, each product with "Price paid", the amounts, who approved or rejected 
 asks on the page first; the toast says only what the server answered, a 409 shows the server's
 message, and the list is loaded again after every action.
 
+- The Refund cell shows the amount, and below it in small muted text the split
+  ("$110.00 + $8.80 tax"). It has its own class, `refund-total-cell`: the old class
+  `refund-amount` also matched an older global flex rule that pushed the two together.
+- The email goes out just after the server answers, so the answer never has `emailSentAt` yet.
+  Right after an approve or reject the row says "Sending email…" (`emailLine(row, justDecided)`),
+  the page looks again 2 seconds later, then shows "Email sent <time>", or "Email not sent" if it
+  really failed.
+- The page reloads quietly every 10 seconds while the tab is visible, so a customer's new return
+  appears without a refresh. It never reloads while a confirm box is open or a save is running
+  (`quietReloadAllowed` in `frontend/src/utils/refunds.ts`), a failed quiet reload keeps the rows
+  on screen, and the selected tab stays.
+
 ### Revenue report
 
 Not changed. Cancelled orders drop out of the revenue report (`sales-analytics.service.ts` excludes

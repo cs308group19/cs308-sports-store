@@ -6,7 +6,9 @@ import {
   decisionLine,
   doneMessage,
   emailLine,
+  emailStillSending,
   filterReturns,
+  quietReloadAllowed,
   refundActions,
 } from "./refunds";
 
@@ -78,5 +80,29 @@ describe("refund page rules", () => {
     expect(emailLine(refunded)).toBe("Email not sent");
     expect(emailLine({ ...refunded, emailSentAt: "2026-12-05T07:01:00.000Z" })).toBe("Email sent 5 Dec 2026, 10:01");
     expect(decisionLine(row({ status: "rejected", resolvedBy: "Sam Sales" }))).toBe("Rejected by Sam Sales");
+  });
+
+  it("says Sending email… only for the request just decided, until the email is sent", () => {
+    const refunded = row({ status: "refunded" });
+    expect(emailLine(refunded, true)).toBe("Sending email…");
+    expect(emailLine(refunded)).toBe("Email not sent");
+    expect(emailLine({ ...refunded, emailSentAt: "2026-12-05T07:01:00.000Z" }, true)).toBe(
+      "Email sent 5 Dec 2026, 10:01",
+    );
+    expect(emailLine(row({ status: "received" }), true)).toBeNull();
+  });
+
+  it("checks the email again only after an approval or rejection answered without a sent time", () => {
+    expect(emailStillSending(row({ status: "refunded" }))).toBe(true);
+    expect(emailStillSending(row({ status: "rejected" }))).toBe(true);
+    expect(emailStillSending(row({ status: "refunded", emailSentAt: "2026-12-05T07:01:00.000Z" }))).toBe(false);
+    expect(emailStillSending(row({ status: "received" }))).toBe(false);
+  });
+
+  it("reloads quietly only while visible, with no confirm box open and no save running", () => {
+    expect(quietReloadAllowed({ hidden: false, confirming: false, saving: false })).toBe(true);
+    expect(quietReloadAllowed({ hidden: true, confirming: false, saving: false })).toBe(false);
+    expect(quietReloadAllowed({ hidden: false, confirming: true, saving: false })).toBe(false);
+    expect(quietReloadAllowed({ hidden: false, confirming: false, saving: true })).toBe(false);
   });
 });

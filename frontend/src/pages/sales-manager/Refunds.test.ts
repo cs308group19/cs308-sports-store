@@ -88,7 +88,8 @@ describe("Refunds", () => {
     expect(html).toContain("RLY-9");
     expect(html).toContain("4 days since purchase");
     expect(html).toContain("2 × Price paid $16.00 = $32.00 · tax $2.56 · $34.56");
-    expect(html).toContain("$32.00 + tax $2.56");
+    expect(html).toContain('<td class="refund-total-cell"><b>$34.56</b><small>$32.00 + $2.56 tax</small></td>');
+    expect(html).not.toContain('class="refund-amount"');
     expect(html).toContain("Requested");
   });
 
@@ -113,5 +114,20 @@ describe("Refunds", () => {
     );
     expect(html).toContain("Approved by Sam Sales");
     expect(html).toContain("Email sent 5 Dec 2026, 10:01");
+  });
+
+  it("says the email is being sent right after the decision, and not sent later", () => {
+    const decided = request({ status: "refunded", resolvedBy: "Sam Sales", emailSentAt: null });
+    const row = (justDecided: boolean) =>
+      renderToStaticMarkup(
+        createElement(
+          "table",
+          null,
+          createElement("tbody", null, createElement(RefundRow, { row: decided, actions: null, justDecided })),
+        ),
+      );
+    expect(row(true)).toContain("Sending email…");
+    expect(row(false)).toContain("Email not sent");
+    expect(row(false)).not.toContain("Sending email…");
   });
 });

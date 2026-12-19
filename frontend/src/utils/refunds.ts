@@ -113,8 +113,30 @@ export function decisionLine(row: Pick<StaffReturn, "status" | "resolvedBy" | "r
   return `${verb}${who}${when}`;
 }
 
-/** Whether the customer's email went out, once the request is decided. */
-export function emailLine(row: Pick<StaffReturn, "status" | "emailSentAt">): string | null {
+/**
+ * Whether the customer's email went out, once the request is decided. The email is sent just after
+ * the server answers, so right after an approval or rejection (`justDecided`) a missing sent time
+ * means "Sending email…", not "Email not sent".
+ */
+export function emailLine(row: Pick<StaffReturn, "status" | "emailSentAt">, justDecided = false): string | null {
   if (row.status !== "refunded" && row.status !== "rejected") return null;
-  return row.emailSentAt ? `Email sent ${formatDateTime(row.emailSentAt)}` : "Email not sent";
+  if (row.emailSentAt) return `Email sent ${formatDateTime(row.emailSentAt)}`;
+  return justDecided ? "Sending email…" : "Email not sent";
+}
+
+/** The answer to an approve or reject whose email has not gone out yet: check again shortly. */
+export function emailStillSending(saved: Pick<StaffReturn, "status" | "emailSentAt">): boolean {
+  return (saved.status === "refunded" || saved.status === "rejected") && saved.emailSentAt === null;
+}
+
+/** How often the Refund requests page reloads quietly, and when it checks a new email again. */
+export const REFUNDS_REFRESH_MS = 10_000;
+export const EMAIL_CHECK_MS = 2_000;
+
+/**
+ * The page reloads quietly only while the tab is visible and the manager is not in the middle of
+ * something: no confirm box open (a reason may be half typed) and no save running.
+ */
+export function quietReloadAllowed(page: { hidden: boolean; confirming: boolean; saving: boolean }): boolean {
+  return !page.hidden && !page.confirming && !page.saving;
 }

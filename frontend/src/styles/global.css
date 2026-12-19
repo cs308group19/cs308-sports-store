@@ -5381,9 +5381,20 @@ html[data-tab-hidden="true"] *::after {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.dashboard .refund-amount {
+/* SCRUM-46. The Refund cell: the amount, then its split below. Its own class, because
+   .refund-amount also matches an older flex rule that pushed the two together. */
+.dashboard .refund-total-cell {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.dashboard .refund-total-cell b,
+.dashboard .refund-total-cell small {
+  display: block;
+}
+.dashboard .refund-total-cell small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
 }
 .dashboard .refund-confirm {
   display: flex;

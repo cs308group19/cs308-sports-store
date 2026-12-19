@@ -18,13 +18,17 @@ import {
   countByTab,
   decisionLine,
   doneMessage,
+  EMAIL_CHECK_MS,
   emailLine,
+  emailStillSending,
   filterReturns,
   formatDateTime,
   REFUND_TABS,
   type RefundAction,
   refundActions,
+  REFUNDS_REFRESH_MS,
   type RefundTab,
+  quietReloadAllowed,
   RETURN_STATUS_LABEL,
   returnStatusClass,
 } from "../../utils/refunds";
@@ -105,10 +109,21 @@ export function RefundActions({
   );
 }
 
-/** One request: customer, order, the returned items with the price paid, amounts and status. */
-export function RefundRow({ row, actions }: { row: StaffReturn; actions: React.ReactNode }) {
+/**
+ * One request: customer, order, the returned items with the price paid, amounts and status.
+ * `justDecided` is true for the request the manager has just approved or rejected.
+ */
+export function RefundRow({
+  row,
+  actions,
+  justDecided = false,
+}: {
+  row: StaffReturn;
+  actions: React.ReactNode;
+  justDecided?: boolean;
+}) {
   const decision = decisionLine(row);
-  const email = emailLine(row);
+  const email = emailLine(row, justDecided);
   return (
     <tr>
       <td>
@@ -139,10 +154,10 @@ export function RefundRow({ row, actions }: { row: StaffReturn; actions: React.R
         </ul>
         <small className="refund-meta">Reason: {row.reason}</small>
       </td>
-      <td className="refund-amount">
+      <td className="refund-total-cell">
         <b>{money(row.refundAmount)}</b>
-        <small className="refund-meta">
-          {money(row.itemsTotal)} + tax {money(row.taxTotal)}
+        <small>
+          {money(row.itemsTotal)} + {money(row.taxTotal)} tax
         </small>
       </td>
       <td>
@@ -172,15 +187,20 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
   } | null>(null);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
+  /** The request just approved or rejected whose email had not gone out when the server answered. */
+  const [justDecided, setJustDecided] = useState<string | null>(null);
+  const emailCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(false);
 
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      clearTimeout(emailCheck.current);
     };
   }, []);
 
+  /** A quiet load keeps the rows on screen: no skeleton, and a failure changes nothing. */
   const load = useCallback(
     async (options: { quiet?: boolean } = {}) => {
       if (!options.quiet) setState({ kind: "loading" });
@@ -190,7 +210,7 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
         setRows(fresh);
         setState({ kind: "ready" });
       } catch (error) {
-        if (mounted.current) {
+        if (mounted.current && !options.quiet) {
           setState({
             kind: "error",
             message: refundErrorMessage(error, "Could not load the refund requests. Please try again."),
@@ -205,6 +225,30 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
     void load();
   }, [load]);
 
+  // New requests from customers appear without a refresh: a quiet reload every 10 seconds, never
+  // while a confirm box is open or a save is running. The selected tab stays as it is.
+  const isConfirming = confirming !== null;
+  const isSaving = saving !== null;
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (quietReloadAllowed({ hidden: document.hidden, confirming: isConfirming, saving: isSaving })) {
+        void load({ quiet: true });
+      }
+    }, REFUNDS_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [isConfirming, isSaving, load]);
+
+  /** The email goes out just after the answer: show "Sending email…", then look again in 2 s. */
+  function checkEmailSoon(saved: StaffReturn) {
+    if (!emailStillSending(saved)) return;
+    setJustDecided(saved.id);
+    clearTimeout(emailCheck.current);
+    emailCheck.current = setTimeout(async () => {
+      await load({ quiet: true });
+      if (mounted.current) setJustDecided(null);
+    }, EMAIL_CHECK_MS);
+  }
+
   async function run(row: StaffReturn, action: RefundAction) {
     setSaving(row.id);
     try {
@@ -214,7 +258,10 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
           : action === "approve"
             ? await approveRefund(row.id, userId)
             : await rejectReturn(row.id, reason.trim(), userId);
-      if (mounted.current) notify(doneMessage(saved));
+      if (mounted.current) {
+        notify(doneMessage(saved));
+        checkEmailSoon(saved);
+      }
     } catch (error) {
       // A 409 says why (for example someone else has just approved it).
       if (mounted.current) notify(refundErrorMessage(error, "Could not save the change. Please try again."));
@@ -293,6 +340,7 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
                     <RefundRow
                       key={row.id}
                       row={row}
+                      justDecided={justDecided === row.id}
                       actions={
                         <RefundActions
                           row={row}
