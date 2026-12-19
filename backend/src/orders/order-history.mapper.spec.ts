@@ -14,6 +14,7 @@ describe('toOrderHistoryItem', () => {
     totalAmount: '291.50',
     createdAt: new Date('2026-11-20T09:30:00.000Z'),
     invoice: null,
+    deliveries: [{ status: 'in_transit' }],
     items: [
       {
         id: 21n,
@@ -40,6 +41,9 @@ describe('toOrderHistoryItem', () => {
       placedAt: '2026-11-20T09:30:00.000Z',
       status: 'in_transit',
       total: 291.5,
+      cancellable: false,
+      // Bought on 20 November in Istanbul: returns close at 00:00 Istanbul on 21 December.
+      returnDeadline: '2026-12-20T21:00:00.000Z',
       invoiceId: null,
       items: [
         {
@@ -54,6 +58,8 @@ describe('toOrderHistoryItem', () => {
           unitPricePaid: 145.75,
           lineTotal: 291.5,
           delivered: false,
+          returnableQuantity: 0,
+          returns: [],
           review: null,
         },
       ],
@@ -66,6 +72,27 @@ describe('toOrderHistoryItem', () => {
       expect(toOrderHistoryItem(record({ status })).status).toBe(status);
     },
   );
+
+  it('can be cancelled only while the order and every delivery are processing', () => {
+    const cancellable = (
+      status: string,
+      deliveries: OrderHistoryRecord['deliveries'],
+    ) => toOrderHistoryItem(record({ status, deliveries })).cancellable;
+
+    expect(
+      cancellable('processing', [
+        { status: 'processing' },
+        { status: 'processing' },
+      ]),
+    ).toBe(true);
+    expect(
+      cancellable('processing', [
+        { status: 'processing' },
+        { status: 'in_transit' },
+      ]),
+    ).toBe(false);
+    expect(cancellable('cancelled', [{ status: 'cancelled' }])).toBe(false);
+  });
 
   it('uses the name stored on the order, not the current product name', () => {
     const item = toOrderHistoryItem(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { DiscountDetails } from "../../components/ui/DiscountDetails";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -8,26 +8,73 @@ import { Tracker } from "../../components/ui/Tracker";
 import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { money } from "../../utils/format";
 import {
+  cancelOrder,
+  fetchOrderHistory,
   ORDER_STATUS_LABEL,
   orderErrorMessage,
   orderLineImage,
   trackerStep,
 } from "../../services/orderApi";
 import { formatInvoiceDate } from "../../utils/invoiceFormat";
+import { cancelledMessage, cancelQuestion, canCancel } from "../../utils/orderActions";
 import { productStub } from "../../utils/productStub";
 import type { OrderHistoryItem, OrderHistoryLine } from "../../types/orderHistory";
 import type { Product } from "../../types/models";
 import { watchOrderHistory } from "./watchOrderHistory";
 
+/**
+ * SCRUM-44. "Cancel order", shown only when the server says the order can be cancelled. The first
+ * click asks on the page itself (no browser dialog); "Yes, cancel order" sends the cancel.
+ */
+export function CancelOrderControl({
+  order,
+  confirming,
+  busy,
+  onAsk,
+  onConfirm,
+  onKeep,
+}: {
+  order: Pick<OrderHistoryItem, "orderNumber" | "total" | "cancellable">;
+  confirming: boolean;
+  busy: boolean;
+  onAsk: () => void;
+  onConfirm: () => void;
+  onKeep: () => void;
+}) {
+  if (!canCancel(order)) return null;
+  if (!confirming) {
+    return (
+      <Button variant="outline" onClick={onAsk}>
+        Cancel order
+      </Button>
+    );
+  }
+  return (
+    <div className="order-confirm" role="group" aria-label={`Cancel order ${order.orderNumber}`}>
+      <p>{cancelQuestion(order)}</p>
+      <span className="button-group">
+        <Button variant="dark" disabled={busy} onClick={onConfirm}>
+          {busy ? "Cancelling..." : "Yes, cancel order"}
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={onKeep}>
+          Keep order
+        </Button>
+      </span>
+    </div>
+  );
+}
+
 /** SCRUM-27. The customer's orders, newest first, each with its status, products and invoice. */
 export function Orders({
   customerId,
+  notify,
   onOpenInvoice,
   onShop,
   openProduct,
   onReview,
 }: {
   customerId: string;
+  notify: (message: string) => void;
   onOpenInvoice: (invoiceId: string) => void;
   onShop: () => void;
   openProduct: (p: Product) => void;
@@ -36,6 +83,17 @@ export function Orders({
   const [orders, setOrders] = useState<OrderHistoryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** The order waiting for "Yes, cancel order", and the one being cancelled. */
+  const [confirming, setConfirming] = useState<OrderHistoryItem["id"] | null>(null);
+  const [cancelling, setCancelling] = useState<OrderHistoryItem["id"] | null>(null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     setError(null);
@@ -44,6 +102,41 @@ export function Orders({
       setError(orderErrorMessage(caught));
     });
   }, [customerId, attempt]);
+
+  /**
+   * Loads the list again after an action. The background refresh stops once no order is open, so a
+   * change made from this page is reloaded here. A failed reload keeps the list on screen.
+   */
+  async function reload() {
+    try {
+      const fresh = await fetchOrderHistory(customerId);
+      if (mounted.current) setOrders(fresh);
+    } catch {
+      // The list on screen stays; the next visit loads it again.
+    }
+  }
+
+  async function cancel(order: OrderHistoryItem) {
+    setCancelling(order.id);
+    try {
+      const result = await cancelOrder(order.id, customerId);
+      if (!mounted.current) return;
+      setOrders((current) =>
+        current?.map((row) => (row.id === order.id ? { ...row, status: result.status, cancellable: false } : row)) ??
+        current,
+      );
+      notify(cancelledMessage(result));
+    } catch (caught) {
+      // A 409 explains why (for example an item has just shipped).
+      if (mounted.current) notify(orderErrorMessage(caught));
+    } finally {
+      if (mounted.current) {
+        setConfirming(null);
+        setCancelling(null);
+      }
+      void reload();
+    }
+  }
 
   return (
     <div className="page orders-page">
@@ -154,11 +247,21 @@ export function Orders({
                 ))}
               </div>
 
-              {order.invoiceId != null && (
-                <Button variant="outline" onClick={() => onOpenInvoice(String(order.invoiceId))}>
-                  View invoice
-                </Button>
-              )}
+              <div className="order-actions">
+                {order.invoiceId != null && (
+                  <Button variant="outline" onClick={() => onOpenInvoice(String(order.invoiceId))}>
+                    View invoice
+                  </Button>
+                )}
+                <CancelOrderControl
+                  order={order}
+                  confirming={confirming === order.id}
+                  busy={cancelling === order.id}
+                  onAsk={() => setConfirming(order.id)}
+                  onConfirm={() => void cancel(order)}
+                  onKeep={() => setConfirming(null)}
+                />
+              </div>
             </article>
           );
         })}

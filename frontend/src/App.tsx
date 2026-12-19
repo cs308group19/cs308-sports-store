@@ -624,6 +624,7 @@ export default function App() {
         <Orders
           key={user.id}
           customerId={user.id}
+          notify={notify}
           onOpenInvoice={(invoiceId) => navigate("invoice", { id: invoiceId, customerId: user.id })}
           onShop={() => navigate("shop")}
           openProduct={openProduct}

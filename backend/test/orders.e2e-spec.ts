@@ -37,6 +37,7 @@ describe('Order history (e2e)', () => {
     totalAmount: '236.52',
     createdAt: new Date(createdAt),
     invoice: { id: id + 100n },
+    deliveries: [],
     items: [
       {
         id: id * 10n,

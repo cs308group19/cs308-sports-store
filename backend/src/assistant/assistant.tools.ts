@@ -8,6 +8,7 @@ import {
 import { isDatabaseId } from '../common/id.js';
 import type { Env } from '../config/env.js';
 import { OrderHistoryService } from '../orders/order-history.service.js';
+import { RETURN_WINDOW_DAYS } from '../orders/return-window.js';
 import { ProductDetailService } from '../products/product-detail.service.js';
 import type { ProductSummaryResponse } from '../products/product-detail.types.js';
 import { ProductListService } from '../products/product-list.service.js';
@@ -18,7 +19,6 @@ import type { GeminiFunctionDeclaration } from './gemini.types.js';
 
 export const MAX_SEARCH_RESULTS = 6;
 export const MAX_ORDERS = 5;
-export const RETURN_WINDOW_DAYS = 30;
 
 /** Who is chatting. Decided from the session, never from anything the model or the user sends. */
 export interface ToolContext {

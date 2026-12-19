@@ -216,6 +216,33 @@ describe('toInvoiceResponse', () => {
     expect(failedOnly.payment).toBeNull();
   });
 
+  it('keeps the card details of a cancelled order whose payment was refunded (SCRUM-44)', () => {
+    const refunded = toInvoiceResponse(
+      makeInvoiceRecord(
+        {},
+        {
+          status: 'cancelled',
+          payments: [
+            {
+              status: 'refunded',
+              currency: 'USD',
+              cardBrand: 'Visa',
+              cardLast4: '4242',
+              transactionRef: 'TXN-1',
+              processedAt: null,
+            },
+          ],
+        },
+      ),
+    );
+    expect(refunded.status).toBe('cancelled');
+    expect(refunded.paid).toBe(true);
+    expect(refunded.payment).toMatchObject({
+      cardBrand: 'Visa',
+      cardLast4: '4242',
+    });
+  });
+
   it('exposes only the last four digits of the card', () => {
     const json = JSON.stringify(toInvoiceResponse(makeInvoiceRecord()));
     expect(json).toContain('"cardLast4":"4242"');

@@ -1,0 +1,154 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { createTestJwt } from './helpers/jwt.js';
+import { createReturnsDb } from './helpers/returns-db.js';
+import { AppModule } from '../src/app.module.js';
+import { configureApp } from '../src/app.setup.js';
+import { JWKS } from '../src/auth/jwks.js';
+import { MAIL_TRANSPORT } from '../src/mail/mail.transport.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js';
+
+/**
+ * SCRUM-44. POST /api/me/orders/:id/cancel through the real guards, validation and routing, with
+ * the in-memory tables of helpers/returns-db.ts.
+ */
+describe('Order cancel (e2e)', () => {
+  let app: INestApplication;
+  let sign: Awaited<ReturnType<typeof createTestJwt>>['sign'];
+  const OWNER = 'customer-1';
+  const OTHER = 'customer-2';
+  const people = [
+    { id: OWNER, email: 'owner@example.invalid' },
+    { id: OTHER, email: 'other@example.invalid' },
+    { id: 'product-manager', role: 'product_manager' as const },
+    { id: 'sales-manager', role: 'sales_manager' as const },
+    { id: 'support-agent', role: 'support_agent' as const },
+  ];
+  let db = createReturnsDb(people);
+  const sendMail = vi.fn();
+
+  beforeAll(async () => {
+    const jwt = await createTestJwt();
+    sign = jwt.sign;
+    // The app keeps the prisma object it was given, so each test swaps the tables behind it.
+    const prisma = new Proxy(
+      {},
+      {
+        get: (_target, key) => (db.prisma as Record<PropertyKey, unknown>)[key],
+      },
+    );
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(JWKS)
+      .useValue(jwt.jwks)
+      .overrideProvider(PrismaService)
+      .useValue(prisma)
+      .overrideProvider(SupabaseAdminService)
+      .useValue({ auth: {} })
+      .overrideProvider(MAIL_TRANSPORT)
+      .useValue({ sendMail })
+      .compile();
+    app = moduleRef.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  let orderId: bigint;
+  beforeEach(() => {
+    db = createReturnsDb(people);
+    orderId = db.addOrder({
+      userId: OWNER,
+      items: [{ productId: 3n, quantity: 2, unitPricePaid: '20.00' }],
+    }).order.id;
+    sendMail.mockReset();
+    sendMail.mockImplementation(({ to }: { to: { address: string } }) =>
+      Promise.resolve({ accepted: [to.address] }),
+    );
+  });
+
+  const server = () => request(app.getHttpServer());
+  const as = async (sub: string) => `Bearer ${await sign({ sub })}`;
+  const cancel = (id: string | bigint) =>
+    server().post(`/api/me/orders/${id}/cancel`);
+
+  it('answers 401 without a token', async () => {
+    const res = await cancel(orderId);
+    expect(res.status).toBe(401);
+  });
+
+  it.each(['product-manager', 'sales-manager', 'support-agent'])(
+    'answers 403 to the %s',
+    async (who) => {
+      const res = await cancel(orderId).set('Authorization', await as(who));
+      expect(res.status).toBe(403);
+      expect(db.tables.orders[0].status).toBe('processing');
+    },
+  );
+
+  it('answers 400 to an id that is not a number', async () => {
+    const res = await cancel('abc').set('Authorization', await as(OWNER));
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Invalid order id.');
+  });
+
+  it.each([
+    ['someone else’s order', OTHER, undefined],
+    ['an unknown order', OWNER, 999n],
+  ])('answers 404 to %s', async (_case, who, id) => {
+    const res = await cancel(id ?? orderId).set('Authorization', await as(who));
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Order not found.');
+    expect(db.tables.orders[0].status).toBe('processing');
+  });
+
+  it('answers 409 with the reason when an item has shipped', async () => {
+    db.tables.deliveries[0].status = 'in_transit';
+    const res = await cancel(orderId).set('Authorization', await as(OWNER));
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain('already shipped');
+    expect(db.tables.orders[0].status).toBe('processing');
+  });
+
+  it('answers 200 to the owner, refunds the order total and emails once after the commit', async () => {
+    const res = await cancel(orderId).set('Authorization', await as(OWNER));
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    // 2 × $20.00 = $40.00, tax $3.20, delivery $8.00.
+    expect(res.body).toMatchObject({
+      orderNumber: `RLY-TEST${orderId}`,
+      status: 'cancelled',
+      refundedAmount: 51.2,
+      paymentStatus: 'refunded',
+    });
+    await vi.waitFor(() =>
+      expect(db.tables.notifications[0].emailedAt).toBeInstanceOf(Date),
+    );
+    expect(sendMail).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        to: { name: '', address: 'owner@example.invalid' },
+        subject: `Your order RLY-TEST${orderId} was cancelled`,
+      }),
+    );
+    expect(sendMail.mock.calls[0][0].text).toContain('Refunded amount: $51.20');
+
+    const again = await cancel(orderId).set('Authorization', await as(OWNER));
+    expect(again.status).toBe(409);
+    expect(sendMail).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the cancel when the email fails', async () => {
+    sendMail.mockRejectedValueOnce(new Error('SMTP down'));
+    const res = await cancel(orderId).set('Authorization', await as(OWNER));
+
+    expect(res.status).toBe(200);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+    expect(db.tables.orders[0].status).toBe('cancelled');
+    expect(db.tables.notifications[0].emailedAt).toBeNull();
+  });
+});

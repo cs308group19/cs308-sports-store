@@ -31,6 +31,7 @@ describe('OrderHistoryService', () => {
     expect(Object.keys(query.select).sort()).toEqual(
       [
         'createdAt',
+        'deliveries',
         'id',
         'invoice',
         'items',
@@ -40,6 +41,8 @@ describe('OrderHistoryService', () => {
       ].sort(),
     );
     expect(query.select.invoice).toEqual({ select: { id: true } });
+    // Every delivery of the order, whatever its status, decides whether it can be cancelled.
+    expect(query.select.deliveries).toEqual({ select: { status: true } });
     expect(query.select.items.select).toMatchObject({
       id: true,
       productModel: true,
@@ -85,6 +88,7 @@ describe('OrderHistoryService', () => {
         totalAmount: '50.00',
         createdAt: new Date('2026-11-01T00:00:00.000Z'),
         invoice: { id: 9n },
+        deliveries: [],
         items: [
           {
             id: 40n,
