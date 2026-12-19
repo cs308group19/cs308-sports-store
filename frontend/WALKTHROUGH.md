@@ -63,10 +63,14 @@ There is no router library. `App.tsx` keeps one piece of state, `view`, and draw
 - `pageOf(location)` turns an address into a page when the app starts or on Back:
   `/auth` opens `"login"`, `/support/requests` opens `"support-requests"`,
   `/support/requests/<id>` opens `"support-request"` (see `utils/supportRoutes.ts`), `/guides/<slug>` opens `"guide"`
-  (an unknown slug opens home), and anything else opens `"home"`.
+  (an unknown slug opens home), `/notifications`, `/orders` and `/returns` open
+  `"discount-notifications"`, `"orders"` and `"returns"` (`ownPath(view)` gives these addresses
+  back), and anything else opens `"home"`.
 - `navigate(next)` in `App.tsx` changes the page. It sends guests to the login page first for
-  checkout, orders, the profile and staff pages, pushes the new address with
+  checkout, orders, returns, the profile and staff pages, pushes the new address with
   `window.history.pushState`, and scrolls to the top.
+- A guest who opens `/orders` or `/returns` directly is sent to the login page once, when the
+  session has loaded, and comes back to that page after signing in (`returnTo`).
 
 ```
  address (/guides/first-running-shoe)
@@ -137,7 +141,7 @@ toast through the `notify` prop that `App.tsx` passes down. If a page crashes wh
 **How staff pages are protected in the browser:**
 
 1. `navigate()` sends a guest or a customer who asks for a `staffViews` page to the login page.
-2. An effect in `App.tsx` leaves a staff page, orders or the profile if the session ends.
+2. An effect in `App.tsx` leaves a staff page, orders, returns or the profile if the session ends.
 3. The Header only shows `roleNav[role]`, so a customer never sees a staff link.
 
 This is only for a good experience. **The backend checks the token and the role again on every

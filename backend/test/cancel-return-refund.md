@@ -58,7 +58,8 @@ so a cancelled order's invoice still shows the card it was paid with and still l
 The Orders page (`frontend/src/pages/customer/Orders.tsx`) shows "Cancel order" only when
 `cancellable` is true (`canCancel` in `frontend/src/utils/orderActions.ts`), asks on the page
 ("Cancel this order? Your payment of $X will be refunded."), and after the answer shows a toast made
-only from the server's answer, then loads the list again.
+only from the server's answer, then loads the list again. A cancelled order shows no Cancel, Return
+or Write a review button (`canCancel`, `canReturn`, `canReview`).
 
 ### `POST /api/me/orders/:id/returns` (customers only, own orders only)
 
@@ -122,9 +123,45 @@ The balls' tax share is $3.20 and the cap's $1.24. One ball refunds $20.00 + $1.
 when every unit is in a request) and `returns[]` (`toOrderHistoryItem`). The page shows "Return"
 only when `returnableQuantity > 0`; the return form lists each returnable product with a checkbox
 and a quantity, and a reason (`frontend/src/pages/customer/ReturnForm.tsx`). Under each product it
-shows Requested, Received, Refunded $X on a date, or Rejected with the reason, each with its split
-("$20.00 + tax $1.60 = $21.60", from `priceTotal` and `taxShare`), and after the deadline
-"Returns closed on <date>" (`frontend/src/utils/returns.ts`).
+shows one block per return (see "Customer pages" below), and after the deadline "Returns closed on
+<date>" (`frontend/src/utils/returns.ts`).
+
+### Customer pages
+
+One table of words, `RETURN_WORDING` in `frontend/src/utils/returns.ts`, is used on every customer
+page:
+
+| status | badge | line under it |
+| --- | --- | --- |
+| requested | Return pending | Waiting for the store to receive it |
+| received | Return received | The store has it. The refund is being reviewed |
+| refunded | Refunded | $59.40 refunded on December 19, 2026 |
+| rejected | Return rejected | the store's reason in quotes, or "The store could not accept this return." |
+
+- **My orders** (`LineReturns` in `frontend/src/pages/customer/Orders.tsx`): under each product, a
+  badge, the line, "Refund for this item: $59.40" (not for a rejected return) and small muted text
+  "1 item · includes $4.40 tax · Ref. RET-...". The amounts are this line's part of the return
+  (`OrderHistoryReturn`). The order card says "1 return in progress" under its status
+  (`returnsInProgress` counts distinct return ids, so one return covering two lines counts once).
+  After "Request return" the toast says "Return requested. If the store accepts it, $59.40 goes back
+  to your card." It promises nothing, because the sales manager can still reject the return.
+- **Badges** reuse the colours of the staff status pills (`.status` + `returnStatusClass`), with a
+  `return-badge` class for the 12px size and a darker green (the pill's green is 4.25:1 on its
+  background, under the 4.5:1 minimum). The status is always written out, never colour alone.
+- **My returns** (`frontend/src/pages/customer/Returns.tsx`, account menu → My returns): every
+  return of the customer from `GET /api/me/returns`, newest first, as a card with the badge, the
+  line, each product with "× quantity" and "Paid $55.00 each", "Refund total" with its tax,
+  "Requested <date>", the customer's reason, the order number (a button to My orders) and the
+  reference. No backend change was needed.
+- **Addresses.** My orders is `/orders` and My returns is `/returns` (`ownPath` and `pageOf` in
+  `frontend/src/app/navigation.ts`), like `/notifications`: a reload stays on the page, Back and
+  Forward work, and a guest who opens the address signs in and comes back.
+- **Live refresh.** Both pages reload every 10 seconds, only while the tab is visible, as long as
+  something can still change without the customer doing anything: an order processing or in
+  transit, or a return requested or received (`ordersNeedRefresh` in `watchOrderHistory.ts`,
+  `returnsNeedRefresh` in `utils/returns.ts`; both use `watchList.ts`). After the customer cancels or
+  asks for a return, the page reloads at once and starts refreshing again if needed, so an approval
+  appears within about 10 seconds without a refresh.
 
 ### `GET /api/staff/returns?status=` (sales manager only)
 

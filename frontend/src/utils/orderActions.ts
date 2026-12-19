@@ -1,5 +1,5 @@
 import type { CancelOrderResult } from "../services/orderApi";
-import type { OrderHistoryItem } from "../types/orderHistory";
+import type { OrderHistoryItem, OrderHistoryLine } from "../types/orderHistory";
 import { money } from "./format";
 
 /**
@@ -20,4 +20,16 @@ export function cancelledMessage(result: CancelOrderResult): string {
   const refund =
     result.paymentStatus === "refunded" ? ` Your payment of ${money(result.refundedAmount)} was refunded.` : "";
   return `Order ${result.orderNumber} was cancelled.${refund}`;
+}
+
+/**
+ * "Write a review" or "Add a comment": for a delivered product that has no comment yet. A
+ * cancelled order shows no review button, even if the server ever said a line was delivered.
+ */
+export function canReview(
+  order: Pick<OrderHistoryItem, "status">,
+  line: Pick<OrderHistoryLine, "delivered" | "review">,
+): boolean {
+  if (order.status === "cancelled" || !line.delivered) return false;
+  return !(line.review?.hasComment ?? Boolean(line.review?.commentStatus));
 }

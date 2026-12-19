@@ -1,4 +1,4 @@
-import { apiFetch } from "../lib/api";
+import { apiFetch, assertCurrentApiUser } from "../lib/api";
 import type { CustomerReturn } from "../types/returns";
 
 export interface ReturnRequestBody {
@@ -17,4 +17,11 @@ export function requestReturn(
     body,
     expectedUserId: customerId,
   });
+}
+
+/** SCRUM-45. Every return of the signed-in customer, newest first (GET /api/me/returns). */
+export async function listMyReturns(customerId: string): Promise<CustomerReturn[]> {
+  const returns = await apiFetch<CustomerReturn[]>("/me/returns", { expectedUserId: customerId });
+  await assertCurrentApiUser(customerId);
+  return returns;
 }

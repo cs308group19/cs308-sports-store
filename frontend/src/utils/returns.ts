@@ -1,8 +1,9 @@
 import type { ReturnRequestBody } from "../services/returnApi";
 import type { OrderHistoryItem, OrderHistoryLine, OrderHistoryReturn } from "../types/orderHistory";
-import type { CustomerReturn } from "../types/returns";
+import type { CustomerReturn, ReturnStatus } from "../types/returns";
 import { money } from "./format";
 import { formatInvoiceDate } from "./invoiceFormat";
+import { returnStatusClass } from "./refunds";
 
 export const MAX_REASON_LENGTH = 1000;
 
@@ -30,29 +31,84 @@ export function returnsClosedText(
   return `Returns closed on ${formatInvoiceDate(order.returnDeadline)}`;
 }
 
-/** "$20.00 + tax $1.60 = $21.60": the price paid for the units, their tax share and the total. */
-export function refundSplitText(entry: Pick<OrderHistoryReturn, "priceTotal" | "taxShare" | "refundAmount">): string {
-  return `${money(entry.priceTotal)} + tax ${money(entry.taxShare)} = ${money(entry.refundAmount)}`;
+/** What the wording of a return needs: its status, amount, refund date and the store's reason. */
+type ReturnWordingInput = Pick<OrderHistoryReturn, "status" | "refundAmount" | "refundedAt" | "rejectionReason">;
+
+/**
+ * The customer's words for each return status, used on My orders and My returns: the badge, and
+ * the line under it. The staff page keeps its own tab labels (Requested, Received, ...).
+ */
+export const RETURN_WORDING: Record<ReturnStatus, { badge: string; line: (entry: ReturnWordingInput) => string }> = {
+  requested: {
+    badge: "Return pending",
+    line: () => "Waiting for the store to receive it",
+  },
+  received: {
+    badge: "Return received",
+    line: () => "The store has it. The refund is being reviewed",
+  },
+  refunded: {
+    badge: "Refunded",
+    line: (entry) =>
+      entry.refundedAt
+        ? `${money(entry.refundAmount)} refunded on ${formatInvoiceDate(entry.refundedAt)}`
+        : `${money(entry.refundAmount)} refunded`,
+  },
+  rejected: {
+    badge: "Return rejected",
+    line: (entry) =>
+      entry.rejectionReason ? `“${entry.rejectionReason}”` : "The store could not accept this return.",
+  },
+};
+
+/** The badge's classes: the colours of the staff status pills, in the larger customer size. */
+export function returnBadgeClass(status: ReturnStatus): string {
+  return `status return-badge ${returnStatusClass(status)}`;
 }
 
-/** One return of a line in words: Requested, Received, Refunded $X on <date> or Rejected: reason. */
-export function returnStatusText(entry: OrderHistoryReturn): string {
-  const units = `${entry.quantity} × ${entry.returnNumber}`;
-  const split = `${units}: ${refundSplitText(entry)}`;
-  switch (entry.status) {
-    case "requested":
-      return `Return requested (${split})`;
-    case "received":
-      return `Return received by the store (${split})`;
-    case "refunded":
-      return entry.refundedAt
-        ? `Refunded ${money(entry.refundAmount)} on ${formatInvoiceDate(entry.refundedAt)} (${split})`
-        : `Refunded ${money(entry.refundAmount)} (${split})`;
-    case "rejected":
-      return entry.rejectionReason
-        ? `Return rejected: ${entry.rejectionReason} (${units})`
-        : `Return rejected (${units})`;
+/** Still open: the store has not refunded or rejected it yet. */
+export function isReturnInProgress(entry: Pick<OrderHistoryReturn, "status">): boolean {
+  return entry.status === "requested" || entry.status === "received";
+}
+
+/** "Refund for this item: $59.40", or null for a rejected return (nothing is refunded). */
+export function lineRefundText(entry: Pick<OrderHistoryReturn, "status" | "refundAmount">): string | null {
+  return entry.status === "rejected" ? null : `Refund for this item: ${money(entry.refundAmount)}`;
+}
+
+/** "1 item" or "2 items". */
+export function itemCountText(quantity: number): string {
+  return quantity === 1 ? "1 item" : `${quantity} items`;
+}
+
+/** The small print under a return on My orders: "1 item · includes $4.40 tax · Ref. RET-1". */
+export function returnDetailsText(entry: Pick<OrderHistoryReturn, "quantity" | "taxShare" | "returnNumber">): string {
+  return `${itemCountText(entry.quantity)} · includes ${money(entry.taxShare)} tax · Ref. ${entry.returnNumber}`;
+}
+
+/**
+ * How many returns of an order are still open. One return can cover several lines of the order,
+ * so returns are counted by their id, not by line.
+ */
+export function returnsInProgress(order: Pick<OrderHistoryItem, "items">): number {
+  const open = new Set<string>();
+  for (const line of order.items) {
+    for (const entry of line.returns) {
+      if (isReturnInProgress(entry)) open.add(entry.id);
+    }
   }
+  return open.size;
+}
+
+/** "1 return in progress" or "2 returns in progress", or null when there is none. */
+export function returnsInProgressText(count: number): string | null {
+  if (count === 0) return null;
+  return count === 1 ? "1 return in progress" : `${count} returns in progress`;
+}
+
+/** My returns keeps refreshing while any return is still waiting for the store. */
+export function returnsNeedRefresh(returns: ReadonlyArray<Pick<CustomerReturn, "status">>): boolean {
+  return returns.some(isReturnInProgress);
 }
 
 /** What the customer is filling in: the chosen lines with their quantity, and the reason. */
@@ -94,7 +150,10 @@ export function buildReturnRequest(
   return { body: { items, reason } };
 }
 
-/** The toast after a request: only what the server answered. */
+/**
+ * The toast after a request, with the amount the server saved. It promises nothing: the sales
+ * manager can still reject the return.
+ */
 export function requestedMessage(saved: CustomerReturn): string {
-  return `Return ${saved.returnNumber} requested. ${money(saved.refundAmount)} will be refunded once the sales manager approves it.`;
+  return `Return requested. If the store accepts it, ${money(saved.refundAmount)} goes back to your card.`;
 }

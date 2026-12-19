@@ -1,58 +1,32 @@
 import { fetchOrderHistory } from "../../services/orderApi";
 import type { OrderHistoryItem } from "../../types/orderHistory";
+import { isReturnInProgress } from "../../utils/returns";
+import { type ListWatcher, watchList } from "./watchList";
 
-const REFRESH_MS = 10_000;
+/**
+ * My orders keeps refreshing while something on it can still change without the customer doing
+ * anything: an order is processing or in transit, or a return is waiting for the store
+ * (requested or received).
+ */
+export function ordersNeedRefresh(orders: readonly OrderHistoryItem[]): boolean {
+  return orders.some(
+    (order) =>
+      order.status === "processing" ||
+      order.status === "in_transit" ||
+      order.items.some((line) => line.returns.some(isReturnInProgress)),
+  );
+}
 
-/** Load the list once, then refresh it while the customer can see open orders. */
+/** Load the list once, then refresh it while the customer can see something still changing. */
 export function watchOrderHistory(
   customerId: string,
   updateOrders: (orders: OrderHistoryItem[]) => void,
   showInitialError: (error: unknown) => void,
-): () => void {
-  let active = true;
-  let inFlight = false;
-  let hasOpenOrders = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  function onVisibilityChange() {
-    clearTimeout(timer);
-    if (!document.hidden) void load();
-  }
-
-  function stopRefreshing() {
-    clearTimeout(timer);
-    document.removeEventListener("visibilitychange", onVisibilityChange);
-  }
-
-  async function load(initial = false) {
-    if (!active || inFlight || (!initial && document.hidden)) return;
-    inFlight = true;
-    try {
-      const orders = await fetchOrderHistory(customerId);
-      if (!active) return;
-      hasOpenOrders = orders.some(({ status }) => status === "processing" || status === "in_transit");
-      if (hasOpenOrders && initial) {
-        document.addEventListener("visibilitychange", onVisibilityChange);
-      } else if (!hasOpenOrders) {
-        stopRefreshing();
-      }
-      updateOrders(orders);
-    } catch (error) {
-      // Keep the last successful list on screen if a background request fails.
-      if (active && initial) showInitialError(error);
-    } finally {
-      inFlight = false;
-      // The next timer starts after this request settles, including on a slow or failing network.
-      if (active && hasOpenOrders && !document.hidden) {
-        timer = setTimeout(() => void load(), REFRESH_MS);
-      }
-    }
-  }
-
-  // StrictMode can immediately clean up the first effect before the page settles.
-  queueMicrotask(() => void load(true));
-  return () => {
-    active = false;
-    stopRefreshing();
-  };
+): ListWatcher {
+  return watchList({
+    load: () => fetchOrderHistory(customerId),
+    keepRefreshing: ordersNeedRefresh,
+    update: updateOrders,
+    showInitialError,
+  });
 }

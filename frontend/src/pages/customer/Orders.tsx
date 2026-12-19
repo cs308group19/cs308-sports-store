@@ -9,7 +9,6 @@ import { cataloguePhoto } from "../../services/cataloguePhoto";
 import { money } from "../../utils/format";
 import {
   cancelOrder,
-  fetchOrderHistory,
   ORDER_STATUS_LABEL,
   orderErrorMessage,
   orderLineImage,
@@ -17,20 +16,26 @@ import {
 } from "../../services/orderApi";
 import { formatInvoiceDate } from "../../utils/invoiceFormat";
 import { requestReturn } from "../../services/returnApi";
-import { cancelledMessage, cancelQuestion, canCancel } from "../../utils/orderActions";
+import { cancelledMessage, cancelQuestion, canCancel, canReview } from "../../utils/orderActions";
 import {
   buildReturnRequest,
   canReturn,
+  lineRefundText,
   requestedMessage,
+  RETURN_WORDING,
+  returnBadgeClass,
+  returnDetailsText,
   type ReturnDraft,
   returnsClosedText,
-  returnStatusText,
+  returnsInProgress,
+  returnsInProgressText,
   startDraft,
 } from "../../utils/returns";
 import { productStub } from "../../utils/productStub";
 import type { OrderHistoryItem, OrderHistoryLine } from "../../types/orderHistory";
 import type { Product } from "../../types/models";
 import { ReturnForm } from "./ReturnForm";
+import type { ListWatcher } from "./watchList";
 import { watchOrderHistory } from "./watchOrderHistory";
 
 /**
@@ -75,7 +80,10 @@ export function CancelOrderControl({
   );
 }
 
-/** SCRUM-45. Under a product: each of its returns in words, or that returns are closed. */
+/**
+ * SCRUM-45. Under a product: one block per return (badge, what happens next, this item's refund
+ * and a small reference), or that returns are closed. The amounts are this line's part of the return.
+ */
 export function LineReturns({
   order,
   line,
@@ -89,11 +97,17 @@ export function LineReturns({
   if (line.returns.length === 0 && !closed) return null;
   return (
     <ul className="order-line-returns">
-      {line.returns.map((entry) => (
-        <li key={entry.id} className={`return-${entry.status}`}>
-          {returnStatusText(entry)}
-        </li>
-      ))}
+      {line.returns.map((entry) => {
+        const refund = lineRefundText(entry);
+        return (
+          <li key={entry.id} className="line-return">
+            <span className={returnBadgeClass(entry.status)}>{RETURN_WORDING[entry.status].badge}</span>
+            <span className="line-return-text">{RETURN_WORDING[entry.status].line(entry)}</span>
+            {refund && <b className="line-return-refund">{refund}</b>}
+            <small className="line-return-details">{returnDetailsText(entry)}</small>
+          </li>
+        );
+      })}
       {closed && <li className="return-closed">{closed}</li>}
     </ul>
   );
@@ -129,6 +143,8 @@ export function Orders({
   } | null>(null);
   const [sendingReturn, setSendingReturn] = useState(false);
   const mounted = useRef(true);
+  /** The live list: refresh() loads it again after an action and keeps it refreshing if needed. */
+  const watcher = useRef<ListWatcher | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -140,22 +156,23 @@ export function Orders({
   useEffect(() => {
     setError(null);
     setOrders(null);
-    return watchOrderHistory(customerId, setOrders, (caught) => {
+    const live = watchOrderHistory(customerId, setOrders, (caught) => {
       setError(orderErrorMessage(caught));
     });
+    watcher.current = live;
+    return () => {
+      watcher.current = null;
+      live();
+    };
   }, [customerId, attempt]);
 
   /**
-   * Loads the list again after an action. The background refresh stops once no order is open, so a
-   * change made from this page is reloaded here. A failed reload keeps the list on screen.
+   * Loads the list again after an action. The background refresh may have stopped (nothing was
+   * open), so this also starts it again when, for example, a new return now waits for the store.
+   * A failed reload keeps the list on screen.
    */
-  async function reload() {
-    try {
-      const fresh = await fetchOrderHistory(customerId);
-      if (mounted.current) setOrders(fresh);
-    } catch {
-      // The list on screen stays; the next visit loads it again.
-    }
+  function reload() {
+    watcher.current?.refresh();
   }
 
   async function cancel(order: OrderHistoryItem) {
@@ -176,7 +193,7 @@ export function Orders({
         setConfirming(null);
         setCancelling(null);
       }
-      void reload();
+      reload();
     }
   }
 
@@ -210,7 +227,7 @@ export function Orders({
       }
     } finally {
       if (mounted.current) setSendingReturn(false);
-      void reload();
+      reload();
     }
   }
 
@@ -253,6 +270,7 @@ export function Orders({
       <div className="order-list">
         {orders?.map((order) => {
           const step = trackerStep(order.status);
+          const inProgress = returnsInProgressText(returnsInProgress(order));
           return (
             <article className="order-card" key={order.id}>
               <div className="order-head">
@@ -265,6 +283,7 @@ export function Orders({
                 <div className="order-state">
                   <small>Status</small>
                   <strong className={order.status}>{ORDER_STATUS_LABEL[order.status]}</strong>
+                  {inProgress && <small className="order-returns-note">{inProgress}</small>}
                 </div>
               </div>
 
@@ -311,7 +330,7 @@ export function Orders({
                         )}
                       </span>
                     </button>
-                    {line.delivered && !(line.review?.hasComment ?? Boolean(line.review?.commentStatus)) && (
+                    {canReview(order, line) && (
                       <Button
                         type="button"
                         variant="outline"

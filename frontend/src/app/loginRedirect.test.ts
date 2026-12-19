@@ -120,6 +120,39 @@ it("keeps the address of a customer's support request", () => {
   expect(location.pathname).toBe("/support/requests/42");
 });
 
+it.each<[View, string]>([
+  ["orders", "/orders"],
+  ["returns", "/returns"],
+])("brings a customer who signed in back to %s at %s", (view, path) => {
+  const { location } = openPage();
+
+  expect(replaceSignedInLogin("Customer", view, null)).toBe(view);
+  expect(location.pathname).toBe(path);
+});
+
+it.each([
+  ["/orders", "My orders"],
+  ["/returns", "My returns"],
+])("keeps a signed-in customer on %s after a reload", (pathname, heading) => {
+  const { location, history } = openPage(pathname);
+  signInAs("Customer");
+
+  expect(renderAppAfterMount()).toContain(`<h1>${heading}</h1>`);
+  expect(location.pathname).toBe(pathname);
+  expect(history.replaceState).not.toHaveBeenCalled();
+  expect(history.pushState).not.toHaveBeenCalled();
+});
+
+it.each(["/orders", "/returns"])("asks a guest who opens %s to sign in first", (pathname) => {
+  const { location, history } = openPage(pathname);
+  auth.user = null;
+
+  expect(renderAppAfterMount()).toContain("Welcome back");
+  expect(location.pathname).toBe("/auth");
+  expect(history.replaceState).toHaveBeenCalledOnce();
+  expect(history.pushState).not.toHaveBeenCalled();
+});
+
 it("leaves an address already replaced by fresh login alone", () => {
   const { history } = openPage("/");
 

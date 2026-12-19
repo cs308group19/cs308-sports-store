@@ -3,10 +3,18 @@ import type { OrderHistoryItem, OrderHistoryLine, OrderHistoryReturn } from "../
 import {
   buildReturnRequest,
   canReturn,
+  isReturnInProgress,
+  itemCountText,
+  lineRefundText,
   requestedMessage,
+  RETURN_WORDING,
   returnableLines,
+  returnBadgeClass,
+  returnDetailsText,
   returnsClosedText,
-  returnStatusText,
+  returnsInProgress,
+  returnsInProgressText,
+  returnsNeedRefresh,
   startDraft,
 } from "./returns";
 
@@ -61,15 +69,78 @@ describe("returns", () => {
   };
 
   it.each([
-    [{ status: "requested" }, "Return requested (1 × RET-1: $20.00 + tax $1.60 = $21.60)"],
-    [{ status: "received" }, "Return received by the store (1 × RET-1: $20.00 + tax $1.60 = $21.60)"],
+    [{ status: "requested" }, "Return pending", "Waiting for the store to receive it"],
+    [{ status: "received" }, "Return received", "The store has it. The refund is being reviewed"],
     [
       { status: "refunded", refundedAt: "2026-12-05T10:00:00.000Z" },
-      "Refunded $21.60 on December 5, 2026 (1 × RET-1: $20.00 + tax $1.60 = $21.60)",
+      "Refunded",
+      "$21.60 refunded on December 5, 2026",
     ],
-    [{ status: "rejected", rejectionReason: "Used" }, "Return rejected: Used (1 × RET-1)"],
-  ] as const)("describes a return %o", (change, text) => {
-    expect(returnStatusText({ ...entry, ...change })).toBe(text);
+    [{ status: "rejected", rejectionReason: "Used" }, "Return rejected", "“Used”"],
+  ] as const)("words a return %o for the customer", (change, badge, line) => {
+    const shown = { ...entry, ...change };
+    expect(RETURN_WORDING[shown.status].badge).toBe(badge);
+    expect(RETURN_WORDING[shown.status].line(shown)).toBe(line);
+  });
+
+  it("words a rejection without a reason, and a refund without a date", () => {
+    expect(RETURN_WORDING.rejected.line({ ...entry, status: "rejected" })).toBe(
+      "The store could not accept this return.",
+    );
+    expect(RETURN_WORDING.refunded.line({ ...entry, status: "refunded" })).toBe("$21.60 refunded");
+  });
+
+  it("never writes the old a × b + c = d formula", () => {
+    for (const status of ["requested", "received", "refunded", "rejected"] as const) {
+      const shown = { ...entry, status, refundedAt: "2026-12-05T10:00:00.000Z", rejectionReason: "Used" };
+      const words = [RETURN_WORDING[status].line(shown), lineRefundText(shown) ?? "", returnDetailsText(shown)];
+      expect(words.join(" ")).not.toMatch(/[×=+]/);
+    }
+  });
+
+  it("gives the badge the staff pill colours and the larger customer size", () => {
+    expect(returnBadgeClass("requested")).toBe("status return-badge orange-status");
+    expect(returnBadgeClass("received")).toBe("status return-badge blue");
+    expect(returnBadgeClass("refunded")).toBe("status return-badge green");
+    expect(returnBadgeClass("rejected")).toBe("status return-badge red");
+  });
+
+  it("shows this item's refund, except for a rejected return", () => {
+    expect(lineRefundText(entry)).toBe("Refund for this item: $21.60");
+    expect(lineRefundText({ ...entry, status: "refunded" })).toBe("Refund for this item: $21.60");
+    expect(lineRefundText({ ...entry, status: "rejected" })).toBeNull();
+  });
+
+  it("writes the small print with the item count, the tax and the reference", () => {
+    expect(returnDetailsText(entry)).toBe("1 item · includes $1.60 tax · Ref. RET-1");
+    expect(returnDetailsText({ ...entry, quantity: 2, taxShare: 3.2 })).toBe(
+      "2 items · includes $3.20 tax · Ref. RET-1",
+    );
+    expect(itemCountText(1)).toBe("1 item");
+    expect(itemCountText(3)).toBe("3 items");
+  });
+
+  it("counts a return covering two lines of the order once", () => {
+    const shared = { ...entry, id: "7" };
+    const withReturns = {
+      items: [
+        { ...line, returns: [shared, { ...entry, id: "8", status: "refunded" as const }] },
+        { ...line, id: 41, returns: [shared, { ...entry, id: "9", status: "received" as const }] },
+      ],
+    };
+    expect(returnsInProgress(withReturns)).toBe(2);
+    expect(returnsInProgress(order)).toBe(0);
+    expect(returnsInProgressText(0)).toBeNull();
+    expect(returnsInProgressText(1)).toBe("1 return in progress");
+    expect(returnsInProgressText(2)).toBe("2 returns in progress");
+  });
+
+  it("keeps My returns refreshing only while a return waits for the store", () => {
+    expect(isReturnInProgress({ status: "requested" })).toBe(true);
+    expect(isReturnInProgress({ status: "received" })).toBe(true);
+    expect(returnsNeedRefresh([{ status: "refunded" }, { status: "received" }])).toBe(true);
+    expect(returnsNeedRefresh([{ status: "refunded" }, { status: "rejected" }])).toBe(false);
+    expect(returnsNeedRefresh([])).toBe(false);
   });
 
   it("builds the request from the ticked lines and the trimmed reason", () => {
@@ -98,7 +169,7 @@ describe("returns", () => {
     });
   });
 
-  it("tells the customer the amount the server saved", () => {
+  it("tells the customer the amount the server saved, without promising the refund", () => {
     expect(
       requestedMessage({
         id: "1",
@@ -115,6 +186,6 @@ describe("returns", () => {
         refundedAt: null,
         rejectionReason: null,
       }),
-    ).toBe("Return RET-1 requested. $21.60 will be refunded once the sales manager approves it.");
+    ).toBe("Return requested. If the store accepts it, $21.60 goes back to your card.");
   });
 });

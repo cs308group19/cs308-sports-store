@@ -5,7 +5,7 @@ import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
 import { addCartItem, cartErrorMessage, fetchCart, mergeGuestCart, removeCartItem, setCartQuantity } from "./services/cartApi";
-import { DISCOUNT_NOTIFICATIONS_PATH, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
+import { ownPath, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
 import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
@@ -26,6 +26,7 @@ import { GuidePage } from "./pages/customer/GuidePage";
 import { Home } from "./pages/customer/Home";
 import { Invoice } from "./pages/customer/Invoice";
 import { Orders } from "./pages/customer/Orders";
+import { Returns } from "./pages/customer/Returns";
 import { ProductDetail } from "./pages/customer/ProductDetail";
 import { Profile } from "./pages/customer/Profile";
 import { ReviewForm } from "./pages/customer/ReviewForm";
@@ -218,10 +219,22 @@ export default function App() {
     if (destination !== null) switchView(destination);
   }, [loading, user, view, returnTo, supportRoute.requestId, switchView]);
 
-  // If the session ends while a staff page, orders or the profile is open (expired or revoked),
-  // leave that page.
+  // If the session ends while a staff page, orders, returns or the profile is open (expired or
+  // revoked), leave that page. A guest who opens /orders or /returns signs in first and comes back.
+  const guestAddressChecked = useRef(false);
   useEffect(() => {
-    if (!loading && !user && (staffViews.has(view) || view === "orders" || view === "profile" || view === "review"))
+    if (loading) return;
+    const firstCheck = !guestAddressChecked.current;
+    guestAddressChecked.current = true;
+    if (user) return;
+    if (firstCheck && (view === "orders" || view === "returns")) {
+      setAuthOrigin("home");
+      setReturnTo(view);
+      switchView("login");
+      window.history.replaceState({}, "", "/auth");
+      return;
+    }
+    if (staffViews.has(view) || view === "orders" || view === "returns" || view === "profile" || view === "review")
       switchView("home");
   }, [loading, user, view, switchView]);
 
@@ -241,7 +254,7 @@ export default function App() {
     selectSection(null);
     if (next !== "review") setReviewTarget(null);
     // SCRUM-22/27/43. Guests log in before opening checkout, order history or their profile.
-    if ((next === "checkout" || next === "orders" || next === "profile") && !user) {
+    if ((next === "checkout" || next === "orders" || next === "returns" || next === "profile") && !user) {
       setAuthOrigin((current) => (view === "login" ? current : view));
       setReturnTo(next);
       switchView("login");
@@ -282,11 +295,10 @@ export default function App() {
           ? supportPath()
           : next === "support-request"
             ? supportPath(supportRoute.requestId)
-            : next === "discount-notifications"
-              ? DISCOUNT_NOTIFICATIONS_PATH
-              : next === "guide" && guideSlug
+            : ownPath(next) ??
+              (next === "guide" && guideSlug
                 ? guidePath(guideSlug)
-                : "/",
+                : "/"),
     );
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -334,11 +346,10 @@ export default function App() {
         ? supportPath()
         : next === "support-request"
           ? supportPath(supportRoute.requestId)
-          : next === "discount-notifications"
-            ? DISCOUNT_NOTIFICATIONS_PATH
-            : next === "guide" && guideSlug
+          : ownPath(next) ??
+            (next === "guide" && guideSlug
               ? guidePath(guideSlug)
-              : "/",
+              : "/"),
     );
     window.scrollTo({ top: 0, behavior: "instant" });
     notify(`Welcome, ${account.name}`);
@@ -637,6 +648,16 @@ export default function App() {
         <div className="page narrow">
           <h1>My orders</h1>
           <p>Order history is available to customer accounts.</p>
+        </div>
+      );
+    // SCRUM-45. Every return of the customer, keyed by the account like My orders.
+    if (view === "returns")
+      return user?.role === "Customer" ? (
+        <Returns key={user.id} customerId={user.id} onOrders={() => navigate("orders")} />
+      ) : (
+        <div className="page narrow">
+          <h1>My returns</h1>
+          <p>Returns are available to customer accounts.</p>
         </div>
       );
     if (view === "wishlist")

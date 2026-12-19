@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { OrderHistoryLine } from "../../types/orderHistory";
+import { canCancel, canReview } from "../../utils/orderActions";
+import { canReturn } from "../../utils/returns";
 import { CancelOrderControl, LineReturns } from "./Orders";
 import { ReturnForm } from "./ReturnForm";
 
@@ -91,8 +93,45 @@ describe("returns on the Orders page", () => {
         now: new Date("2027-01-02T00:00:00.000Z"),
       }),
     );
-    expect(html).toContain("Return rejected: Used (1 × RET-1)");
+    expect(html).toContain('class="status return-badge red">Return rejected</span>');
+    expect(html).toContain("“Used”");
+    expect(html).not.toContain("Refund for this item");
+    expect(html).toContain("1 item · includes $1.60 tax · Ref. RET-1");
     expect(html).toContain("Returns closed on January 1, 2027");
+  });
+
+  it("shows a pending return as a badge, what happens next, this item's refund and a small reference", () => {
+    const html = renderToStaticMarkup(
+      createElement(LineReturns, {
+        order,
+        line: {
+          ...line,
+          returns: [
+            {
+              id: "6",
+              returnNumber: "RET-BA3C0B357D40CDCA",
+              status: "requested",
+              quantity: 2,
+              priceTotal: 40,
+              taxShare: 3.2,
+              refundAmount: 43.2,
+              refundedAt: null,
+              rejectionReason: null,
+            },
+          ],
+        },
+        now: new Date("2026-12-10T00:00:00.000Z"),
+      }),
+    );
+    expect(html).toContain('class="status return-badge orange-status">Return pending</span>');
+    expect(html).toContain("Waiting for the store to receive it");
+    expect(html).toContain("Refund for this item: $43.20");
+    expect(html).toContain(
+      '<small class="line-return-details">2 items · includes $3.20 tax · Ref. RET-BA3C0B357D40CDCA</small>',
+    );
+    // The reference is only in the small print, and there is no "a × b + c = d" any more.
+    expect(html.match(/RET-BA3C0B357D40CDCA/g)).toHaveLength(1);
+    expect(html).not.toMatch(/ [×=+] /);
   });
 
   it("shows nothing for a line without returns before the deadline", () => {
@@ -100,6 +139,21 @@ describe("returns on the Orders page", () => {
       createElement(LineReturns, { order, line, now: new Date("2026-12-10T00:00:00.000Z") }),
     );
     expect(html).toBe("");
+  });
+
+  it("offers no Cancel, Return or review on a cancelled order", () => {
+    const cancelled = { status: "cancelled" as const, cancellable: false };
+    // The server sends a cancelled order with nothing delivered and nothing returnable.
+    const cancelledLine = { ...line, delivered: false, returnableQuantity: 0 };
+    expect(canCancel(cancelled)).toBe(false);
+    expect(canReturn(cancelledLine)).toBe(false);
+    expect(canReview(cancelled, cancelledLine)).toBe(false);
+    // Even a line marked delivered gets no review button once its order is cancelled.
+    expect(canReview(cancelled, line)).toBe(false);
+    expect(canReview({ status: "delivered" }, line)).toBe(true);
+    expect(canReview({ status: "delivered" }, { ...line, review: { rating: 4, hasComment: true, commentStatus: "pending" } })).toBe(
+      false,
+    );
   });
 
   it("lists only the lines that can be returned, with a quantity for the ticked one", () => {

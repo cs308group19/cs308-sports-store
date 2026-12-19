@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchOrderHistory } from "../../services/orderApi";
-import type { OrderHistoryItem, OrderHistoryLine } from "../../types/orderHistory";
-import { watchOrderHistory } from "./watchOrderHistory";
+import type { OrderHistoryItem, OrderHistoryLine, OrderHistoryReturn } from "../../types/orderHistory";
+import { ordersNeedRefresh, watchOrderHistory } from "./watchOrderHistory";
 
 vi.mock("../../services/orderApi", () => ({ fetchOrderHistory: vi.fn() }));
 
@@ -42,6 +42,39 @@ const deliveredOrder: OrderHistoryItem = {
   status: "delivered",
   items: partialOrder.items.map((item) => ({ ...item, delivered: true })),
 };
+
+const pendingReturn: OrderHistoryReturn = {
+  id: "9",
+  returnNumber: "RET-9",
+  status: "requested",
+  quantity: 1,
+  priceTotal: 60,
+  taxShare: 4.8,
+  refundAmount: 64.8,
+  refundedAt: null,
+  rejectionReason: null,
+};
+/** A delivered order with one return: open while the store has not refunded or rejected it. */
+const withReturn = (status: OrderHistoryReturn["status"]): OrderHistoryItem => ({
+  ...deliveredOrder,
+  items: [{ ...deliveredOrder.items[0], returns: [{ ...pendingReturn, status }] }, deliveredOrder.items[1]],
+});
+
+describe("ordersNeedRefresh", () => {
+  it("keeps refreshing while an order is processing or in transit", () => {
+    expect(ordersNeedRefresh([openOrder])).toBe(true);
+    expect(ordersNeedRefresh([{ ...openOrder, status: "in_transit" }])).toBe(true);
+    expect(ordersNeedRefresh([deliveredOrder, { ...openOrder, status: "cancelled" }])).toBe(false);
+    expect(ordersNeedRefresh([])).toBe(false);
+  });
+
+  it("keeps refreshing a delivered order while one of its returns waits for the store", () => {
+    expect(ordersNeedRefresh([withReturn("requested")])).toBe(true);
+    expect(ordersNeedRefresh([withReturn("received")])).toBe(true);
+    expect(ordersNeedRefresh([withReturn("refunded")])).toBe(false);
+    expect(ordersNeedRefresh([withReturn("rejected")])).toBe(false);
+  });
+});
 
 class Tab extends EventTarget {
   hidden = false;
@@ -238,6 +271,57 @@ describe("live order history", () => {
     tab.setHidden(false);
     await tick(refreshMs * 3);
     expect(loadOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps refreshing while a return waits for the store, and stops once it is refunded", async () => {
+    loadOrders
+      .mockResolvedValueOnce([withReturn("requested")])
+      .mockResolvedValueOnce([withReturn("received")])
+      .mockResolvedValueOnce([withReturn("refunded")]);
+    watch();
+    await tick();
+    await tick(refreshMs);
+    await tick(refreshMs);
+    expect(update).toHaveBeenLastCalledWith([withReturn("refunded")]);
+
+    await tick(refreshMs * 3);
+    expect(loadOrders).toHaveBeenCalledTimes(3);
+  });
+
+  it("starts refreshing again after the page asks for a return on a list that had stopped", async () => {
+    loadOrders
+      .mockResolvedValueOnce([deliveredOrder])
+      .mockResolvedValueOnce([withReturn("requested")])
+      .mockResolvedValueOnce([withReturn("refunded")]);
+    const watcher = watchOrderHistory("buyer", update, initialError);
+    stop = watcher;
+    await tick(refreshMs * 3);
+    expect(loadOrders).toHaveBeenCalledTimes(1);
+
+    watcher.refresh();
+    await tick();
+    expect(update).toHaveBeenLastCalledWith([withReturn("requested")]);
+    await tick(refreshMs);
+    expect(loadOrders).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenLastCalledWith([withReturn("refunded")]);
+  });
+
+  it("loads once more when the page refreshes during a background load", async () => {
+    const slowPoll = delayedOrders();
+    loadOrders
+      .mockResolvedValueOnce([openOrder])
+      .mockReturnValueOnce(slowPoll.result)
+      .mockResolvedValueOnce([withReturn("requested")]);
+    const watcher = watchOrderHistory("buyer", update, initialError);
+    stop = watcher;
+    await tick(refreshMs);
+    expect(loadOrders).toHaveBeenCalledTimes(2);
+
+    watcher.refresh();
+    slowPoll.complete([deliveredOrder]);
+    await tick();
+    expect(loadOrders).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenLastCalledWith([withReturn("requested")]);
   });
 
   it("coalesces an immediate setup and cleanup before the initial request starts", async () => {
