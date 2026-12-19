@@ -4120,3 +4120,112 @@ void test('a cancel and a product manager\'s in-transit update at the same momen
     }
   }
 });
+
+// SCRUM-45. Return requests for delivered products within 30 days.
+
+const askReturn = (account, orderId, items, reason = 'It does not fit') =>
+  server()
+    .post(`/api/me/orders/${orderId}/returns`)
+    .set('Authorization', account.authorization)
+    .send({
+      items: items.map(([orderItemId, quantity]) => ({
+        orderItemId: String(orderItemId),
+        quantity,
+      })),
+      reason,
+    });
+
+/** Buys `quantity` of a new product and has a product manager deliver it. */
+async function deliveredPurchase(name, quantity, options = {}) {
+  const buyer = await checkoutCustomer();
+  const productId = await checkoutProduct(name, { stock_quantity: 10, ...options });
+  await cartAdd(buyer, productId, quantity);
+  const { order, deliveries } = await purchaseReviewItems(buyer, []);
+  const manager = await insertStaff('product_manager', `${randomUUID()}@example.invalid`);
+  await deliverReviewItem(`Bearer ${await tokenFor(manager)}`, deliveries[0].id);
+  return { buyer, productId, order, orderItemId: deliveries[0].orderItemId };
+}
+
+const backdateOrder = (orderId, days) =>
+  sql(
+    `UPDATE public.orders SET created_at = now() - make_interval(days => $2::int)
+     WHERE id = $1`,
+    [orderId, days],
+  );
+
+void test('a delivered item can be returned within 30 days and each unit only once', async () => {
+  const buyer = await checkoutCustomer();
+  const productId = await checkoutProduct('Return shoe', { stock_quantity: 10 });
+  await cartAdd(buyer, productId, 2);
+  const { order, deliveries } = await purchaseReviewItems(buyer, []);
+  const [delivery] = deliveries;
+
+  // Not delivered yet.
+  await askReturn(buyer, order.orderId, [[delivery.orderItemId, 1]]).expect(409);
+  const manager = await insertStaff('product_manager', 'pm-return@example.invalid');
+  await deliverReviewItem(`Bearer ${await tokenFor(manager)}`, delivery.id);
+
+  let [entry] = await orderHistory(buyer);
+  assert.equal(entry.items[0].returnableQuantity, 2);
+
+  // Day 31 after purchase: closed. Day 29: open.
+  await backdateOrder(order.orderId, 31);
+  const late = await askReturn(buyer, order.orderId, [[delivery.orderItemId, 1]]).expect(409);
+  assert.match(late.body.message, /^Returns for this order closed on /);
+  [entry] = await orderHistory(buyer);
+  assert.equal(entry.items[0].returnableQuantity, 0);
+
+  await backdateOrder(order.orderId, 29);
+  const { body: created } = await askReturn(buyer, order.orderId, [
+    [delivery.orderItemId, 1],
+  ]).expect(201);
+  assert.equal(created.status, 'requested');
+  assert.match(created.returnNumber, /^RET-[0-9A-F]{16}$/);
+  // $20.00 paid + 8% tax.
+  assert.deepEqual(
+    [created.itemsTotal, created.taxTotal, created.refundAmount],
+    [20, 1.6, 21.6],
+  );
+
+  const { body: mine } = await server()
+    .get('/api/me/returns')
+    .set('Authorization', buyer.authorization)
+    .expect('Cache-Control', 'private, no-store')
+    .expect(200);
+  assert.deepEqual(mine.map(({ id }) => id), [created.id]);
+  [entry] = await orderHistory(buyer);
+  assert.equal(entry.items[0].returnableQuantity, 1);
+  assert.deepEqual(
+    entry.items[0].returns.map(({ returnNumber, status, quantity }) => [
+      returnNumber,
+      status,
+      quantity,
+    ]),
+    [[created.returnNumber, 'requested', 1]],
+  );
+
+  await askReturn(buyer, order.orderId, [[delivery.orderItemId, 2]]).expect(409);
+  const stranger = await checkoutCustomer();
+  await askReturn(stranger, order.orderId, [[delivery.orderItemId, 1]]).expect(404);
+  // A return request does not touch stock or popularity.
+  assert.deepEqual(await productStock(productId), { stock_quantity: 8, popularity: 2 });
+});
+
+void test('return requests for the same order at the same moment never return more than was bought', async () => {
+  const { buyer, order, orderItemId } = await deliveredPurchase('Return race bottle', 2);
+
+  // `then` sends each request now, so all three are in flight together.
+  const responses = await whileRowIsLocked('orders', order.orderId, () =>
+    [1, 2, 3].map(() =>
+      askReturn(buyer, order.orderId, [[orderItemId, 1]]).then((response) => response),
+    ),
+  );
+  assert.deepEqual(statuses(responses), [201, 201, 409]);
+  const { units } = await one(
+    `SELECT sum(ri.quantity)::int AS units
+     FROM public.return_items ri JOIN public.return_requests rr ON rr.id = ri.return_request_id
+     WHERE rr.order_id = $1`,
+    [order.orderId],
+  );
+  assert.equal(units, 2);
+});

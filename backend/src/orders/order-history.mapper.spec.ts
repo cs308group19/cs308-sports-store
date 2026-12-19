@@ -94,6 +94,100 @@ describe('toOrderHistoryItem', () => {
     expect(cancellable('cancelled', [{ status: 'cancelled' }])).toBe(false);
   });
 
+  describe('returns (SCRUM-45)', () => {
+    // Bought on 20 November in Istanbul: day 30 is 20 December, returns close at 21:00 UTC.
+    const day30 = new Date('2026-12-20T20:59:00.000Z');
+    const day31 = new Date('2026-12-20T21:00:00.000Z');
+    const returned = (
+      returnNumber: string,
+      status: string,
+      quantity: number,
+      refundedAt: Date | null = null,
+    ) => ({
+      quantity,
+      refundAmount: '157.41',
+      returnRequest: {
+        returnNumber,
+        status,
+        refund: refundedAt ? { refundedAt } : null,
+      },
+    });
+    const line = (overrides: Partial<OrderHistoryRecord['items'][number]> = {}) => ({
+      ...record().items[0],
+      deliveries: [{ id: 5n }],
+      ...overrides,
+    });
+    const returnable = (
+      overrides: Partial<OrderHistoryRecord> = {},
+      now = day30,
+    ) =>
+      toOrderHistoryItem(record({ status: 'delivered', items: [line()], ...overrides }), now)
+        .items[0].returnableQuantity;
+
+    it('lets every unit of a delivered line be returned on day 30, and none on day 31', () => {
+      expect(returnable({}, day30)).toBe(2);
+      expect(returnable({}, day31)).toBe(0);
+    });
+
+    it('offers nothing before the line is delivered', () => {
+      expect(returnable({ items: [line({ deliveries: [] })] })).toBe(0);
+    });
+
+    it('offers nothing on a cancelled order', () => {
+      expect(returnable({ status: 'cancelled' })).toBe(0);
+    });
+
+    it('counts units in requests that were not rejected, and frees rejected ones', () => {
+      expect(
+        returnable({ items: [line({ returnItems: [returned('RET-1', 'requested', 1)] })] }),
+      ).toBe(1);
+      expect(
+        returnable({ items: [line({ returnItems: [returned('RET-1', 'rejected', 2)] })] }),
+      ).toBe(2);
+    });
+
+    it('lists each request with its refund date or its rejection reason', () => {
+      const refundedAt = new Date('2026-12-05T10:00:00.000Z');
+      const item = toOrderHistoryItem(
+        record({
+          status: 'delivered',
+          notifications: [
+            { title: 'Return RET-2 rejected', body: 'The box was opened.' },
+            { title: 'Refund approved for RET-1', body: 'Refunded $157.41' },
+          ],
+          items: [
+            line({
+              returnItems: [
+                returned('RET-1', 'refunded', 1, refundedAt),
+                returned('RET-2', 'rejected', 1),
+              ],
+            }),
+          ],
+        }),
+        day30,
+      );
+      expect(item.items[0].returns).toEqual([
+        {
+          returnNumber: 'RET-1',
+          status: 'refunded',
+          quantity: 1,
+          refundAmount: 157.41,
+          refundedAt: '2026-12-05T10:00:00.000Z',
+          rejectionReason: null,
+        },
+        {
+          returnNumber: 'RET-2',
+          status: 'rejected',
+          quantity: 1,
+          refundAmount: 157.41,
+          refundedAt: null,
+          rejectionReason: 'The box was opened.',
+        },
+      ]);
+      expect(item.items[0].returnableQuantity).toBe(1);
+    });
+  });
+
   it('uses the name stored on the order, not the current product name', () => {
     const item = toOrderHistoryItem(
       record({

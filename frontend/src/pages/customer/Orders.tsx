@@ -16,10 +16,21 @@ import {
   trackerStep,
 } from "../../services/orderApi";
 import { formatInvoiceDate } from "../../utils/invoiceFormat";
+import { requestReturn } from "../../services/returnApi";
 import { cancelledMessage, cancelQuestion, canCancel } from "../../utils/orderActions";
+import {
+  buildReturnRequest,
+  canReturn,
+  requestedMessage,
+  type ReturnDraft,
+  returnsClosedText,
+  returnStatusText,
+  startDraft,
+} from "../../utils/returns";
 import { productStub } from "../../utils/productStub";
 import type { OrderHistoryItem, OrderHistoryLine } from "../../types/orderHistory";
 import type { Product } from "../../types/models";
+import { ReturnForm } from "./ReturnForm";
 import { watchOrderHistory } from "./watchOrderHistory";
 
 /**
@@ -64,6 +75,30 @@ export function CancelOrderControl({
   );
 }
 
+/** SCRUM-45. Under a product: each of its returns in words, or that returns are closed. */
+export function LineReturns({
+  order,
+  line,
+  now,
+}: {
+  order: Pick<OrderHistoryItem, "status" | "returnDeadline">;
+  line: Pick<OrderHistoryLine, "delivered" | "returns">;
+  now: Date;
+}) {
+  const closed = returnsClosedText(order, line, now);
+  if (line.returns.length === 0 && !closed) return null;
+  return (
+    <ul className="order-line-returns">
+      {line.returns.map((entry) => (
+        <li key={entry.returnNumber} className={`return-${entry.status}`}>
+          {returnStatusText(entry)}
+        </li>
+      ))}
+      {closed && <li className="return-closed">{closed}</li>}
+    </ul>
+  );
+}
+
 /** SCRUM-27. The customer's orders, newest first, each with its status, products and invoice. */
 export function Orders({
   customerId,
@@ -86,6 +121,13 @@ export function Orders({
   /** The order waiting for "Yes, cancel order", and the one being cancelled. */
   const [confirming, setConfirming] = useState<OrderHistoryItem["id"] | null>(null);
   const [cancelling, setCancelling] = useState<OrderHistoryItem["id"] | null>(null);
+  /** SCRUM-45. The order whose return form is open, what is typed in it, and whether it is being sent. */
+  const [returning, setReturning] = useState<{
+    orderId: OrderHistoryItem["id"];
+    draft: ReturnDraft;
+    error: string | null;
+  } | null>(null);
+  const [sendingReturn, setSendingReturn] = useState(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -137,6 +179,42 @@ export function Orders({
       void reload();
     }
   }
+
+  function openReturn(order: OrderHistoryItem, line: OrderHistoryLine) {
+    setReturning((current) =>
+      current?.orderId === order.id
+        ? { ...current, draft: { ...current.draft, chosen: { ...current.draft.chosen, [String(line.id)]: "1" } } }
+        : { orderId: order.id, draft: startDraft(line), error: null },
+    );
+  }
+
+  async function sendReturn(order: OrderHistoryItem) {
+    if (!returning) return;
+    const built = buildReturnRequest(order, returning.draft);
+    if ("error" in built) {
+      setReturning({ ...returning, error: built.error });
+      return;
+    }
+    setSendingReturn(true);
+    try {
+      const saved = await requestReturn(order.id, built.body, customerId);
+      if (!mounted.current) return;
+      setReturning(null);
+      notify(requestedMessage(saved));
+    } catch (caught) {
+      // A 409 explains why (for example the return window has just closed).
+      const message = orderErrorMessage(caught);
+      if (mounted.current) {
+        setReturning((current) => current && { ...current, error: message });
+        notify(message);
+      }
+    } finally {
+      if (mounted.current) setSendingReturn(false);
+      void reload();
+    }
+  }
+
+  const now = new Date();
 
   return (
     <div className="page orders-page">
@@ -243,9 +321,33 @@ export function Orders({
                         {line.review ? "Add a comment" : "Write a review"}
                       </Button>
                     )}
+                    {canReturn(line) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        aria-label={`Return ${line.name}`}
+                        disabled={sendingReturn}
+                        onClick={() => openReturn(order, line)}
+                      >
+                        Return
+                      </Button>
+                    )}
+                    <LineReturns order={order} line={line} now={now} />
                   </div>
                 ))}
               </div>
+
+              {returning?.orderId === order.id && (
+                <ReturnForm
+                  order={order}
+                  draft={returning.draft}
+                  busy={sendingReturn}
+                  error={returning.error}
+                  onChange={(draft) => setReturning({ ...returning, draft, error: null })}
+                  onSubmit={() => void sendReturn(order)}
+                  onClose={() => setReturning(null)}
+                />
+              )}
 
               <div className="order-actions">
                 {order.invoiceId != null && (

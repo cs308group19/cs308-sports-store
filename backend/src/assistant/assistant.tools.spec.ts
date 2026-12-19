@@ -336,7 +336,10 @@ describe('AssistantTools', () => {
         freeDeliveryForSubtotalFrom: 75,
         taxPercent: 8,
       },
-      returns: { window: '30 days after purchase' },
+      returns: {
+        window: '30 days after purchase',
+        how: expect.stringContaining('My orders'),
+      },
       payment: expect.stringContaining('simulated'),
       contact: {
         phone: '+90 212 111 22 33',

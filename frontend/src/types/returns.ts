@@ -1,0 +1,33 @@
+/** SCRUM-45. A return request as the API sends it (backend/src/returns/returns.types.ts). Money in dollars. */
+export type ReturnStatus = "requested" | "received" | "refunded" | "rejected";
+
+export interface ReturnItemView {
+  id: string;
+  orderItemId: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPricePaid: number;
+  /** unitPricePaid × quantity. */
+  priceTotal: number;
+  /** This line's share of the order tax. */
+  taxShare: number;
+  /** priceTotal + taxShare. */
+  refundAmount: number;
+}
+
+export interface CustomerReturn {
+  id: string;
+  returnNumber: string;
+  orderId: string;
+  orderNumber: string;
+  status: ReturnStatus;
+  reason: string;
+  requestedAt: string;
+  items: ReturnItemView[];
+  itemsTotal: number;
+  taxTotal: number;
+  refundAmount: number;
+  refundedAt: string | null;
+  rejectionReason: string | null;
+}

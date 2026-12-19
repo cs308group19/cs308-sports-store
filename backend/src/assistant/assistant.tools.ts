@@ -290,7 +290,7 @@ export class AssistantTools {
         },
         returns: {
           window: `${RETURN_WINDOW_DAYS} days after purchase`,
-          how: 'Contact the team by phone or email with the order number.',
+          how: 'Open My orders and choose Return under a delivered product. The sales manager approves the refund once the store receives the product.',
         },
         payment:
           'Card payment at checkout. This is a demo store: the payment is simulated and no real money is charged.',

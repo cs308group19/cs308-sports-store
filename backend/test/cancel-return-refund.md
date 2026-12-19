@@ -1,8 +1,8 @@
-# SCRUM-44 cancel an order
+# SCRUM-44, SCRUM-45, SCRUM-46: cancel, return and refund
 
-How a customer cancels an order while it is still processing, explained step by step so it can be
-walked through in the demo. Return requests (SCRUM-45) and refund approval (SCRUM-46) build on the
-same parts.
+How a customer cancels an order while it is still processing (SCRUM-44) and returns delivered
+products (SCRUM-45), and how the sales manager approves the refund (SCRUM-46), explained step by
+step so it can be walked through in the demo.
 
 Course document, requirement 14: a customer can cancel an existing order only while it is
 "processing". The cancelled order's payment is refunded and its products go back in stock.
@@ -59,6 +59,71 @@ The Orders page (`frontend/src/pages/customer/Orders.tsx`) shows "Cancel order" 
 `cancellable` is true (`canCancel` in `frontend/src/utils/orderActions.ts`), asks on the page
 ("Cancel this order? Your payment of $X will be refunded."), and after the answer shows a toast made
 only from the server's answer, then loads the list again.
+
+### `POST /api/me/orders/:id/returns` (customers only, own orders only)
+
+Course document, requirement 16: the customer picks already purchased products from the order
+history, within 30 days of purchase and provided they were delivered, and asks for a refund.
+
+Body: `{ "items": [{ "orderItemId": "40", "quantity": 1 }], "reason": "Too small" }`.
+
+1. `CustomerReturnsController.request` (`backend/src/returns/customer-returns.controller.ts`):
+   customers only. `CreateReturnDto` (`backend/src/returns/returns.dto.ts`) answers 400 to: no
+   item, the same `orderItemId` twice, a quantity that is not a whole number of at least 1, a
+   reason that is empty or longer than 1000 characters after trimming, and any unknown field.
+2. `ReturnRequestsService.requestReturn` (`backend/src/returns/return-requests.service.ts`), one
+   transaction:
+   1. Locks the order row (the same query as above), so two requests for the same order take turns
+      and the second one sees the units the first one took.
+   2. 404 unless the order is the customer's; 400 for an item that is not on this order.
+   3. 409 when the window has closed: `isWithinReturnWindow` (`backend/src/orders/return-window.ts`).
+      Returns are open until 00:00 Istanbul of (purchase date in Istanbul + 31 days): day 30 is
+      allowed, day 31 is refused. It is checked here, when the customer asks, not at approval.
+   4. 409 for an item whose delivery is not `delivered`.
+   5. 409 when the quantity is more than what was bought minus what is already in requests that
+      were not rejected (`unitsLeftToReturn` in `backend/src/returns/return-rules.ts`).
+   6. Works out the refund of each line in whole cents (`backend/src/returns/return-refund.ts`, see
+      "How the refund is worked out" below) and saves the `ReturnRequest` (status `requested`,
+      number `RET-...`) with one `ReturnItem` per line, each with `unitPricePaid` and
+      `refundAmount`.
+3. The answer is the saved request with its split: price paid × quantity, tax share and total.
+
+A request does not change stock or popularity; nothing has come back to the store yet.
+
+### `GET /api/me/returns` (customers only)
+
+`ReturnRequestsService.listForCustomer`: the customer's own requests, newest first, with status,
+lines and amounts. A rejected request's reason comes from its notification (see below). The answer
+has `Cache-Control: private, no-store`.
+
+### How the refund is worked out
+
+Everything is in whole cents, so the refunds of one order can never add up to more than what was
+paid for the products and their tax (`totalAmount − deliveryFee`).
+
+1. Each line gets a share of `Order.taxAmount` with a running total over the lines sorted by id
+   (`lineTaxShares`):
+   `lineTax_i = round(tax × cumulativeLineCents_i / subtotalCents) − tax already given to earlier lines`.
+   The shares add up to the order's tax exactly.
+2. Returning `n` units of a line is worth
+   `entitled(n) = n × unitPricePaidCents + round(lineTax × n / quantity)` (`entitledCents`).
+3. A new request for `q` units, when `r` units of the line are already in requests that were not
+   rejected: `refundAmount = entitled(r + q) − (the refundAmount of those requests)`
+   (`refundCents`). However the units are split, they add up to `entitled(quantity)`.
+4. The price is `OrderItem.unitPricePaid`, the price paid with the discount of that day. A discount
+   that ended later does not change it. The delivery fee is never refunded on a return.
+
+Example: 2 balls at $20.00 and a cap at $15.50 → subtotal $55.50, tax $4.44 (8%), delivery $8.00.
+The balls' tax share is $3.20 and the cap's $1.24. One ball refunds $20.00 + $1.60 = $21.60.
+
+### On the Orders page
+
+`GET /api/me/orders` gives each line `returnableQuantity` (0 until delivered, after the deadline, or
+when every unit is in a request) and `returns[]` (`toOrderHistoryItem`). The page shows "Return"
+only when `returnableQuantity > 0`; the return form lists each returnable product with a checkbox
+and a quantity, and a reason (`frontend/src/pages/customer/ReturnForm.tsx`). Under each product it
+shows Requested, Received, Refunded $X on a date, or Rejected with the reason, and after the deadline
+"Returns closed on <date>" (`frontend/src/utils/returns.ts`).
 
 ## Status diagram
 

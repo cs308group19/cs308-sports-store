@@ -35,6 +35,7 @@ describe('OrderHistoryService', () => {
         'id',
         'invoice',
         'items',
+        'notifications',
         'orderNumber',
         'status',
         'totalAmount',
@@ -43,6 +44,14 @@ describe('OrderHistoryService', () => {
     expect(query.select.invoice).toEqual({ select: { id: true } });
     // Every delivery of the order, whatever its status, decides whether it can be cancelled.
     expect(query.select.deliveries).toEqual({ select: { status: true } });
+    expect(query.select.notifications).toEqual({
+      where: { type: 'refund' },
+      select: { title: true, body: true },
+    });
+    expect(query.select.items.select.returnItems).toMatchObject({
+      orderBy: { id: 'asc' },
+      select: { quantity: true, refundAmount: true },
+    });
     expect(query.select.items.select).toMatchObject({
       id: true,
       productModel: true,
