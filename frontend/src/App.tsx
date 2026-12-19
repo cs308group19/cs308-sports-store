@@ -726,7 +726,12 @@ export default function App() {
         </div>
       );
     if (view === "pm-products") return <ProductManagement notify={notify} />;
-    if (view === "pm-deliveries") return <Deliveries notify={notify} />;
+    if (view === "pm-deliveries")
+      return user?.role === "Product Manager" ? (
+        <Deliveries key={user.id} userId={user.id} notify={notify} />
+      ) : (
+        <p className="page">Deliveries are available to product managers.</p>
+      );
     if (view === "pm-invoices")
       return user?.role === "Product Manager" ? (
         <Invoices key={user.id} userId={user.id} notify={notify} manager="product" />
