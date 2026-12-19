@@ -221,20 +221,23 @@ export default function App() {
 
   // If the session ends while a staff page, orders, returns or the profile is open (expired or
   // revoked), leave that page. A guest who opens /orders or /returns signs in first and comes back.
+  // It reads the page from viewRef, so running twice in a row (React StrictMode) sees the login
+  // page it has just opened and does nothing more.
   const guestAddressChecked = useRef(false);
   useEffect(() => {
     if (loading) return;
     const firstCheck = !guestAddressChecked.current;
     guestAddressChecked.current = true;
     if (user) return;
-    if (firstCheck && (view === "orders" || view === "returns")) {
+    const current = viewRef.current;
+    if (firstCheck && (current === "orders" || current === "returns")) {
       setAuthOrigin("home");
-      setReturnTo(view);
+      setReturnTo(current);
       switchView("login");
       window.history.replaceState({}, "", "/auth");
       return;
     }
-    if (staffViews.has(view) || view === "orders" || view === "returns" || view === "profile" || view === "review")
+    if (staffViews.has(current) || current === "orders" || current === "returns" || current === "profile" || current === "review")
       switchView("home");
   }, [loading, user, view, switchView]);
 

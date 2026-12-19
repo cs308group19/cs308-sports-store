@@ -50,7 +50,8 @@ function signInAs(role: Role) {
   };
 }
 
-function renderAppAfterMount() {
+/** `strict` runs the mount effects, their cleanups, then the same effects again, like StrictMode. */
+function renderAppAfterMount(strict = false) {
   function AppWithMountEffects() {
     const mounted = useRef(false);
     const effects: EffectCallback[] = [];
@@ -64,8 +65,11 @@ function renderAppAfterMount() {
     // Run the App's initial effects in the server test renderer so React applies their state updates.
     if (!mounted.current) {
       mounted.current = true;
-      const cleanups = effects.map((effect) => effect());
-      cleanups.forEach((cleanup) => cleanup?.());
+      const rounds = strict ? 2 : 1;
+      for (let round = 0; round < rounds; round += 1) {
+        const cleanups = effects.map((effect) => effect());
+        cleanups.forEach((cleanup) => cleanup?.());
+      }
     }
     return app;
   }
@@ -143,11 +147,16 @@ it.each([
   expect(history.pushState).not.toHaveBeenCalled();
 });
 
-it.each(["/orders", "/returns"])("asks a guest who opens %s to sign in first", (pathname) => {
+it.each([
+  ["/orders", false],
+  ["/returns", false],
+  ["/orders", true],
+  ["/returns", true],
+])("asks a guest who opens %s to sign in first (effects run twice: %s)", (pathname, strict) => {
   const { location, history } = openPage(pathname);
   auth.user = null;
 
-  expect(renderAppAfterMount()).toContain("Welcome back");
+  expect(renderAppAfterMount(strict)).toContain("Welcome back");
   expect(location.pathname).toBe("/auth");
   expect(history.replaceState).toHaveBeenCalledOnce();
   expect(history.pushState).not.toHaveBeenCalled();
