@@ -48,6 +48,15 @@ export function CustomerCell({
   );
 }
 
+export function ProductCell({ delivery }: { delivery: Pick<Delivery, "productName" | "productId"> }) {
+  return (
+    <td className="delivery-product">
+      <span>{delivery.productName}</span>
+      <small>ID {delivery.productId}</small>
+    </td>
+  );
+}
+
 /**
  * SCRUM-34. The product manager's delivery list, from GET /api/staff/deliveries. A delivery only
  * moves forward (processing, in transit, delivered); the server enforces it and keeps the order's
@@ -192,7 +201,7 @@ export function Deliveries({ notify }: { notify: (s: string) => void }) {
                       </td>
                       <td>{d.orderNumber}</td>
                       <CustomerCell delivery={d} />
-                      <td>{d.productName}</td>
+                      <ProductCell delivery={d} />
                       <td>{d.quantity}</td>
                       <td>{money(d.totalPrice)}</td>
                       <td>{d.deliveryAddress}</td>
