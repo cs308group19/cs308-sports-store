@@ -30,18 +30,24 @@ export function returnsClosedText(
   return `Returns closed on ${formatInvoiceDate(order.returnDeadline)}`;
 }
 
+/** "$20.00 + tax $1.60 = $21.60": the price paid for the units, their tax share and the total. */
+export function refundSplitText(entry: Pick<OrderHistoryReturn, "priceTotal" | "taxShare" | "refundAmount">): string {
+  return `${money(entry.priceTotal)} + tax ${money(entry.taxShare)} = ${money(entry.refundAmount)}`;
+}
+
 /** One return of a line in words: Requested, Received, Refunded $X on <date> or Rejected: reason. */
 export function returnStatusText(entry: OrderHistoryReturn): string {
   const units = `${entry.quantity} × ${entry.returnNumber}`;
+  const split = `${units}: ${refundSplitText(entry)}`;
   switch (entry.status) {
     case "requested":
-      return `Return requested (${units})`;
+      return `Return requested (${split})`;
     case "received":
-      return `Return received by the store (${units})`;
+      return `Return received by the store (${split})`;
     case "refunded":
       return entry.refundedAt
-        ? `Refunded ${money(entry.refundAmount)} on ${formatInvoiceDate(entry.refundedAt)} (${units})`
-        : `Refunded ${money(entry.refundAmount)} (${units})`;
+        ? `Refunded ${money(entry.refundAmount)} on ${formatInvoiceDate(entry.refundedAt)} (${split})`
+        : `Refunded ${money(entry.refundAmount)} (${split})`;
     case "rejected":
       return entry.rejectionReason
         ? `Return rejected: ${entry.rejectionReason} (${units})`

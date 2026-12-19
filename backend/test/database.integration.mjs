@@ -4328,6 +4328,9 @@ void test('a product bought at a discount is refunded at the price paid after th
   assert.equal(entry.items[0].returnableQuantity, 1);
   assert.equal(entry.items[0].returns[0].status, 'refunded');
   assert.ok(entry.items[0].returns[0].refundedAt);
+  assert.equal(entry.items[0].returns[0].priceTotal, 80);
+  assert.equal(entry.items[0].returns[0].taxShare, 6.4);
+  assert.equal(entry.items[0].returns[0].refundAmount, 86.4);
 
   const { body: listed } = await server()
     .get('/api/staff/returns?status=refunded')

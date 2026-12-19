@@ -76,9 +76,12 @@ describe("returns on the Orders page", () => {
           ...line,
           returns: [
             {
+              id: "5",
               returnNumber: "RET-1",
               status: "rejected",
               quantity: 1,
+              priceTotal: 20,
+              taxShare: 1.6,
               refundAmount: 21.6,
               refundedAt: null,
               rejectionReason: "Used",

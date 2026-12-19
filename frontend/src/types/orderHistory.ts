@@ -35,9 +35,16 @@ export interface OrderHistoryLine {
 
 /** One return request of an order line. Money is in dollars. */
 export interface OrderHistoryReturn {
+  /** The return request's id. */
+  id: string;
   returnNumber: string;
   status: "requested" | "received" | "refunded" | "rejected";
   quantity: number;
+  /** Price paid × quantity. */
+  priceTotal: number;
+  /** The share of the order tax for these units. */
+  taxShare: number;
+  /** priceTotal + taxShare. */
   refundAmount: number;
   refundedAt: string | null;
   rejectionReason: string | null;

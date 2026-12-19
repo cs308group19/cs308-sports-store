@@ -49,20 +49,23 @@ describe("returns", () => {
   });
 
   const entry: OrderHistoryReturn = {
+    id: "5",
     returnNumber: "RET-1",
     status: "requested",
     quantity: 1,
+    priceTotal: 20,
+    taxShare: 1.6,
     refundAmount: 21.6,
     refundedAt: null,
     rejectionReason: null,
   };
 
   it.each([
-    [{ status: "requested" }, "Return requested (1 × RET-1)"],
-    [{ status: "received" }, "Return received by the store (1 × RET-1)"],
+    [{ status: "requested" }, "Return requested (1 × RET-1: $20.00 + tax $1.60 = $21.60)"],
+    [{ status: "received" }, "Return received by the store (1 × RET-1: $20.00 + tax $1.60 = $21.60)"],
     [
       { status: "refunded", refundedAt: "2026-12-05T10:00:00.000Z" },
-      "Refunded $21.60 on December 5, 2026 (1 × RET-1)",
+      "Refunded $21.60 on December 5, 2026 (1 × RET-1: $20.00 + tax $1.60 = $21.60)",
     ],
     [{ status: "rejected", rejectionReason: "Used" }, "Return rejected: Used (1 × RET-1)"],
   ] as const)("describes a return %o", (change, text) => {

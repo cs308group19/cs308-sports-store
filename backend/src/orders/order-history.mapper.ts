@@ -1,6 +1,11 @@
 import type { OrderStatus, ReviewStatus } from '../generated/prisma/enums.js';
 import { catalogueId } from '../common/id.js';
-import { type DecimalLike, roundToCents, toNumber } from '../common/money.js';
+import {
+  type DecimalLike,
+  roundToCents,
+  toCents,
+  toNumber,
+} from '../common/money.js';
 import { rejectionReason } from '../returns/return-notices.js';
 import { unitsLeftToReturn } from '../returns/return-rules.js';
 import { isReturnStatus } from '../returns/returns.types.js';
@@ -48,8 +53,10 @@ export interface OrderHistoryRecord {
     /** The line's return items with their request, oldest first. None if absent. */
     returnItems?: Array<{
       quantity: number;
+      unitPricePaid: DecimalLike;
       refundAmount: DecimalLike;
       returnRequest: {
+        id: bigint;
         returnNumber: string;
         status: string;
         refund: { refundedAt: Date } | null;
@@ -70,16 +77,21 @@ function toReturns(
   notifications: NonNullable<OrderHistoryRecord['notifications']>,
 ): OrderHistoryReturn[] {
   return (item.returnItems ?? []).map(
-    ({ quantity, refundAmount, returnRequest }) => {
-      const { returnNumber, status, refund } = returnRequest;
+    ({ quantity, unitPricePaid, refundAmount, returnRequest }) => {
+      const { id, returnNumber, status, refund } = returnRequest;
       if (!isReturnStatus(status)) {
         throw new TypeError(`Unknown return status: ${status}`);
       }
+      const priceCents = toCents(unitPricePaid) * quantity;
+      const refundCents = toCents(refundAmount);
       return {
+        id: id.toString(),
         returnNumber,
         status,
         quantity,
-        refundAmount: roundToCents(toNumber(refundAmount)),
+        priceTotal: priceCents / 100,
+        taxShare: (refundCents - priceCents) / 100,
+        refundAmount: refundCents / 100,
         refundedAt: refund?.refundedAt.toISOString() ?? null,
         rejectionReason:
           status === 'rejected'

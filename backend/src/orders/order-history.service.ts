@@ -48,9 +48,11 @@ const orderHistorySelect = (userId: string) => ({
         orderBy: { id: 'asc' as const },
         select: {
           quantity: true,
+          unitPricePaid: true,
           refundAmount: true,
           returnRequest: {
             select: {
+              id: true,
               returnNumber: true,
               status: true,
               refund: { select: { refundedAt: true } },

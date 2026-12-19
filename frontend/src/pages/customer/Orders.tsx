@@ -90,7 +90,7 @@ export function LineReturns({
   return (
     <ul className="order-line-returns">
       {line.returns.map((entry) => (
-        <li key={entry.returnNumber} className={`return-${entry.status}`}>
+        <li key={entry.id} className={`return-${entry.status}`}>
           {returnStatusText(entry)}
         </li>
       ))}

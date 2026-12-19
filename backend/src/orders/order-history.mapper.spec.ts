@@ -105,8 +105,10 @@ describe('toOrderHistoryItem', () => {
       refundedAt: Date | null = null,
     ) => ({
       quantity,
+      unitPricePaid: '145.75',
       refundAmount: '157.41',
       returnRequest: {
+        id: BigInt(returnNumber.slice(4)),
         returnNumber,
         status,
         refund: refundedAt ? { refundedAt } : null,
@@ -168,17 +170,23 @@ describe('toOrderHistoryItem', () => {
       );
       expect(item.items[0].returns).toEqual([
         {
+          id: '1',
           returnNumber: 'RET-1',
           status: 'refunded',
           quantity: 1,
+          priceTotal: 145.75,
+          taxShare: 11.66,
           refundAmount: 157.41,
           refundedAt: '2026-12-05T10:00:00.000Z',
           rejectionReason: null,
         },
         {
+          id: '2',
           returnNumber: 'RET-2',
           status: 'rejected',
           quantity: 1,
+          priceTotal: 145.75,
+          taxShare: 11.66,
           refundAmount: 157.41,
           refundedAt: null,
           rejectionReason: 'The box was opened.',
