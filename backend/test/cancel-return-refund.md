@@ -277,10 +277,45 @@ small footer with links to My orders, My returns and Help.
 - The customer's full name is sent as the recipient name. Dates are written in Istanbul time, like
   the invoices.
 
+### Invoice page and the assistant
+
+- The customer's invoice page (`frontend/src/pages/customer/Invoice.tsx`, `InvoiceStatus`) shows
+  a red CANCELLED pill next to PAID for a cancelled order, and "This order was cancelled and
+  refunded." The invoice PDF and the invoice email are not changed.
+- Rally, the shopping assistant (`backend/src/assistant/assistant.tools.ts`), now gets each
+  ordered product's returns as `returns: [{ status, refundAmount }]` from the same order history,
+  so it can answer "where is my refund?". Its store information ends with "Follow it under My
+  returns." The system prompt is not changed.
+
 ### Revenue report
 
 Not changed. Cancelled orders drop out of the revenue report (`sales-analytics.service.ts` excludes
 status `cancelled`); refunds stay in the original sale totals.
+
+**TA: "Why does the revenue still include a refunded sale?"** The report counts sales on the day
+they were booked: checkout books the order, its lines and the payment together, and the report adds
+up `order_items.line_total` of every order that was not cancelled. A cancel undoes the whole sale
+before anything ships, so the order is left out. A return is a later, separate event: the sale
+happened, the product was delivered, and the refund is recorded in its own `refunds` row on the
+day it was approved. Keeping the booked sale unchanged means a past day's revenue never changes
+after the fact, and the refunds can be shown or subtracted separately (the `refunds` table has the
+amount and the date).
+
+**TA: "After a rejection, can the customer ask for the same units again?"** Yes, while the 30-day
+window is open. A rejected request no longer holds its units: `unitsLeftToReturn`
+(`backend/src/returns/return-rules.ts`) counts only requests that were not rejected. A rejection
+is about that request (for example the product came back worn); it should not take away the
+customer's right to return the product within the window, and the sales manager can reject again.
+The refund of a new request is worked out the same way, so all refunds of a line still add up to
+at most what was paid for it.
+
+### The notification bell
+
+**TA: "Why doesn't the bell show the refund?"** The bell in the top bar is the wishlist discount
+list (`/notifications`, discount notifications only), not a general inbox. The customer is told
+about a cancel, a refund or a rejection by email, and sees the status on My orders and My returns,
+which refresh by themselves. The cancel and refund notifications are still saved in the database:
+the staff page reads the email time and the rejection reason from them.
 
 ## Status diagram
 

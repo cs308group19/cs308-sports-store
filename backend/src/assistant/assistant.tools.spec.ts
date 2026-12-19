@@ -311,8 +311,50 @@ describe('AssistantTools', () => {
         ['deliveryStatus', 'items', 'orderNumber', 'orderedOn', 'total'].sort(),
       );
       expect(order.items).toEqual([
-        { productId: 1, name: 'Jamie ball', quantity: 1, unitPricePaid: 90 },
+        {
+          productId: 1,
+          name: 'Jamie ball',
+          quantity: 1,
+          unitPricePaid: 90,
+          returns: [],
+        },
       ]);
+    });
+
+    it('gives each product its returns with only their status and refund', async () => {
+      const row = orderRow(4, 'jamie', 'Jamie racket');
+      const returned = {
+        ...row,
+        status: 'delivered',
+        items: [
+          {
+            ...row.items[0],
+            returnItems: [
+              {
+                quantity: 1,
+                unitPricePaid: '90.00',
+                refundAmount: '97.20',
+                returnRequest: {
+                  id: 61n,
+                  returnNumber: 'RET-61',
+                  status: 'requested',
+                  refund: null,
+                },
+              },
+            ],
+          },
+        ],
+      };
+      const { tools } = setup([], [returned]);
+      const { response } = await tools.run('my_orders', {}, jamie);
+      const [order] = response.recentOrders as Array<{
+        items: Array<{ returns: unknown }>;
+      }>;
+
+      expect(order.items[0].returns).toEqual([
+        { status: 'requested', refundAmount: 97.2 },
+      ]);
+      expect(JSON.stringify(response)).not.toContain('RET-61');
     });
 
     it(`sends the ${MAX_ORDERS} most recent orders`, async () => {
@@ -337,8 +379,8 @@ describe('AssistantTools', () => {
         taxPercent: 8,
       },
       returns: {
-        window: '30 days after purchase',
-        how: expect.stringContaining('My orders'),
+        window: 'within 30 days of purchase',
+        how: expect.stringMatching(/My orders.*Follow it under My returns\.$/),
       },
       payment: expect.stringContaining('simulated'),
       contact: {

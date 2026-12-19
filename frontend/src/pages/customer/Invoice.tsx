@@ -27,6 +27,24 @@ type State =
   | { kind: "not-found" }
   | { kind: "error"; message: string };
 
+/**
+ * PAID, and for a cancelled order (SCRUM-44) a red CANCELLED next to it with a muted line. Only
+ * this page shows it; the PDF and the invoice email stay as they are.
+ */
+export function InvoiceStatus({ invoice }: { invoice: Pick<InvoiceView, "paid" | "status"> }) {
+  const cancelled = invoice.status === "cancelled";
+  if (!invoice.paid && !cancelled) return null;
+  return (
+    <>
+      <span className="invoice-pills">
+        {invoice.paid && <span className="status green invoice-paid">PAID</span>}
+        {cancelled && <span className="status red invoice-cancelled">CANCELLED</span>}
+      </span>
+      {cancelled && <span className="invoice-cancelled-note">This order was cancelled and refunded.</span>}
+    </>
+  );
+}
+
 export function Invoice({
   customerId,
   invoiceId,
@@ -189,7 +207,7 @@ export function Invoice({
             <b>{invoice.invoiceNumber}</b>
             <span>{formatInvoiceDate(invoice.issuedAt)}</span>
             <span>Order {invoice.orderNumber}</span>
-            {invoice.paid && <span className="status green invoice-paid">PAID</span>}
+            <InvoiceStatus invoice={invoice} />
           </div>
         </div>
         <div className="invoice-meta">

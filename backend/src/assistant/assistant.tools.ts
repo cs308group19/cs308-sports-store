@@ -270,6 +270,11 @@ export class AssistantTools {
             name: item.name,
             quantity: item.quantity,
             unitPricePaid: item.unitPricePaid,
+            // SCRUM-45. Each return of this product: its status and refund, nothing else.
+            returns: item.returns.map(({ status, refundAmount }) => ({
+              status,
+              refundAmount,
+            })),
           })),
         })),
       },
@@ -289,8 +294,8 @@ export class AssistantTools {
             'The Orders page shows each order as processing, in transit or delivered.',
         },
         returns: {
-          window: `${RETURN_WINDOW_DAYS} days after purchase`,
-          how: 'Open My orders and choose Return under a delivered product. The sales manager approves the refund once the store receives the product.',
+          window: `within ${RETURN_WINDOW_DAYS} days of purchase`,
+          how: 'Open My orders and choose Return under a delivered product. The sales manager approves the refund once the store receives the product. Follow it under My returns.',
         },
         payment:
           'Card payment at checkout. This is a demo store: the payment is simulated and no real money is charged.',

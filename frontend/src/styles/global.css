@@ -4170,6 +4170,19 @@ html[data-tab-hidden="true"] *::after {
   margin-top: 6px;
   color: var(--green);
 }
+/* SCRUM-44. PAID and CANCELLED side by side, and the muted line under them. */
+.invoice-id .invoice-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.invoice-id .invoice-pills .invoice-paid {
+  margin-top: 0;
+}
+.invoice-id .invoice-cancelled {
+  color: #b73737;
+}
 .invoice-table {
   margin-top: 24px;
 }
