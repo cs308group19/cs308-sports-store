@@ -24,6 +24,8 @@ describe('RefundApprovalService', () => {
       status: 'delivered',
       createdAt: boughtAt,
       deliveryStatuses: ['delivered', 'delivered'],
+      cardBrand: 'Visa',
+      cardLast4: '4242',
       items: [
         {
           productId: 7n,
@@ -132,10 +134,26 @@ describe('RefundApprovalService', () => {
     const notification = db.tables.notifications.at(-1)!;
     expect(notification).toMatchObject({ userId: OWNER, type: 'refund' });
     expect(notification.body).toContain('Refunded amount: $21.60');
+    // Plain data only; the mailer builds the email after the commit.
     expect(enqueue).toHaveBeenCalledExactlyOnceWith({
       to: 'owner@example.invalid',
-      subject: `Your refund for ${shown.returnNumber} was approved`,
-      text: notification.body,
+      name: 'Ada Owner',
+      content: {
+        kind: 'refund',
+        returnNumber: shown.returnNumber,
+        orderNumber: order.orderNumber,
+        fullName: 'Ada Owner',
+        card: { brand: 'Visa', last4: '4242' },
+        refundedAt: now.toISOString(),
+        items: [
+          {
+            productName: 'Ball',
+            quantity: 1,
+            unitPricePaid: '20.00',
+            refundAmount: '21.60',
+          },
+        ],
+      },
       notificationId: notification.id,
       refundId: refund.id,
     });
@@ -246,12 +264,18 @@ describe('RefundApprovalService', () => {
       });
       expect(product(db, 7n).stockQuantity).toBe(3);
       expect(db.tables.refunds).toEqual([]);
-      expect(enqueue).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          subject: `Your return request ${shown.returnNumber} was rejected`,
-          notificationId: notification.id,
-        }),
-      );
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith({
+        to: 'owner@example.invalid',
+        name: 'Ada Owner',
+        content: {
+          kind: 'rejection',
+          returnNumber: shown.returnNumber,
+          orderNumber: shown.orderNumber,
+          fullName: 'Ada Owner',
+          reason: 'The ball was used.',
+        },
+        notificationId: notification.id,
+      });
     },
   );
 

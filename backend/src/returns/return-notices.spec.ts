@@ -1,3 +1,4 @@
+import { refundEmail } from '../mail/customer-emails.js';
 import {
   approvalText,
   findRejectionNotice,
@@ -43,5 +44,52 @@ describe('return notices', () => {
         'The refund goes back to the card you paid with.',
       ].join('\n'),
     );
+  });
+
+  it('keeps the notification and the refund email on the same amounts', () => {
+    const lines = [
+      {
+        productName: 'Ball',
+        quantity: 2,
+        unitPricePaid: '20.00',
+        refundAmount: '43.20',
+      },
+      {
+        productName: 'Cap',
+        quantity: 1,
+        unitPricePaid: '15.50',
+        refundAmount: '16.74',
+      },
+    ];
+    const notification = approvalText(
+      'RET-1',
+      'RLY-9',
+      lines.map((line) => ({
+        productName: line.productName,
+        quantity: line.quantity,
+        unitPricePaidCents: Math.round(Number(line.unitPricePaid) * 100),
+        refundCents: Math.round(Number(line.refundAmount) * 100),
+      })),
+    );
+    const email = refundEmail({
+      kind: 'refund',
+      returnNumber: 'RET-1',
+      orderNumber: 'RLY-9',
+      fullName: 'Ada Owner',
+      card: { brand: null, last4: null },
+      refundedAt: '2026-12-10T09:00:00.000Z',
+      items: lines,
+    });
+    expect(notification).toContain('Refunded amount: $59.94');
+    expect(email.blocks[1].rows).toEqual([
+      { label: 'Ball × 2', value: '$40.00' },
+      { label: 'Cap × 1', value: '$15.50' },
+      // $3.20 + $1.24, the two tax shares of the notification.
+      { label: 'Tax', value: '$4.44' },
+    ]);
+    expect(email.blocks[1].total).toEqual({ label: 'Total', value: '$59.94' });
+    expect(email.blocks[0].rows[0]).toEqual({
+      label: 'The card you paid with',
+    });
   });
 });

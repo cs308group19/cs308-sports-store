@@ -225,12 +225,12 @@ before(async () => {
           return;
         }
         if (
-          /^Your order RLY-[0-9A-F]+ was cancelled$/.test(message.subject) ||
-          /^Your refund for RET-[0-9A-F]+ was approved$/.test(message.subject) ||
-          /^Your return request RET-[0-9A-F]+ was rejected$/.test(message.subject)
+          /^Your RALLY order RLY-[0-9A-F]+ has been cancelled$/.test(message.subject) ||
+          /^Your refund for return RET-[0-9A-F]+ has been processed$/.test(message.subject) ||
+          /^Update on your return request RET-[0-9A-F]+$/.test(message.subject)
         ) {
           const to = message.to.address;
-          orderEmails.push({ to, subject: message.subject, text: message.text });
+          orderEmails.push({ to, subject: message.subject, text: message.text, html: message.html });
           if (orderEmailFailures.has(to)) throw new Error('Test SMTP failure');
           return { accepted: [to] };
         }
@@ -4049,12 +4049,9 @@ void test('a customer cancels a processing order: stock, popularity, deliveries 
   await waitForOrderEmail(notification.id);
   const sent = orderEmails.filter(({ to }) => to === buyer.email);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].subject, `Your order ${order.orderNumber} was cancelled`);
-  assert.ok(
-    sent[0].text.includes(
-      `Refunded amount: $${Number(saved.total_amount).toFixed(2)}`,
-    ),
-  );
+  assert.equal(sent[0].subject, `Your RALLY order ${order.orderNumber} has been cancelled`);
+  assert.ok(sent[0].text.includes(`Total: $${Number(saved.total_amount).toFixed(2)}`));
+  assert.ok(sent[0].html.includes(`$${Number(saved.total_amount).toFixed(2)}`));
 
   // The history shows the cancel and no longer offers it.
   const [entry] = await orderHistory(buyer);
@@ -4319,9 +4316,11 @@ void test('a product bought at a discount is refunded at the price paid after th
   await waitForRefundEmail(refund.id);
   const sent = orderEmails.filter(({ to }) => to === buyer.email);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].subject, `Your refund for ${created.returnNumber} was approved`);
-  assert.ok(sent[0].text.includes('Refunded amount: $86.40'));
-  assert.ok(sent[0].text.includes('1 × $80.00 = $80.00, tax share $6.40'));
+  assert.equal(sent[0].subject, `Your refund for return ${created.returnNumber} has been processed`);
+  assert.ok(sent[0].text.includes('Total: $86.40'));
+  assert.ok(sent[0].text.includes('Tax: $6.40'));
+  assert.ok(sent[0].html.includes('$86.40'));
+  assert.ok(sent[0].html.includes('$80.00'));
 
   const [entry] = await orderHistory(buyer);
   assert.equal(entry.status, 'delivered');
@@ -4365,7 +4364,7 @@ void test('returning every unit over several requests with a rejection in betwee
   await refundThrough([[lineOf(shirt), 1]]);
   const { body: rejected } = await askReturn(buyer, order.orderId, [[lineOf(shirt), 2]]).expect(201);
   await staffReturn(salesManager, rejected.id, 'received').expect(200);
-  await staffReturn(salesManager, rejected.id, 'reject', { reason: 'Worn and washed.' }).expect(200);
+  await staffReturn(salesManager, rejected.id, 'reject', { reason: 'Worn & washed <twice>.' }).expect(200);
   await staffReturn(salesManager, rejected.id, 'approve').expect(409);
   await refundThrough([
     [lineOf(shirt), 2],
@@ -4397,7 +4396,7 @@ void test('returning every unit over several requests with a rejection in betwee
     shirtLine.returns.map(({ status, rejectionReason }) => [status, rejectionReason]),
     [
       ['refunded', null],
-      ['rejected', 'Worn and washed.'],
+      ['rejected', 'Worn & washed <twice>.'],
       ['refunded', null],
     ],
   );
@@ -4405,10 +4404,14 @@ void test('returning every unit over several requests with a rejection in betwee
     "SELECT id, body FROM public.notifications WHERE order_id = $1 AND title = $2",
     [order.orderId, `Return ${rejected.returnNumber} rejected`],
   );
-  assert.equal(notice.body, 'Worn and washed.');
+  assert.equal(notice.body, 'Worn & washed <twice>.');
   await waitForOrderEmail(notice.id);
-  assert.equal(
-    orderEmails.filter(({ subject }) => subject === `Your return request ${rejected.returnNumber} was rejected`).length,
-    1,
+  const rejectionEmails = orderEmails.filter(
+    ({ subject }) => subject === `Update on your return request ${rejected.returnNumber}`,
   );
+  assert.equal(rejectionEmails.length, 1);
+  // The reason is plain, escaped text in the HTML part.
+  assert.ok(rejectionEmails[0].html.includes('Worn &amp; washed &lt;twice&gt;.'));
+  assert.ok(!rejectionEmails[0].html.includes('<twice>'));
+  assert.ok(rejectionEmails[0].text.includes('Worn & washed <twice>.'));
 });

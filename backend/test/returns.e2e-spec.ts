@@ -419,9 +419,18 @@ describe('Returns and refunds (e2e)', () => {
         expect(db.tables.refunds[0].notifiedAt).toBeInstanceOf(Date),
       );
       expect(sendMail).toHaveBeenCalledTimes(1);
-      expect(sendMail.mock.calls[0][0].text).toContain(
-        '- Ball: 1 × $20.00 = $20.00, tax share $1.60, refunded $21.60',
+      const [message] = sendMail.mock.calls[0];
+      expect(message.to).toEqual({
+        name: 'Ada Owner',
+        address: 'owner@example.invalid',
+      });
+      expect(message.subject).toMatch(
+        /^Your refund for return RET-[0-9A-F]+ has been processed$/,
       );
+      expect(message.text).toContain('Ball × 1: $20.00');
+      expect(message.text).toContain('Tax: $1.60');
+      expect(message.text).toContain('Total: $21.60');
+      expect(message.html).toContain('$21.60');
     });
 
     it.each([
@@ -455,7 +464,10 @@ describe('Returns and refunds (e2e)', () => {
       });
       await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
       expect(sendMail.mock.calls[0][0].subject).toMatch(
-        /^Your return request RET-[0-9A-F]+ was rejected$/,
+        /^Update on your return request RET-[0-9A-F]+$/,
+      );
+      expect(sendMail.mock.calls[0][0].text).toContain(
+        'REASON\nThe ball was used.',
       );
 
       const again = await staff('post', `/${id}/reject`)

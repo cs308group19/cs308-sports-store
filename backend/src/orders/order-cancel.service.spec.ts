@@ -1,6 +1,9 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { createReturnsDb } from '../../test/helpers/returns-db.js';
-import type { CustomerNoticeMailer } from '../mail/customer-notice.mailer.js';
+import type { Env } from '../config/env.js';
+import { CustomerNoticeMailer } from '../mail/customer-notice.mailer.js';
+import type { MailTransport } from '../mail/mail.transport.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { StockService } from '../stock/stock.service.js';
 import { OrderCancelService } from './order-cancel.service.js';
@@ -17,7 +20,7 @@ describe('OrderCancelService', () => {
     > = {},
   ) {
     const db = createReturnsDb([
-      { id: OWNER, email: 'owner@example.invalid' },
+      { id: OWNER, email: 'owner@example.invalid', fullName: 'Ada Owner' },
       { id: OTHER, email: 'other@example.invalid' },
     ]);
     // Two products: 2 × $20.00 and 1 × $15.50 = $55.50, tax $4.44, delivery $8.00.
@@ -39,6 +42,8 @@ describe('OrderCancelService', () => {
           popularity: 0,
         },
       ],
+      cardBrand: 'Visa',
+      cardLast4: '4242',
       ...order,
     });
     const enqueue = vi.fn();
@@ -102,12 +107,99 @@ describe('OrderCancelService', () => {
       orderId,
     });
     expect(notification.body).toContain('Refunded amount: $67.94');
+    // Plain data only; the mailer builds the email from it after the commit.
     expect(enqueue).toHaveBeenCalledExactlyOnceWith({
       to: 'owner@example.invalid',
-      subject: `Your order RLY-TEST${orderId} was cancelled`,
-      text: notification.body,
+      name: 'Ada Owner',
+      content: {
+        kind: 'cancel',
+        orderNumber: `RLY-TEST${orderId}`,
+        fullName: 'Ada Owner',
+        paymentStatus: 'refunded',
+        card: { brand: 'Visa', last4: '4242' },
+        cancelledAt: now.toISOString(),
+        items: [
+          { productName: 'Product 7', quantity: 2, lineTotal: '40.00' },
+          { productName: 'Product 4', quantity: 1, lineTotal: '15.50' },
+        ],
+        subtotal: '55.50',
+        deliveryFee: '8.00',
+        taxAmount: '4.44',
+        totalAmount: '67.94',
+      },
       notificationId: notification.id,
     });
+  });
+
+  it('keeps the notification text as it was', async () => {
+    const { db, service, orderId } = setup();
+    await service.cancel(OWNER, orderId, now);
+    expect(db.tables.notifications[0].body).toBe(
+      [
+        `Your order RLY-TEST${orderId} was cancelled.`,
+        'Refunded amount: $67.94 (the full order total, delivery fee included).',
+        'The refund goes back to the card you paid with.',
+      ].join('\n'),
+    );
+  });
+
+  it('treats a payment without card details like a missing card', async () => {
+    const { service, enqueue, orderId } = setup({
+      cardBrand: undefined,
+      cardLast4: undefined,
+    });
+    await service.cancel(OWNER, orderId, now);
+    expect(enqueue.mock.calls[0][0].content.card).toEqual({
+      brand: undefined,
+      last4: undefined,
+    });
+  });
+
+  it('stays cancelled when the email cannot be built, and sends nothing', async () => {
+    const db = createReturnsDb([
+      { id: OWNER, email: 'owner@example.invalid', fullName: 'Ada Owner' },
+    ]);
+    const { order } = db.addOrder({
+      userId: OWNER,
+      items: [{ productId: 7n, quantity: 1, unitPricePaid: '20.00' }],
+    });
+    // A line total that is not a number makes the email builder throw after the commit.
+    db.tables.orderItems[0].lineTotal = 'not a number';
+    const sendMail = vi.fn();
+    const mailer = new CustomerNoticeMailer(
+      { sendMail } as MailTransport,
+      new ConfigService<Env, true>({
+        MAIL_FROM: 'RALLY Test <test@example.invalid>',
+        APP_URL: 'http://localhost:5173',
+      }),
+      db.prisma as unknown as PrismaService,
+    );
+    const service = new OrderCancelService(
+      db.prisma as unknown as PrismaService,
+      new StockService(),
+      mailer,
+    );
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    try {
+      await expect(service.cancel(OWNER, order.id, now)).resolves.toMatchObject(
+        {
+          status: 'cancelled',
+          paymentStatus: 'refunded',
+        },
+      );
+      await mailer.idle();
+
+      expect(db.tables.orders[0].status).toBe('cancelled');
+      expect(db.tables.payments[0].status).toBe('refunded');
+      expect(sendMail).not.toHaveBeenCalled();
+      expect(db.tables.notifications[0].emailedAt).toBeNull();
+      expect(warn).toHaveBeenCalledWith('Could not build an order email.');
+      expect(warn.mock.calls.flat().join(' ')).not.toContain('owner@');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it.each([

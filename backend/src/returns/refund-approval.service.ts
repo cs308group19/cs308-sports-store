@@ -14,12 +14,9 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StockService } from '../stock/stock.service.js';
 import {
-  approvalEmailSubject,
   approvalText,
   approvalTitle,
   findRejectionNotice,
-  rejectionEmailSubject,
-  rejectionEmailText,
   rejectionTitle,
 } from './return-notices.js';
 import { checkStaffAction, type StaffAction } from './return-rules.js';
@@ -134,7 +131,8 @@ export class RefundApprovalService {
         const payment = await tx.payment.findFirst({
           where: { orderId },
           orderBy: { id: 'asc' },
-          select: { id: true },
+          // The card is read only, for the email.
+          select: { id: true, cardBrand: true, cardLast4: true },
         });
         const totalCents = items.reduce(
           (sum, item) => sum + toCents(item.refundAmount),
@@ -161,13 +159,14 @@ export class RefundApprovalService {
           where: { orderId },
           select: { id: true, productName: true },
         });
+        const productName = (orderItemId: bigint) =>
+          lines.find(({ id: lineId }) => lineId === orderItemId)?.productName ??
+          'Product';
         const text = approvalText(
           request.returnNumber,
           order?.orderNumber ?? '',
           items.map((item) => ({
-            productName:
-              lines.find(({ id: lineId }) => lineId === item.orderItemId)
-                ?.productName ?? 'Product',
+            productName: productName(item.orderItemId),
             quantity: item.quantity,
             unitPricePaidCents: toCents(item.unitPricePaid),
             refundCents: toCents(item.refundAmount),
@@ -185,12 +184,26 @@ export class RefundApprovalService {
         });
         const customer = await tx.profile.findUniqueOrThrow({
           where: { id: request.userId },
-          select: { email: true },
+          select: { email: true, fullName: true },
         });
+        // Plain data only: the mailer builds the email after the commit.
         const email: CustomerNoticeEmail = {
           to: customer.email,
-          subject: approvalEmailSubject(request.returnNumber),
-          text,
+          name: customer.fullName,
+          content: {
+            kind: 'refund',
+            returnNumber: request.returnNumber,
+            orderNumber: order?.orderNumber ?? '',
+            fullName: customer.fullName,
+            card: { brand: payment?.cardBrand, last4: payment?.cardLast4 },
+            refundedAt: now.toISOString(),
+            items: items.map((item) => ({
+              productName: productName(item.orderItemId),
+              quantity: item.quantity,
+              unitPricePaid: item.unitPricePaid.toString(),
+              refundAmount: item.refundAmount.toString(),
+            })),
+          },
           notificationId: notification.id,
           refundId: refund.id,
         };
@@ -199,7 +212,8 @@ export class RefundApprovalService {
       { maxWait: 10_000, timeout: 15_000 },
     );
 
-    // Only after the commit, so an approval that rolled back is never emailed.
+    // Only after the commit, so an approval that rolled back is never emailed. The mailer builds
+    // the email from the plain data; if that fails, the refund stays done.
     this.mailer.enqueue(email);
     return this.one(id, now);
   }
@@ -253,16 +267,18 @@ export class RefundApprovalService {
         });
         const customer = await tx.profile.findUniqueOrThrow({
           where: { id: request.userId },
-          select: { email: true },
+          select: { email: true, fullName: true },
         });
         const email: CustomerNoticeEmail = {
           to: customer.email,
-          subject: rejectionEmailSubject(request.returnNumber),
-          text: rejectionEmailText(
-            request.returnNumber,
-            order?.orderNumber ?? '',
+          name: customer.fullName,
+          content: {
+            kind: 'rejection',
+            returnNumber: request.returnNumber,
+            orderNumber: order?.orderNumber ?? '',
+            fullName: customer.fullName,
             reason,
-          ),
+          },
           notificationId: notification.id,
         };
         return email;

@@ -49,6 +49,9 @@ export interface PaymentRow {
   orderId: bigint;
   status: 'pending' | 'succeeded' | 'failed' | 'refunded';
   amount: string;
+  /** Left out (undefined) unless the test gives a card; the services treat that like null. */
+  cardBrand?: string | null;
+  cardLast4?: string | null;
 }
 
 export interface ProductRow {
@@ -175,6 +178,9 @@ export function createReturnsDb(
     }>;
     taxAmount?: string;
     deliveryFee?: string;
+    /** The card on the payment, for the emails. */
+    cardBrand?: string | null;
+    cardLast4?: string | null;
   }) {
     const id = newId();
     const subtotalCents = options.items.reduce(
@@ -242,6 +248,12 @@ export function createReturnsDb(
       orderId: id,
       status: 'succeeded',
       amount: order.totalAmount,
+      ...(options.cardBrand === undefined
+        ? {}
+        : { cardBrand: options.cardBrand }),
+      ...(options.cardLast4 === undefined
+        ? {}
+        : { cardLast4: options.cardLast4 }),
     });
     return { order, items };
   }

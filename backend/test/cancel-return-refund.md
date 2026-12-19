@@ -35,11 +35,15 @@ Course document, requirement 14: a customer can cancel an existing order only wh
       locks them.
    6. Sets the payment from `succeeded` to `refunded` (the payment is simulated). No second payment
       row and no `Refund` row are created; a `Refund` row always belongs to a return request.
-   7. Saves an `order` notification for the customer and reads the customer's email address.
+   7. Saves an `order` notification for the customer and reads the customer's email address and
+      name. For the email it also reads, without changing them, the order's subtotal, delivery fee
+      and tax, each line's product name and line total, and the payment's card brand and last 4
+      digits. These are kept as plain data.
 3. After the transaction has committed, `CustomerNoticeMailer.enqueue`
-   (`backend/src/mail/customer-notice.mailer.ts`) sends "Your order RLY-... was cancelled" with the
-   refunded amount, which is `Order.totalAmount` (delivery fee included). When the mail server
-   accepts it, the notification's `emailedAt` is set, only if it was still empty.
+   (`backend/src/mail/customer-notice.mailer.ts`) builds and sends "Your RALLY order RLY-... has
+   been cancelled" (see "Emails" below) with the refunded amount, which is `Order.totalAmount`
+   (delivery fee included). When the mail server accepts it, the notification's `emailedAt` is
+   set, only if it was still empty.
 4. The answer: `{ id, orderNumber, status: "cancelled", cancelledAt, refundedAmount, paymentStatus }`.
 
 The invoice is kept. `toInvoiceResponse` (`backend/src/invoices/invoice.mapper.ts`) and the staff
@@ -200,10 +204,11 @@ it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and re
    requests equal the units bought (`refundPaymentIfEverythingReturned`). A partly returned order
    keeps `succeeded`. The order itself stays `delivered`.
 7. Creates a `refund` notification with the amount and the split (`approvalText` in
-   `backend/src/returns/return-notices.ts`).
+   `backend/src/returns/return-notices.ts`), and reads the customer's name and the card of the
+   order's payment for the email.
 
-After the commit, `CustomerNoticeMailer` sends the approval email ("Your refund for RET-... was
-approved") with the amount and the split, then sets `Refund.notifiedAt`.
+After the commit, `CustomerNoticeMailer` builds and sends the refund email ("Your refund for
+return RET-... has been processed") with the same amounts, then sets `Refund.notifiedAt`.
 
 ### `POST /api/staff/returns/:id/reject` (sales manager only)
 
@@ -213,7 +218,8 @@ Body: `{ "reason": "The ball was used." }` (trimmed, 1 to 1000 characters, `Reje
 `received`, then `rejected` with `resolvedBy` and `resolvedAt`, and a `refund` notification titled
 "Return RET-... rejected" whose body is the reason. There is no column for the reason, so this
 notification is where it is kept; the customer's pages and the staff list read it from there. After
-the commit the reason is emailed and the notification's `emailedAt` is set.
+the commit the reason is emailed ("Update on your return request RET-...") and the
+notification's `emailedAt` is set.
 
 ### On the Refund requests page
 
@@ -236,6 +242,40 @@ message, and the list is loaded again after every action.
   appears without a refresh. It never reloads while a confirm box is open or a save is running
   (`quietReloadAllowed` in `frontend/src/utils/refunds.ts`), a failed quiet reload keeps the rows
   on screen, and the selected tab stays.
+
+### Emails
+
+The cancel, refund and rejection emails look like a large store's order emails: black on white,
+plenty of white space, no colours, images or buttons. Top to bottom: the RALLY wordmark, a small
+heading in capitals (ORDER CANCELLED, REFUNDED, RETURN REJECTED), the order or return number,
+"Hello Jamie," with one or two sentences, a muted note, a REFUND block (card, date, total), a
+BREAKDOWN block (each product, delivery, tax, total) or a REASON block, "Thank you, RALLY", and a
+small footer with links to My orders, My returns and Help.
+
+- **Built after the commit.** Inside the transaction the services only collect plain data (names,
+  amounts as decimal text, dates), plus the read-only fields listed above. `CustomerNoticeMailer`
+  builds subject, text and HTML from it after the commit (`customerEmail` in
+  `backend/src/mail/customer-emails.ts`), inside a try/catch. If building fails, it logs a warning
+  without personal data and sends nothing; the cancel or refund stays done
+  (`order-cancel.service.spec.ts`: "stays cancelled when the email cannot be built").
+- **One layout.** `backend/src/mail/email-layout.ts` builds every one of these emails from the same
+  parts: tables for the layout, inline styles only, 560px wide at most so it fits a phone,
+  Helvetica/Arial, 14px text and at least 12px small print, light mode only.
+- **Text and HTML.** Every email has both. The text part has the same order, headings in capitals,
+  one "Label: value" per line, full links and no line over 78 characters, so it reads well in any
+  mail app (Mailpit's Text tab shows it).
+- **Escaping.** Names, product names and the rejection reason come from data, so `escapeHtml`
+  turns `& < > " '` into entities. A reason like `<script>` shows as text and never runs.
+- **The amounts do not change.** A cancel shows `Order.totalAmount`; the rows (products, delivery,
+  tax) add up to it. A refund shows the same cents as the `Refund` row: price paid × quantity per
+  product, the tax shares, and their sum. A cancel whose payment was not refunded (no payment, or
+  not paid) says only "Nothing was shipped." and has no REFUND block, so it never promises money.
+- **Why the notifications kept their text.** The in-app notification bodies (`cancelEmailText`,
+  `approvalText`, and the raw reason for a rejection) are unchanged. The rejection reason is found
+  again by its notification's exact title (`rejectionTitle`), and the staff page and the customer
+  pages read it from there, so changing those texts would lose the reason.
+- The customer's full name is sent as the recipient name. Dates are written in Istanbul time, like
+  the invoices.
 
 ### Revenue report
 

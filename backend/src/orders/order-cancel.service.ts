@@ -30,14 +30,10 @@ export interface CancelOrderResponse {
 /** The same answer for an unknown order and for someone else's order. */
 const ORDER_NOT_FOUND = 'Order not found.';
 
-export function cancelEmailSubject(orderNumber: string): string {
-  return `Your order ${orderNumber} was cancelled`;
-}
-
 /**
  * SCRUM-44. A customer cancels their own order while it is still processing. The order, its
  * deliveries, the stock, the payment and the notification change together in one transaction;
- * the email is sent after it commits.
+ * the email is built from plain data and sent after it commits.
  */
 @Injectable()
 export class OrderCancelService {
@@ -68,6 +64,10 @@ export class OrderCancelService {
             orderNumber: true,
             status: true,
             totalAmount: true,
+            // Read only, for the email's breakdown.
+            subtotal: true,
+            deliveryFee: true,
+            taxAmount: true,
           },
         });
         if (!order || order.userId !== userId) {
@@ -99,7 +99,13 @@ export class OrderCancelService {
 
         const items = await tx.orderItem.findMany({
           where: { orderId },
-          select: { productId: true, quantity: true },
+          // productName and lineTotal are read only, for the email.
+          select: {
+            productId: true,
+            quantity: true,
+            productName: true,
+            lineTotal: true,
+          },
         });
         await this.stock.putBack(tx, items, { lowerPopularity: true });
 
@@ -111,7 +117,7 @@ export class OrderCancelService {
         const payment = await tx.payment.findFirst({
           where: { orderId },
           orderBy: { id: 'asc' },
-          select: { status: true },
+          select: { status: true, cardBrand: true, cardLast4: true },
         });
 
         const refundedCents = toCents(order.totalAmount);
@@ -128,13 +134,30 @@ export class OrderCancelService {
         });
         const customer = await tx.profile.findUniqueOrThrow({
           where: { id: userId },
-          select: { email: true },
+          select: { email: true, fullName: true },
         });
 
+        // Plain data only: the mailer builds the email after the commit.
         const email: CustomerNoticeEmail = {
           to: customer.email,
-          subject: cancelEmailSubject(order.orderNumber),
-          text,
+          name: customer.fullName,
+          content: {
+            kind: 'cancel',
+            orderNumber: order.orderNumber,
+            fullName: customer.fullName,
+            paymentStatus: payment?.status ?? null,
+            card: { brand: payment?.cardBrand, last4: payment?.cardLast4 },
+            cancelledAt: now.toISOString(),
+            items: items.map((item) => ({
+              productName: item.productName,
+              quantity: item.quantity,
+              lineTotal: item.lineTotal.toString(),
+            })),
+            subtotal: order.subtotal.toString(),
+            deliveryFee: order.deliveryFee?.toString() ?? null,
+            taxAmount: order.taxAmount.toString(),
+            totalAmount: order.totalAmount.toString(),
+          },
           notificationId: notification.id,
         };
         const response: CancelOrderResponse = {
@@ -157,6 +180,7 @@ export class OrderCancelService {
   }
 }
 
+/** The in-app notification of a cancel (the email has its own layout, see mail/customer-emails.ts). */
 export function cancelEmailText(
   orderNumber: string,
   refundedCents: number,
