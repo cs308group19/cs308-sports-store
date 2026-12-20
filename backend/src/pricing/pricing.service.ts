@@ -125,38 +125,53 @@ export class PricingService {
     ids: bigint[],
     data: { price?: string; discountRate?: string },
   ): Promise<PricingRow[]> {
-    const unique = [...new Set(ids)];
+    const unique = [...new Set(ids)].sort((a, b) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
     if (unique.length === 0) return [];
-    const { rows, notices } = await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.product.updateMany({
-        where: { id: { in: unique } },
-        data,
-      });
-      if (count !== unique.length) {
-        throw new NotFoundException(
-          unique.length === 1
-            ? 'Product not found.'
-            : 'One or more products were not found. Nothing was changed.',
-        );
-      }
-      const rows = await tx.product.findMany({
-        where: { id: { in: unique } },
-        select: PRICING_SELECT,
-        orderBy: [...BY_NAME],
-      });
-      // The trigger writes the new notices in this transaction. Neither a replay nor a
-      // concurrently committed price edit can make this query pick up another transaction's rows.
-      const notices = await tx.$queryRaw<WishlistDiscountEmail[]>`
-        SELECT n.id, p.email, n.title, n.body
-        FROM public.notifications n
-        JOIN public.profiles p ON p.id = n.user_id
-        WHERE n.type = 'discount' AND n.emailed_at IS NULL
-          AND n.product_id IN (${Prisma.join(unique)})
-          AND n.xmin = pg_current_xact_id()::xid
-          AND n.created_at = transaction_timestamp()
-        ORDER BY n.id`;
-      return { rows: rows.map(toPricingRow), notices };
-    });
+    const notFoundMessage =
+      unique.length === 1
+        ? 'Product not found.'
+        : 'One or more products were not found. Nothing was changed.';
+    const { rows, notices } = await this.prisma.$transaction(
+      async (tx) => {
+        // Lock target products in ascending id order before updating so bulk pricing never
+        // deadlocks with checkout, wishlist merges, stock restocks, or another concurrent discount.
+        const locked = await tx.$queryRaw<{ id: bigint }[]>`
+          SELECT id FROM public.products
+          WHERE id IN (${Prisma.join(unique)})
+          ORDER BY id FOR NO KEY UPDATE`;
+        if (locked.length !== unique.length) {
+          throw new NotFoundException(notFoundMessage);
+        }
+        const { count } = await tx.product.updateMany({
+          where: { id: { in: unique } },
+          data,
+        });
+        if (count !== unique.length) {
+          throw new NotFoundException(notFoundMessage);
+        }
+        const rows = await tx.product.findMany({
+          where: { id: { in: unique } },
+          select: PRICING_SELECT,
+          orderBy: [...BY_NAME],
+        });
+        // The trigger writes the new notices in this transaction. Neither a replay nor a
+        // concurrently committed price edit can make this query pick up another transaction's rows.
+        const notices = await tx.$queryRaw<WishlistDiscountEmail[]>`
+          SELECT n.id, p.email, n.title, n.body
+          FROM public.notifications n
+          JOIN public.profiles p ON p.id = n.user_id
+          WHERE n.type = 'discount' AND n.emailed_at IS NULL
+            AND n.product_id IN (${Prisma.join(unique)})
+            AND n.xmin = pg_current_xact_id()::xid
+            AND n.created_at = transaction_timestamp()
+          ORDER BY n.id`;
+        return { rows: rows.map(toPricingRow), notices };
+      },
+      // Waiting for another transaction's product row locks counts towards the timeout.
+      { maxWait: 10_000, timeout: 15_000 },
+    );
     this.mailer.enqueue(notices);
     return rows;
   }

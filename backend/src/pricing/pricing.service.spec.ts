@@ -59,9 +59,28 @@ function fakePrisma(initial: Row[]) {
       },
     ),
   };
-  const $queryRaw = vi.fn(async (): Promise<WishlistDiscountEmail[]> => []);
+  const capturedNotices = vi.fn(
+    async (): Promise<WishlistDiscountEmail[]> => [],
+  );
+  const $queryRaw = vi.fn(
+    async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
+    ): Promise<unknown[]> => {
+      const sql = strings.join('?');
+      if (sql.includes('FOR NO KEY UPDATE')) {
+        const joined = values[0] as { values?: bigint[] } | undefined;
+        const ids = joined?.values ?? [];
+        return inIds({ id: { in: ids } })
+          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+          .map(({ id }) => ({ id }));
+      }
+      return capturedNotices();
+    },
+  );
   const prisma = {
     $queryRaw,
+    capturedNotices,
     product,
     $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) => {
       const before = rows.map((row) => ({ ...row }));
@@ -173,7 +192,8 @@ describe('PricingService (SCRUM-38)', () => {
       service.applyDiscount([1n, 99n, 2n], 20),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(db.rows().every((row) => row.discountRate === '0.00')).toBe(true);
-    expect(db.prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(db.prisma.product.updateMany).not.toHaveBeenCalled();
+    expect(db.prisma.capturedNotices).not.toHaveBeenCalled();
     expect(mailer.enqueue).not.toHaveBeenCalled();
   });
 
@@ -184,7 +204,7 @@ describe('PricingService (SCRUM-38)', () => {
       title: 'Ball',
       body: '$80.00',
     };
-    db.prisma.$queryRaw.mockResolvedValue([notice]);
+    db.prisma.capturedNotices.mockResolvedValue([notice]);
     const transaction = db.prisma.$transaction.getMockImplementation()!;
     db.prisma.$transaction.mockImplementation(async (run) => {
       const result = await transaction(run);
@@ -200,10 +220,18 @@ describe('PricingService (SCRUM-38)', () => {
     expect(mailer.enqueue).toHaveBeenCalledExactlyOnceWith([notice]);
   });
 
-  it('counts a product sent twice once', async () => {
+  it('counts a product sent twice once and locks rows in ascending id order first', async () => {
     const rows = await service.applyDiscount([3n, 3n, 1n], 10);
+    const lockCall = db.prisma.$queryRaw.mock.calls[0];
+    expect((lockCall[0] as TemplateStringsArray).join('?')).toContain(
+      'ORDER BY id FOR NO KEY UPDATE',
+    );
+    expect((lockCall[1] as { values: bigint[] }).values).toEqual([1n, 3n]);
+    expect(db.prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      db.prisma.product.updateMany.mock.invocationCallOrder[0],
+    );
     expect(db.prisma.product.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: [3n, 1n] } },
+      where: { id: { in: [1n, 3n] } },
       data: { discountRate: '10.00' },
     });
     expect(rows.map((row) => row.id)).toEqual(['1', '3']);

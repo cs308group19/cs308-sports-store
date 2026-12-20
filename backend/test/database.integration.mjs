@@ -2289,7 +2289,7 @@ const resolvedAgo = (id, ms) =>
  * the requests, waits until at least two of them are queued behind a lock in
  * PostgreSQL, and only then lets go.
  */
-async function whileRowIsLocked(table, id, send) {
+async function whileRowIsLocked(table, id, send, minWaiting = 2) {
   const holder = new Client({ connectionString });
   await holder.connect();
   try {
@@ -2300,7 +2300,7 @@ async function whileRowIsLocked(table, id, send) {
     );
     const pending = send();
     let waiting = 0;
-    for (let tries = 0; waiting < 2 && tries < 300; tries++) {
+    for (let tries = 0; waiting < minWaiting && tries < 300; tries++) {
       await delay(10);
       waiting = Number(
         (
@@ -2312,7 +2312,10 @@ async function whileRowIsLocked(table, id, send) {
       );
     }
     await holder.query('COMMIT');
-    assert.ok(waiting >= 2, 'two requests were waiting for a lock');
+    assert.ok(
+      waiting >= minWaiting,
+      `${minWaiting} requests were waiting for a lock (saw ${waiting})`,
+    );
     return await Promise.all(pending);
   } finally {
     await holder.end();
@@ -4216,4 +4219,476 @@ void test('archiving a category and adding a product to it at the same moment le
     [created.body.id],
   );
   assert.equal(stranded, 0);
+});
+
+// SCRUM-51 (Requirement 18): concurrency, lock ordering and race safety.
+void test('five customers racing for two remaining items create exactly two orders and never oversell', async () => {
+  const buyers = await Promise.all(
+    Array.from({ length: 5 }, () => checkoutCustomer()),
+  );
+  const product = await checkoutProduct('Concurrency five-way stock race', {
+    stock_quantity: 2,
+  });
+  for (const buyer of buyers) await cartAdd(buyer, product);
+  const carts = await Promise.all(buyers.map((buyer) => reviewedCartFor(buyer)));
+  const mailCount = invoiceEmails.length;
+
+  const results = await whileRowIsLocked(
+    'products',
+    product,
+    () =>
+      buyers.map((buyer, index) =>
+        checkout(buyer, carts[index]).then((response) => response),
+      ),
+    5,
+  );
+
+  assert.deepEqual(statuses(results), [201, 201, 409, 409, 409]);
+  assert.deepEqual(await productStock(product), {
+    stock_quantity: 0,
+    popularity: 2,
+  });
+  for (const [index, response] of results.entries()) {
+    const buyer = buyers[index];
+    if (response.status === 201) {
+      assert.deepEqual(await checkoutCounts(buyer), {
+        orders: 1,
+        items: 1,
+        payments: 1,
+        deliveries: 1,
+        invoices: 1,
+        cart_items: 0,
+      });
+      assert.equal(
+        (await waitForInvoiceEmail(response.body.invoiceId)).emailStatus,
+        'sent',
+      );
+    } else {
+      assert.deepEqual(await checkoutCounts(buyer), {
+        orders: 0,
+        items: 0,
+        payments: 0,
+        deliveries: 0,
+        invoices: 0,
+        cart_items: 1,
+      });
+    }
+  }
+  assert.equal(invoiceEmails.length, mailCount + 2);
+});
+
+void test('opposite-order multi-item checkouts never deadlock and roll back earlier lines on shortage', async () => {
+  const [first, second] = [
+    await checkoutProduct('Concurrency opposite order A', { stock_quantity: 2 }),
+    await checkoutProduct('Concurrency opposite order B', { stock_quantity: 2 }),
+  ].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+  const [buyerA, buyerB] = await Promise.all([
+    checkoutCustomer(),
+    checkoutCustomer(),
+  ]);
+  await cartAdd(buyerA, first);
+  await cartAdd(buyerA, second);
+  await cartAdd(buyerB, second);
+  await cartAdd(buyerB, first);
+  const [cartA, cartB] = await Promise.all([
+    reviewedCartFor(buyerA),
+    reviewedCartFor(buyerB),
+  ]);
+
+  const bothOk = await whileRowIsLocked('products', first, () => [
+    checkout(buyerA, cartA).then((response) => response),
+    checkout(buyerB, cartB).then((response) => response),
+  ]);
+  assert.deepEqual(statuses(bothOk), [201, 201]);
+  for (const response of bothOk) {
+    assert.equal(
+      (await waitForInvoiceEmail(response.body.invoiceId)).emailStatus,
+      'sent',
+    );
+  }
+  assert.deepEqual(await productStock(first), {
+    stock_quantity: 0,
+    popularity: 2,
+  });
+  assert.deepEqual(await productStock(second), {
+    stock_quantity: 0,
+    popularity: 2,
+  });
+
+  // Shortage on the higher-id product rolls back the decrement on the lower-id one.
+  const [alpha, beta] = [
+    await checkoutProduct('Concurrency partial rollback A', { stock_quantity: 2 }),
+    await checkoutProduct('Concurrency partial rollback B', { stock_quantity: 1 }),
+  ].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+  const [buyerC, buyerD] = await Promise.all([
+    checkoutCustomer(),
+    checkoutCustomer(),
+  ]);
+  await cartAdd(buyerC, alpha);
+  await cartAdd(buyerC, beta);
+  await cartAdd(buyerD, beta);
+  await cartAdd(buyerD, alpha);
+  const [cartC, cartD] = await Promise.all([
+    reviewedCartFor(buyerC),
+    reviewedCartFor(buyerD),
+  ]);
+
+  const contested = await whileRowIsLocked('products', alpha, () => [
+    checkout(buyerC, cartC).then((response) => response),
+    checkout(buyerD, cartD).then((response) => response),
+  ]);
+  assert.deepEqual(statuses(contested), [201, 409]);
+  const winner = contested[0].status === 201 ? buyerC : buyerD;
+  const loser = winner === buyerC ? buyerD : buyerC;
+  const winningBody = contested.find((response) => response.status === 201).body;
+  assert.equal(
+    (await waitForInvoiceEmail(winningBody.invoiceId)).emailStatus,
+    'sent',
+  );
+  assert.deepEqual(await checkoutCounts(winner), {
+    orders: 1,
+    items: 2,
+    payments: 1,
+    deliveries: 2,
+    invoices: 1,
+    cart_items: 0,
+  });
+  assert.deepEqual(await checkoutCounts(loser), {
+    orders: 0,
+    items: 0,
+    payments: 0,
+    deliveries: 0,
+    invoices: 0,
+    cart_items: 2,
+  });
+  assert.deepEqual(await productStock(alpha), {
+    stock_quantity: 1,
+    popularity: 1,
+  });
+  assert.deepEqual(await productStock(beta), {
+    stock_quantity: 0,
+    popularity: 1,
+  });
+});
+
+void test('bulk pricing discounts lock products in ascending id order without deadlocking with checkout or each other', async () => {
+  const manager = await supportUser('sales_manager');
+  const buyer = await checkoutCustomer();
+  const [first, second] = [
+    await checkoutProduct('Concurrency pricing race A', {
+      price: '100.00',
+      stock_quantity: 5,
+    }),
+    await checkoutProduct('Concurrency pricing race B', {
+      price: '100.00',
+      stock_quantity: 5,
+    }),
+  ].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+  // Move the lower-id row's live tuple behind the higher-id row in the heap so
+  // an unlocked seq-scan UPDATE would visit them in reverse id order.
+  await sql(
+    'UPDATE public.products SET description = description WHERE id = $1',
+    [first],
+  );
+
+  await cartAdd(buyer, second);
+  await cartAdd(buyer, first);
+  const reviewedCart = await reviewedCartFor(buyer);
+
+  const [checkoutRes, discountRes] = await whileRowIsLocked(
+    'products',
+    first,
+    () => [
+      checkout(buyer, reviewedCart).then((response) => response),
+      server()
+        .post('/api/staff/pricing/discount')
+        .set('Authorization', manager.authorization)
+        .send({ productIds: [second, first], discountRate: 25 })
+        .then((response) => response),
+    ],
+  );
+
+  assert.equal(discountRes.status, 200, JSON.stringify(discountRes.body));
+  assert.ok(
+    checkoutRes.status === 201 || checkoutRes.status === 409,
+    `expected 201 or 409, got ${checkoutRes.status}: ${JSON.stringify(checkoutRes.body)}`,
+  );
+  if (checkoutRes.status === 201) {
+    assert.equal(
+      (await waitForInvoiceEmail(checkoutRes.body.invoiceId)).emailStatus,
+      'sent',
+    );
+    assert.deepEqual(await checkoutCounts(buyer), {
+      orders: 1,
+      items: 2,
+      payments: 1,
+      deliveries: 2,
+      invoices: 1,
+      cart_items: 0,
+    });
+    assert.deepEqual(await productStock(first), {
+      stock_quantity: 4,
+      popularity: 1,
+    });
+    assert.deepEqual(await productStock(second), {
+      stock_quantity: 4,
+      popularity: 1,
+    });
+    const paid = await sql(
+      `SELECT unit_price_paid::text FROM public.order_items
+       WHERE order_id = $1 ORDER BY product_id`,
+      [checkoutRes.body.orderId],
+    );
+    assert.deepEqual(paid.rows, [
+      { unit_price_paid: '100.00' },
+      { unit_price_paid: '100.00' },
+    ]);
+  } else {
+    assert.match(checkoutRes.body.message, /cart or prices have changed/i);
+    assert.deepEqual(await checkoutCounts(buyer), {
+      orders: 0,
+      items: 0,
+      payments: 0,
+      deliveries: 0,
+      invoices: 0,
+      cart_items: 2,
+    });
+    assert.deepEqual(await productStock(first), {
+      stock_quantity: 5,
+      popularity: 0,
+    });
+    assert.deepEqual(await productStock(second), {
+      stock_quantity: 5,
+      popularity: 0,
+    });
+  }
+  const afterPricing = await sql(
+    'SELECT discount_rate::text FROM public.products WHERE id = ANY($1::bigint[]) ORDER BY id',
+    [[first, second]],
+  );
+  assert.deepEqual(afterPricing.rows, [
+    { discount_rate: '25.00' },
+    { discount_rate: '25.00' },
+  ]);
+
+  // Two overlapping reversed bulk discounts serialize cleanly with no torn rates.
+  const overlapping = await whileRowIsLocked('products', first, () => [
+    server()
+      .post('/api/staff/pricing/discount')
+      .set('Authorization', manager.authorization)
+      .send({ productIds: [first, second], discountRate: 10 })
+      .then((response) => response),
+    server()
+      .post('/api/staff/pricing/discount')
+      .set('Authorization', manager.authorization)
+      .send({ productIds: [second, first], discountRate: 20 })
+      .then((response) => response),
+  ]);
+  assert.deepEqual(statuses(overlapping), [200, 200]);
+  const finalRates = (
+    await sql(
+      'SELECT discount_rate::text FROM public.products WHERE id = ANY($1::bigint[]) ORDER BY id',
+      [[first, second]],
+    )
+  ).rows.map((row) => row.discount_rate);
+  assert.equal(finalRates[0], finalRates[1]);
+  assert.ok(finalRates[0] === '10.00' || finalRates[0] === '20.00');
+});
+
+void test('checkout and archiving the same product serialize cleanly without inconsistent stock', async () => {
+  const manager = await catalogueManager();
+  const buyer = await checkoutCustomer();
+  const product = await checkoutProduct('Concurrency archive race product', {
+    stock_quantity: 2,
+  });
+  await cartAdd(buyer, product);
+  const reviewedCart = await reviewedCartFor(buyer);
+
+  const [checkoutRes, archiveRes] = await whileRowIsLocked(
+    'products',
+    product,
+    () => [
+      checkout(buyer, reviewedCart).then((response) => response),
+      staffCatalogue('delete', `products/${product}`, manager),
+    ],
+  );
+
+  assert.equal(archiveRes.status, 200);
+  assert.ok(checkoutRes.status === 201 || checkoutRes.status === 409);
+  const row = await one(
+    'SELECT is_active, stock_quantity, popularity FROM public.products WHERE id = $1',
+    [product],
+  );
+  assert.equal(row.is_active, false);
+  if (checkoutRes.status === 201) {
+    assert.equal(
+      (await waitForInvoiceEmail(checkoutRes.body.invoiceId)).emailStatus,
+      'sent',
+    );
+    assert.equal(row.stock_quantity, 1);
+    assert.equal(row.popularity, 1);
+    assert.equal((await checkoutCounts(buyer)).orders, 1);
+  } else {
+    assert.equal(row.stock_quantity, 2);
+    assert.equal(row.popularity, 0);
+    assert.equal((await checkoutCounts(buyer)).orders, 0);
+  }
+});
+
+void test('checkout and a concurrent cart edit from another tab serialize on the cart row', async () => {
+  const buyer = await checkoutCustomer();
+  const product = await checkoutProduct('Concurrency cart vs checkout product', {
+    stock_quantity: 5,
+  });
+  await cartAdd(buyer, product, 1);
+  const reviewedCart = await reviewedCartFor(buyer);
+  const { id: cartId } = await one(
+    'SELECT id FROM public.carts WHERE user_id = $1',
+    [buyer.id],
+  );
+
+  const [checkoutRes, cartRes] = await whileRowIsLocked(
+    'carts',
+    cartId,
+    () => [
+      checkout(buyer, reviewedCart).then((response) => response),
+      server()
+        .post('/api/me/cart/items')
+        .set('Authorization', buyer.authorization)
+        .send({ productId: product, quantity: 1 })
+        .then((response) => response),
+    ],
+  );
+
+  assert.equal(cartRes.status, 201);
+  assert.ok(checkoutRes.status === 201 || checkoutRes.status === 409);
+  const { body: finalCart } = await server()
+    .get('/api/me/cart')
+    .set('Authorization', buyer.authorization)
+    .expect(200);
+  if (checkoutRes.status === 201) {
+    assert.equal(
+      (await waitForInvoiceEmail(checkoutRes.body.invoiceId)).emailStatus,
+      'sent',
+    );
+    assert.deepEqual(await checkoutCounts(buyer), {
+      orders: 1,
+      items: 1,
+      payments: 1,
+      deliveries: 1,
+      invoices: 1,
+      cart_items: 1,
+    });
+    assert.deepEqual(await productStock(product), {
+      stock_quantity: 4,
+      popularity: 1,
+    });
+    assert.equal(finalCart.items[0]?.quantity, 1);
+  } else {
+    assert.match(checkoutRes.body.message, /cart or prices have changed/i);
+    assert.deepEqual(await checkoutCounts(buyer), {
+      orders: 0,
+      items: 0,
+      payments: 0,
+      deliveries: 0,
+      invoices: 0,
+      cart_items: 1,
+    });
+    assert.deepEqual(await productStock(product), {
+      stock_quantity: 5,
+      popularity: 0,
+    });
+    assert.equal(finalCart.items[0]?.quantity, 2);
+  }
+});
+
+void test('concurrent duplicate product identifiers and category names create one row and answer 409', async () => {
+  const [managerA, managerB] = await Promise.all([
+    catalogueManager(),
+    catalogueManager(),
+  ]);
+
+  const sharedSku = `RLY-RACE-SKU-${randomUUID().slice(0, 8)}`;
+  const skuRace = await Promise.all([
+    staffCatalogue(
+      'post',
+      'products',
+      managerA,
+      newProductBody(String(category), 'Race SKU product A', {
+        sku: sharedSku,
+        serialNumber: `SN-A-${randomUUID().slice(0, 8)}`,
+      }),
+    ),
+    staffCatalogue(
+      'post',
+      'products',
+      managerB,
+      newProductBody(String(category), 'Race SKU product B', {
+        sku: sharedSku,
+        serialNumber: `SN-B-${randomUUID().slice(0, 8)}`,
+      }),
+    ),
+  ]);
+  assert.deepEqual(statuses(skuRace), [201, 409]);
+  assert.equal(
+    Number(
+      (await one('SELECT count(*) FROM public.products WHERE sku = $1', [sharedSku]))
+        .count,
+    ),
+    1,
+  );
+
+  const sharedSerial = `SN-RACE-${randomUUID().slice(0, 8)}`;
+  const serialRace = await Promise.all([
+    staffCatalogue(
+      'post',
+      'products',
+      managerA,
+      newProductBody(String(category), 'Race serial product A', {
+        sku: `RLY-SA-${randomUUID().slice(0, 8)}`,
+        serialNumber: sharedSerial,
+      }),
+    ),
+    staffCatalogue(
+      'post',
+      'products',
+      managerB,
+      newProductBody(String(category), 'Race serial product B', {
+        sku: `RLY-SB-${randomUUID().slice(0, 8)}`,
+        serialNumber: sharedSerial,
+      }),
+    ),
+  ]);
+  assert.deepEqual(statuses(serialRace), [201, 409]);
+  assert.equal(
+    Number(
+      (
+        await one(
+          'SELECT count(*) FROM public.products WHERE serial_number = $1',
+          [sharedSerial],
+        )
+      ).count,
+    ),
+    1,
+  );
+
+  const categoryRace = await Promise.all([
+    staffCatalogue('post', 'categories', managerA, {
+      name: 'Concurrency Tennis',
+    }),
+    staffCatalogue('post', 'categories', managerB, {
+      name: 'concurrency tennis',
+    }),
+  ]);
+  assert.deepEqual(statuses(categoryRace), [201, 409]);
+  assert.equal(
+    Number(
+      (
+        await one('SELECT count(*) FROM public.categories WHERE slug = $1', [
+          'concurrency-tennis',
+        ])
+      ).count,
+    ),
+    1,
+  );
 });
