@@ -2,11 +2,12 @@ import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createReturnsDb } from '../../test/helpers/returns-db.js';
 import type { Env } from '../config/env.js';
+import { customerEmail } from '../mail/customer-emails.js';
 import { CustomerNoticeMailer } from '../mail/customer-notice.mailer.js';
 import type { MailTransport } from '../mail/mail.transport.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { StockService } from '../stock/stock.service.js';
-import { OrderCancelService } from './order-cancel.service.js';
+import { cancelRefund, OrderCancelService } from './order-cancel.service.js';
 
 /** SCRUM-44. A customer cancels their own order while everything in it is still processing. */
 describe('OrderCancelService', () => {
@@ -82,6 +83,68 @@ describe('OrderCancelService', () => {
     ]);
   });
 
+  it.each([
+    [
+      'failed',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments[0].status = 'failed';
+      },
+    ],
+    [
+      'missing',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments.length = 0;
+      },
+    ],
+  ])(
+    'cancels an order whose payment is %s without claiming a refund',
+    async (payment, breakPayment) => {
+      const { db, service, enqueue, orderId } = setup();
+      breakPayment(db);
+
+      const result = await service.cancel(OWNER, orderId, now);
+
+      expect(result).toMatchObject({ status: 'cancelled', refundedAmount: 0 });
+      expect(db.tables.orders[0].status).toBe('cancelled');
+      expect(db.tables.products).toEqual([
+        { id: 7n, stockQuantity: 5, popularity: 7 },
+        { id: 4n, stockQuantity: 1, popularity: 0 },
+      ]);
+      expect(db.tables.payments.map(({ status }) => status)).toEqual(
+        payment === 'failed' ? ['failed'] : [],
+      );
+      const [notification] = db.tables.notifications;
+      expect(notification.body).toBe(
+        `Your order RLY-TEST${orderId} was cancelled.\n` +
+          'Nothing was refunded because this order has no payment to refund.',
+      );
+      // The email gets refunded: false, so it has no REFUND block.
+      const [{ content }] = enqueue.mock.calls[0];
+      expect(content).toMatchObject({ kind: 'cancel', refunded: false });
+      expect(customerEmail(content).blocks.map(({ title }) => title)).toEqual([
+        'BREAKDOWN',
+      ]);
+    },
+  );
+
+  it('promises no refund in the email when the payment was already refunded', async () => {
+    const { db, service, enqueue, orderId } = setup();
+    db.tables.payments[0].status = 'refunded';
+
+    const result = await service.cancel(OWNER, orderId, now);
+
+    // The status still says refunded, but this cancel refunded nothing.
+    expect(result).toMatchObject({
+      refundedAmount: 0,
+      paymentStatus: 'refunded',
+    });
+    const [{ content }] = enqueue.mock.calls[0];
+    expect(content).toMatchObject({ kind: 'cancel', refunded: false });
+    const email = customerEmail(content);
+    expect(email.blocks.map(({ title }) => title)).toEqual(['BREAKDOWN']);
+    expect(email.preheader).toBe(`Order RLY-TEST${orderId} is cancelled.`);
+  });
+
   it('locks the order row before reading it', async () => {
     const { db, service, orderId } = setup();
     await service.cancel(OWNER, orderId, now);
@@ -115,7 +178,7 @@ describe('OrderCancelService', () => {
         kind: 'cancel',
         orderNumber: `RLY-TEST${orderId}`,
         fullName: 'Ada Owner',
-        paymentStatus: 'refunded',
+        refunded: true,
         card: { brand: 'Visa', last4: '4242' },
         cancelledAt: now.toISOString(),
         items: [
@@ -259,5 +322,22 @@ describe('OrderCancelService', () => {
     );
     expect(db.tables).toEqual(before);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelRefund', () => {
+  it('refunds the order total when a succeeded payment was set to refunded', () => {
+    const { refundedCents, text } = cancelRefund('RLY-1', 1, 6794);
+    expect(refundedCents).toBe(6794);
+    expect(text).toContain('Refunded amount: $67.94');
+  });
+
+  it('refunds nothing and says so when no succeeded payment was found', () => {
+    expect(cancelRefund('RLY-1', 0, 6794)).toEqual({
+      refundedCents: 0,
+      text:
+        'Your order RLY-1 was cancelled.\n' +
+        'Nothing was refunded because this order has no payment to refund.',
+    });
   });
 });

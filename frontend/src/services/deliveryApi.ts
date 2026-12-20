@@ -35,17 +35,19 @@ export interface DeliveryUpdate {
 }
 
 /** SCRUM-34. Product managers only; the backend answers 403 to every other role. */
-export function fetchDeliveries(): Promise<Delivery[]> {
-  return apiFetch<Delivery[]>("/staff/deliveries");
+export function fetchDeliveries(expectedUserId: string): Promise<Delivery[]> {
+  return apiFetch<Delivery[]>("/staff/deliveries", { expectedUserId });
 }
 
 export function updateDeliveryStatus(
   id: Delivery["id"],
   status: Exclude<DeliveryStatus, "cancelled">,
+  expectedUserId: string,
 ): Promise<DeliveryUpdate> {
   return apiFetch<DeliveryUpdate>(`/staff/deliveries/${encodeURIComponent(String(id))}`, {
     method: "PATCH",
     body: { status },
+    expectedUserId,
   });
 }
 

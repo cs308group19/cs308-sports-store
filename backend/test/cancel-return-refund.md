@@ -35,6 +35,10 @@ Course document, requirement 14: a customer can cancel an existing order only wh
       locks them.
    6. Sets the payment from `succeeded` to `refunded` (the payment is simulated). No second payment
       row and no `Refund` row are created; a `Refund` row always belongs to a return request.
+      `cancelRefund` uses how many rows that update changed: one or more means the order total is
+      refunded; none (the payment failed, is pending, was already refunded or is missing) means no
+      money was taken, so the order is still cancelled but `refundedAmount` is 0 and the
+      notification says "Nothing was refunded because this order has no payment to refund."
    7. Saves an `order` notification for the customer and reads the customer's email address and
       name. For the email it also reads, without changing them, the order's subtotal, delivery fee
       and tax, each line's product name and line total, and the payment's card brand and last 4
@@ -42,8 +46,9 @@ Course document, requirement 14: a customer can cancel an existing order only wh
 3. After the transaction has committed, `CustomerNoticeMailer.enqueue`
    (`backend/src/mail/customer-notice.mailer.ts`) builds and sends "Your RALLY order RLY-... has
    been cancelled" (see "Emails" below) with the refunded amount, which is `Order.totalAmount`
-   (delivery fee included). When the mail server accepts it, the notification's `emailedAt` is
-   set, only if it was still empty.
+   (delivery fee included), or without any refund for an order with no succeeded payment
+   (`refunded: false` in the email data). When the mail server accepts it, the notification's
+   `emailedAt` is set, only if it was still empty.
 4. The answer: `{ id, orderNumber, status: "cancelled", cancelledAt, refundedAmount, paymentStatus }`.
 
 The invoice is kept. `toInvoiceResponse` (`backend/src/invoices/invoice.mapper.ts`) and the staff
@@ -61,9 +66,11 @@ so a cancelled order's invoice still shows the card it was paid with and still l
 
 The Orders page (`frontend/src/pages/customer/Orders.tsx`) shows "Cancel order" only when
 `cancellable` is true (`canCancel` in `frontend/src/utils/orderActions.ts`), asks on the page
-("Cancel this order? Your payment of $X will be refunded."), and after the answer shows a toast made
-only from the server's answer, then loads the list again. A cancelled order shows no Cancel, Return
-or Write a review button (`canCancel`, `canReturn`, `canReview`).
+("Cancel this order? If you paid for it, the full amount ($X) will be refunded."; the history has
+no payment field, so the question is true either way), and after the answer shows a toast made
+only from the server's answer, then loads the list again. The toast mentions a refund only when
+`refundedAmount` is above 0. A cancelled order shows no Cancel, Return or Write a review button
+(`canCancel`, `canReturn`, `canReview`).
 
 ### `POST /api/me/orders/:id/returns` (customers only, own orders only)
 
@@ -268,8 +275,9 @@ small footer with links to My orders, My returns and Help.
   turns `& < > " '` into entities. A reason like `<script>` shows as text and never runs.
 - **The amounts do not change.** A cancel shows `Order.totalAmount`; the rows (products, delivery,
   tax) add up to it. A refund shows the same cents as the `Refund` row: price paid × quantity per
-  product, the tax shares, and their sum. A cancel whose payment was not refunded (no payment, or
-  not paid) says only "Nothing was shipped." and has no REFUND block, so it never promises money.
+  product, the tax shares, and their sum. A cancel that refunded no payment (`refunded: false`: no
+  payment, not paid, or already refunded) says only "Nothing was shipped." and has no REFUND
+  block, so it never promises money.
 - **Why the notifications kept their text.** The in-app notification bodies (`cancelEmailText`,
   `approvalText`, and the raw reason for a rejection) are unchanged. The rejection reason is found
   again by its notification's exact title (`rejectionTitle`), and the staff page and the customer
@@ -348,6 +356,7 @@ return request:
 | Sales manager only | Requirement 16 names the sales manager for evaluating returns and authorizing refunds, so no product manager or support agent route. |
 | Stock in ascending product id order | Checkout locks products in that order, so a cancel or approval and a checkout never wait for each other in a circle. |
 | Popularity lowered on cancel only | Popularity counts the units of orders that were not cancelled (migration `20261126194500_reset_popularity_to_sales.sql`). A returned product was still sold. |
+| Cancel an unpaid order without claiming a refund | Requirement 14 lets a customer cancel any processing order, so the cancel goes ahead. A refund is only claimed when a `succeeded` payment was actually set to `refunded`; otherwise `refundedAmount` is 0, the notification says nothing was refunded and the email has no REFUND block. |
 | No migration | The schema already has `orders.cancelled_at`, the return, return item and refund tables and their statuses. The rejection reason is the body of the rejection notification. |
 
 ## Questions a TA could ask
@@ -379,3 +388,8 @@ return request:
 8. **What if the email fails?** Nothing is undone. `CustomerNoticeMailer`
    (`backend/src/mail/customer-notice.mailer.ts`) logs it and leaves `emailedAt` / `notifiedAt`
    empty; it is not retried, and the Refund requests page shows "Email not sent".
+9. **What if the order was never paid, or its payment failed, and the customer cancels?** It is
+   still cancelled and its stock goes back, but nothing is refunded: the payment update changed no
+   row, so `cancelRefund` in `backend/src/orders/order-cancel.service.ts` gives 0 and the "Nothing
+   was refunded" notification, and the email has no REFUND block. The database tests "a processing
+   order whose payment is failed/missing is cancelled without claiming a refund" check this.

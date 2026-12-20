@@ -24,8 +24,11 @@ export interface CancelEmailData {
   orderNumber: string;
   /** The customer's full name; the greeting uses its first word. */
   fullName: string;
-  /** Only `refunded` says the money went back; no payment at all is null. */
-  paymentStatus: 'pending' | 'succeeded' | 'failed' | 'refunded' | null;
+  /**
+   * True only when this cancel set a succeeded payment to refunded. False when no money was
+   * taken (failed, pending or missing payment) or it was already refunded: no refund is promised.
+   */
+  refunded: boolean;
   card: EmailCard;
   /** ISO time of the cancel, which is also when the simulated refund happened. */
   cancelledAt: string;
@@ -109,7 +112,7 @@ function signedCents(cents: number): string {
 
 /** SCRUM-44. The customer cancelled an order that was still processing. */
 export function cancelEmail(data: CancelEmailData): EmailParts {
-  const refunded = data.paymentStatus === 'refunded';
+  const { refunded } = data;
   const totalCents = toCents(data.totalAmount);
   const total = formatCents(totalCents);
   const productRows = data.items.map((item) => ({

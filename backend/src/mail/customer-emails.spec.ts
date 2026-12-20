@@ -16,7 +16,7 @@ describe('customer emails', () => {
     kind: 'cancel',
     orderNumber: 'RLY-7F3A',
     fullName: 'Jamie Lee Doe',
-    paymentStatus: 'refunded',
+    refunded: true,
     card: { brand: 'Visa', last4: '4242' },
     cancelledAt: '2026-12-19T10:00:00.000Z',
     items: [
@@ -105,21 +105,18 @@ describe('customer emails', () => {
     ]);
   });
 
-  it.each([null, 'succeeded', 'pending'] as const)(
-    'promises no refund when the payment is %s',
-    (paymentStatus) => {
-      const email = cancelEmail({ ...cancel, paymentStatus });
-      expect(email.preheader).toBe('Order RLY-7F3A is cancelled.');
-      expect(email.paragraphs).toEqual([
-        'We have cancelled your order RLY-7F3A as you asked. Nothing was shipped. You can see the details below.',
-      ]);
-      expect(email.note).toBeUndefined();
-      expect(email.blocks.map(({ title }) => title)).toEqual(['BREAKDOWN']);
-      expect(renderEmailText(email, 'http://localhost:5173')).not.toMatch(
-        /refund/i,
-      );
-    },
-  );
+  it('promises no refund when the cancel refunded no payment', () => {
+    const email = cancelEmail({ ...cancel, refunded: false });
+    expect(email.preheader).toBe('Order RLY-7F3A is cancelled.');
+    expect(email.paragraphs).toEqual([
+      'We have cancelled your order RLY-7F3A as you asked. Nothing was shipped. You can see the details below.',
+    ]);
+    expect(email.note).toBeUndefined();
+    expect(email.blocks.map(({ title }) => title)).toEqual(['BREAKDOWN']);
+    expect(renderEmailText(email, 'http://localhost:5173')).not.toMatch(
+      /refund/i,
+    );
+  });
 
   it('keeps the cancel breakdown adding up to the total for an order saved otherwise', () => {
     const email = cancelEmail({

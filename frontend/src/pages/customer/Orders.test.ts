@@ -34,7 +34,7 @@ describe("CancelOrderControl", () => {
 
   it("asks on the page with the refund amount before cancelling", () => {
     const html = render({ confirming: true });
-    expect(html).toContain("Cancel this order? Your payment of $51.20 will be refunded.");
+    expect(html).toContain("Cancel this order? If you paid for it, the full amount ($51.20) will be refunded.");
     expect(html).toContain(">Yes, cancel order</button>");
     expect(html).toContain(">Keep order</button>");
     expect(html).not.toContain(">Cancel order</button>");

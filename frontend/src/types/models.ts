@@ -60,22 +60,6 @@ export interface ProductComment {
   publishedAt?: string;
 }
 
-export interface OrderProduct {
-  product: Product;
-  quantity: number;
-  pricePaid: number;
-}
-
-export interface Order {
-  id: string;
-  date: string;
-  total: number;
-  status: OrderStatus;
-  items: number;
-  products: OrderProduct[];
-  withinReturnWindow?: boolean;
-}
-
 /** A cart line as GET /api/cart and /api/me/cart return it (backend/src/cart/cart.view.ts). */
 export interface CartViewItem {
   productId: string;
