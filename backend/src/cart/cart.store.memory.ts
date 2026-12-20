@@ -1,4 +1,4 @@
-import { cartLineKey, lineStock } from './cart.types.js';
+import { cartLineKey, mergeLineStock } from './cart.types.js';
 import type {
   CartChange,
   CartItem,
@@ -57,7 +57,7 @@ export class InMemoryCartStore implements CartStore {
         const stockById = new Map<string, number>();
         for (const item of guestItems) {
           const product = await this.products.findById(item.productId);
-          const stock = product && lineStock(product, item.variantId);
+          const stock = product && mergeLineStock(product, item.variantId);
           if (typeof stock === 'number')
             stockById.set(cartLineKey(item.productId, item.variantId), stock);
         }

@@ -1120,6 +1120,83 @@ void test('size stock stays separate when two customers order the last pair of t
   ]);
 });
 
+void test('guest cart items added before sizes existed survive login merge as needsSize and block checkout', async () => {
+  const buyer = await checkoutCustomer();
+  const guestToken = randomUUID();
+  const productId = await checkoutProduct('Upgraded sized shoe', {
+    stock_quantity: 5,
+  });
+
+  await server()
+    .post('/api/cart/items')
+    .set('X-Cart-Token', guestToken)
+    .send({ productId, quantity: 2 })
+    .expect(201);
+
+  const { id: size42 } = await one(
+    `INSERT INTO public.product_variants (product_id, sku, size, stock_quantity)
+     VALUES ($1, 'TEST-UPGRADED-42', '42', 1) RETURNING id`,
+    [productId],
+  );
+
+  const beforeLogin = await server()
+    .get('/api/cart')
+    .set('X-Cart-Token', guestToken)
+    .expect(200);
+  assert.equal(beforeLogin.body.items.length, 1);
+  assert.equal(beforeLogin.body.items[0].productId, String(productId));
+  assert.equal(beforeLogin.body.items[0].quantity, 2);
+  assert.equal(beforeLogin.body.items[0].needsSize, true);
+  assert.equal(beforeLogin.body.items[0].stock, 0);
+
+  const merged = await server()
+    .post('/api/me/cart/merge')
+    .set('Authorization', buyer.authorization)
+    .set('X-Cart-Token', guestToken)
+    .expect(200);
+  assert.equal(merged.body.items.length, 1);
+  assert.equal(merged.body.items[0].productId, String(productId));
+  assert.equal(merged.body.items[0].quantity, 2);
+  assert.equal(merged.body.items[0].needsSize, true);
+  assert.equal(merged.body.items[0].stock, 0);
+  assert.equal(merged.body.items[0].variantId, undefined);
+
+  const guestAfter = await server()
+    .get('/api/cart')
+    .set('X-Cart-Token', guestToken)
+    .expect(200);
+  assert.deepEqual(guestAfter.body.items, []);
+
+  // Checkout remains blocked until the customer removes the unsized line and picks a size.
+  const staleReviewedCart = await reviewedCartFor(buyer);
+  await checkout(buyer, staleReviewedCart).expect(409);
+  assert.deepEqual(await checkoutCounts(buyer), {
+    orders: 0,
+    items: 0,
+    payments: 0,
+    deliveries: 0,
+    invoices: 0,
+    cart_items: 1,
+  });
+  assert.deepEqual(await productStock(productId), {
+    stock_quantity: 1,
+    popularity: 0,
+  });
+
+  await server()
+    .delete(`/api/me/cart/items/${productId}`)
+    .set('Authorization', buyer.authorization)
+    .expect(200);
+  await cartAdd(buyer, productId, 1, size42);
+  const sizedReviewedCart = await reviewedCartFor(buyer);
+  const { body: placed } = await checkout(buyer, sizedReviewedCart).expect(201);
+  assert.equal((await waitForInvoiceEmail(placed.invoiceId)).emailStatus, 'sent');
+  assert.deepEqual(await productStock(productId), {
+    stock_quantity: 0,
+    popularity: 1,
+  });
+});
+
 void test('same-cart submissions are serialized and an email failure leaves the order available', async () => {
   const account = await checkoutCustomer();
   const product = await checkoutProduct('Checkout double submit product');

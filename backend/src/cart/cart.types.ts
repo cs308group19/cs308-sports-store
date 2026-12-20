@@ -28,6 +28,24 @@ export function lineStock(
   return product.sizes?.length ? undefined : product.stock;
 }
 
+/**
+ * Maximum quantity a login merge may keep for a guest cart line.
+ * When an active product gains sizes after a guest added it without one, keep the unsized line
+ * up to `MAX_QUANTITY_PER_ITEM` while any size is in stock so the customer still sees `needsSize`
+ * after login and checkout remains blocked until a size is chosen.
+ */
+export function mergeLineStock(
+  product: ProductSnapshot,
+  variantId?: string,
+): number | undefined {
+  if (!variantId && product.sizes?.length) {
+    const hasStock =
+      product.stock > 0 || product.sizes.some((size) => size.stock > 0);
+    return hasStock ? MAX_QUANTITY_PER_ITEM : 0;
+  }
+  return lineStock(product, variantId);
+}
+
 /** Looks up products a customer may buy (active ones). */
 export interface ProductLookup {
   findById(productId: string): Promise<ProductSnapshot | null>;

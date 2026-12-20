@@ -320,6 +320,44 @@ describe('CartService.mergeGuestCart', () => {
       { productId: 'shoe-1', quantity: 2 },
     ]);
   });
+
+  it('preserves an unsized guest item when the product later gained a stocked size', async () => {
+    const product: {
+      id: string;
+      stock: number;
+      sizes?: { id: string; stock: number }[];
+    } = { id: 'shoe-1', stock: 5 };
+    const { service } = setup([product]);
+
+    await service.addItem('guest-a', 'shoe-1', 2);
+    product.stock = 1;
+    product.sizes = [{ id: '42', stock: 1 }];
+
+    await expect(service.mergeGuestCart('guest-a', 'user-1')).resolves.toEqual([
+      { productId: 'shoe-1', quantity: 2 },
+    ]);
+    await expect(service.getCart('guest-a')).resolves.toEqual([]);
+    await expect(service.updateQuantity('user-1', 'shoe-1', 1)).rejects.toThrow(
+      'Choose a size for this product.',
+    );
+  });
+
+  it('drops an unsized guest item when all sizes added to the product are out of stock', async () => {
+    const product: {
+      id: string;
+      stock: number;
+      sizes?: { id: string; stock: number }[];
+    } = { id: 'shoe-1', stock: 5 };
+    const { service } = setup([product]);
+
+    await service.addItem('guest-a', 'shoe-1', 2);
+    product.stock = 0;
+    product.sizes = [{ id: '42', stock: 0 }];
+
+    await expect(service.mergeGuestCart('guest-a', 'user-1')).resolves.toEqual(
+      [],
+    );
+  });
 });
 
 describe('CartService.addItem limits', () => {

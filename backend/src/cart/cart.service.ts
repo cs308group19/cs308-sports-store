@@ -112,9 +112,11 @@ export class CartService {
   }
 
   /**
-   * SCRUM-17. Moves a guest cart into a customer cart at login. Quantities of the same product and size
-   * are added and capped at the stock and per-line maximum. Products that were removed or
-   * sold out are dropped. The guest cart is emptied afterwards.
+   * SCRUM-17. Moves a guest cart into a customer cart at login. Quantities of the same product and
+   * size are added and capped at the stock and per-line maximum. Active products that gained sizes
+   * after being added to the guest cart keep their unsized line for size selection (`needsSize`),
+   * while checkout stays blocked until a size is chosen. Products that were removed or sold out
+   * are dropped. The guest cart is emptied afterwards.
    */
   async mergeGuestCart(guestKey: string, userKey: string): Promise<CartItem[]> {
     const guest = requireOwner(guestKey);

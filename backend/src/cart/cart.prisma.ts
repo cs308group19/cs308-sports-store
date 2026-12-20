@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { isDatabaseId } from '../common/id.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PRODUCT_SIZES_SELECT } from '../products/product.select.js';
-import { cartLineKey, lineStock } from './cart.types.js';
+import { cartLineKey, mergeLineStock } from './cart.types.js';
 import { cartOwnerWhere } from './cart.owner.js';
 import type {
   CartChange,
@@ -163,7 +163,7 @@ async function readStock(
   const stock = new Map<string, number>();
   for (const item of items) {
     const product = byId.get(item.productId);
-    const available = product && lineStock(product, item.variantId);
+    const available = product && mergeLineStock(product, item.variantId);
     if (available !== undefined)
       stock.set(cartLineKey(item.productId, item.variantId), available);
   }

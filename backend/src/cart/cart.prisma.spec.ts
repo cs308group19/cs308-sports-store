@@ -121,6 +121,43 @@ describe('PrismaCartStore.merge (SCRUM-17)', () => {
     );
   });
 
+  it('preserves unsized guest lines for active products that gained stocked sizes', async () => {
+    const { tx, service } = fakePrisma();
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ id: 7n }])
+      .mockResolvedValueOnce([{ id: 8n }]);
+    tx.cartItem.findMany
+      .mockResolvedValueOnce([
+        { productId: 3n, quantity: 2 },
+        { productId: 4n, quantity: 1 },
+      ])
+      .mockResolvedValueOnce([]);
+    tx.product.findMany.mockResolvedValue([
+      {
+        id: 3n,
+        stockQuantity: 1,
+        variants: [{ id: 30n, size: '42', stockQuantity: 1 }],
+      },
+      {
+        id: 4n,
+        stockQuantity: 0,
+        variants: [{ id: 40n, size: 'M', stockQuantity: 0 }],
+      },
+    ]);
+    const change = vi.fn(() => [{ productId: '3', quantity: 2 }]);
+
+    await new PrismaCartStore(service).merge(GUEST, USER, change);
+
+    expect(change).toHaveBeenCalledWith(
+      expect.any(Array),
+      [],
+      new Map([
+        ['3', 99],
+        ['4', 0],
+      ]),
+    );
+  });
+
   it('inserts, locks and writes nothing when there is no guest cart', async () => {
     const { prisma, tx, service } = fakePrisma();
     tx.$queryRaw.mockResolvedValueOnce([]);
