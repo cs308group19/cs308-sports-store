@@ -59,6 +59,38 @@ describe('InvoicesService', () => {
       expect(call.data.emailError).toBeNull();
     });
 
+    it('retries a transient status write without sending the accepted email again', async () => {
+      const { service, prisma, mailer } = setup();
+      prisma.invoice.update.mockRejectedValueOnce(new Error('db unavailable'));
+
+      await expect(service.sendInvoiceEmail(7n)).resolves.toBeUndefined();
+
+      expect(mailer.send).toHaveBeenCalledTimes(1);
+      expect(prisma.invoice.update).toHaveBeenCalledTimes(2);
+      const firstWrite = prisma.invoice.update.mock.calls[0][0];
+      expect(firstWrite.data).toEqual({
+        emailStatus: 'sent',
+        emailedAt: expect.any(Date),
+        emailError: null,
+      });
+      expect(prisma.invoice.update.mock.calls[1][0]).toEqual(firstWrite);
+    });
+
+    it('stops trying to record acceptance after three write failures', async () => {
+      const { service, prisma, mailer } = setup({
+        updateError: new Error('db unavailable'),
+      });
+
+      await expect(service.sendInvoiceEmail(7n)).resolves.toBeUndefined();
+
+      expect(mailer.send).toHaveBeenCalledTimes(1);
+      expect(prisma.invoice.update).toHaveBeenCalledTimes(3);
+      for (const [write] of prisma.invoice.update.mock.calls) {
+        expect(write.data.emailStatus).toBe('sent');
+        expect(write.data.emailError).toBeNull();
+      }
+    });
+
     it('sends the PDF of that invoice to the customer', async () => {
       const { service, mailer } = setup();
 
@@ -72,7 +104,7 @@ describe('InvoicesService', () => {
     });
 
     it("writes email_status 'failed' and email_error when sending fails, and does not throw", async () => {
-      const { service, prisma } = setup({
+      const { service, prisma, mailer } = setup({
         sendError: Object.assign(
           new Error('connect ECONNREFUSED 10.1.2.3:1025'),
           {
@@ -83,6 +115,7 @@ describe('InvoicesService', () => {
 
       await expect(service.sendInvoiceEmail(7n)).resolves.toBeUndefined();
 
+      expect(mailer.send).toHaveBeenCalledTimes(3);
       expect(prisma.invoice.update).toHaveBeenCalledTimes(1);
       const { data } = prisma.invoice.update.mock.calls[0][0];
       expect(data.emailStatus).toBe('failed');
