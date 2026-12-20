@@ -16,8 +16,13 @@ import type { InvoiceResponse, StaffInvoiceSummary } from './invoice.types.js';
 
 const NOT_FOUND = 'Invoice not found.';
 const MAX_EMAIL_ERROR_LENGTH = 500;
+const EMAIL_STATUS_WRITE_DELAYS_MS = [0, 100, 300];
 const STALE_PENDING_MIN_AGE_MS = 2 * 60 * 1000;
 const STALE_PENDING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+type InvoiceEmailResult =
+  | { emailStatus: 'sent'; emailedAt: Date; emailError: null }
+  | { emailStatus: 'failed'; emailError: string };
 
 interface StaffInvoiceRow extends Omit<
   StaffInvoiceSummary,
@@ -192,13 +197,13 @@ export class InvoicesService {
 
   /**
    * SCRUM-26. Emails the invoice, with its PDF attached, to the customer. Checkout calls this
-   * after its transaction has committed. It never throws: a failed email is written to the
-   * invoice as email_status = 'failed' with email_error, and the order stays as it is. A success
-   * writes email_status = 'sent' and emailed_at.
+   * after its transaction has committed. It never throws. A separate write records the email
+   * outcome, with bounded retries if the database is temporarily unavailable.
    */
   async sendInvoiceEmail(invoiceId: bigint | number | string): Promise<void> {
     try {
       const id = BigInt(invoiceId);
+      let result: InvoiceEmailResult;
       try {
         const record = await this.prisma.invoice.findUnique({
           where: { id },
@@ -232,37 +237,49 @@ export class InvoicesService {
             throw error;
           }
         }
-        await this.prisma.invoice.update({
-          where: { id },
-          data: {
-            emailStatus: 'sent',
-            emailedAt: new Date(),
-            emailError: null,
-          },
-        });
+        result = {
+          emailStatus: 'sent',
+          emailedAt: new Date(),
+          emailError: null,
+        };
       } catch (error) {
-        this.logger.warn(
-          `Invoice ${id} email failed: ${describeEmailError(error)}`,
-        );
-        await this.prisma.invoice.update({
-          where: { id },
-          data: {
-            emailStatus: 'failed',
-            emailError: describeEmailError(error),
-          },
-        });
+        const emailError = describeEmailError(error);
+        this.logger.warn(`Invoice ${id} email failed: ${emailError}`);
+        result = { emailStatus: 'failed', emailError };
       }
-    } catch (error) {
-      // Even recording the failure did not work. Checkout must still go on.
+      await this.persistEmailResult(id, result);
+    } catch {
       this.logger.error(
-        `Could not record the email result of invoice ${String(invoiceId)}: ${describeEmailError(error)}`,
+        `Could not process the email for invoice ${String(invoiceId)}.`,
       );
     }
   }
 
+  private async persistEmailResult(
+    id: bigint,
+    result: InvoiceEmailResult,
+  ): Promise<void> {
+    for (const delay of EMAIL_STATUS_WRITE_DELAYS_MS) {
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+      try {
+        await this.prisma.invoice.update({ where: { id }, data: result });
+        return;
+      } catch {
+        // An earlier write may have committed before its response was lost.
+        // Retrying with the same outcome preserves the original timestamp.
+      }
+    }
+    this.logger.error(
+      `Could not record email status '${result.emailStatus}' for invoice ${id}.`,
+    );
+  }
+
   /**
-   * Sends invoices whose email never left: still pending, issued at least two minutes ago and
-   * within the last day. One after another, and it never throws.
+   * Sends invoices still marked pending, issued between two minutes and a day ago.
+   * After a restart, a pending invoice may have been accepted by SMTP before the
+   * process could record it, so retrying it can send a duplicate.
    */
   async resendStalePending(now = new Date()): Promise<void> {
     try {
