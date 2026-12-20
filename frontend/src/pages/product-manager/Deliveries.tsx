@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DashboardShell } from "../../components/layout/DashboardShell";
 import { Button } from "../../components/ui/Button";
 import { Skeleton } from "../../components/ui/Skeleton";
+import { assertCurrentApiUser } from "../../lib/api";
 import {
   type Delivery,
   deliveryErrorMessage,
@@ -62,23 +63,49 @@ export function ProductCell({ delivery }: { delivery: Pick<Delivery, "productNam
  * moves forward (processing, in transit, delivered); the server enforces it and keeps the order's
  * status in line with its deliveries.
  */
-export function Deliveries({ notify }: { notify: (s: string) => void }) {
+export function Deliveries({ notify, userId }: { notify: (s: string) => void; userId: string }) {
   const [rows, setRows] = useState<Delivery[]>([]);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [filter, setFilter] = useState<DeliveryFilter>("all");
   /** The delivery that is waiting for "Yes, delivered", and the one being saved. */
   const [confirming, setConfirming] = useState<Delivery["id"] | null>(null);
   const [saving, setSaving] = useState<Delivery["id"] | null>(null);
+  const mounted = useRef(false);
+  const loadVersion = useRef(0);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      loadVersion.current += 1;
+    };
+  }, []);
+
+  // The stored session can change before the auth provider commits the new account.
+  const hasCurrentSession = useCallback(async () => {
+    if (!mounted.current) return false;
+    try {
+      await assertCurrentApiUser(userId);
+    } catch {
+      return false;
+    }
+    return true;
+  }, [userId]);
 
   const load = useCallback(async (options: { quiet?: boolean } = {}) => {
+    if (!mounted.current) return;
+    const version = ++loadVersion.current;
     if (!options.quiet) setState({ status: "loading" });
     try {
-      setRows(sortDeliveries(await fetchDeliveries()));
+      const deliveries = await fetchDeliveries(userId);
+      if (!(await hasCurrentSession()) || version !== loadVersion.current) return;
+      setRows(sortDeliveries(deliveries));
       setState({ status: "ready" });
     } catch (error) {
+      if (!(await hasCurrentSession()) || version !== loadVersion.current) return;
       setState({ status: "error", message: deliveryErrorMessage(error) });
     }
-  }, []);
+  }, [hasCurrentSession, userId]);
 
   useEffect(() => {
     void load();
@@ -88,19 +115,21 @@ export function Deliveries({ notify }: { notify: (s: string) => void }) {
   const visible = filterDeliveries(rows, filter);
 
   async function move(delivery: Delivery, action: DeliveryAction) {
+    if (!mounted.current) return;
     setConfirming(null);
     setSaving(delivery.id);
     try {
-      const { delivery: updated } = await updateDeliveryStatus(delivery.id, action.next);
+      const { delivery: updated } = await updateDeliveryStatus(delivery.id, action.next, userId);
+      if (!(await hasCurrentSession()) || !mounted.current) return;
       setRows((current) => replaceDelivery(current, updated));
       notify(`${updated.deliveryNumber} is now ${statusLabel(updated.status).toLowerCase()}`);
     } catch (error) {
+      if (!(await hasCurrentSession()) || !mounted.current) return;
       notify(deliveryErrorMessage(error));
       // Someone else may have changed it, so show what is saved now.
       void load({ quiet: true });
-    } finally {
-      setSaving(null);
     }
+    setSaving(null);
   }
 
   function renderAction(delivery: Delivery) {
