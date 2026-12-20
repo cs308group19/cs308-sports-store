@@ -104,6 +104,28 @@ Only product managers can use them (customers, sales managers and support agents
 - The order row is locked (`SELECT ... FOR UPDATE`) at the start of the update, so two managers working on the same order take turns: one delivery cannot move twice, and an order whose two items are delivered at the same moment still ends up `delivered`. The delivery update is also conditional on the status that was read.
 - Checkout creates the rows: one delivery per order item, status `processing`.
 
+## Products, categories and stock (product managers)
+
+| Endpoint | What it does |
+|---|---|
+| `GET /api/staff/products` | Every product, archived ones included (`isActive: false`), with its cost and stock. Active products first, then by name. |
+| `POST /api/staff/products` | Adds a product. Required: `sku` (the store code, separate from the generated product ID), `name`, `model`, `serialNumber`, `description`, `categoryId`, `stock`, `price`, `warrantyStatus` (`active`, `expired` or `not_applicable`), `distributor`. Optional: `cost`, `warrantyTerm` (default `24 months`), `imageUrl`. |
+| `PATCH /api/staff/products/:id/stock` `{ "change": -3 }` | Adds `change` to the stock; a negative change takes stock away. Returns the product. |
+| `DELETE /api/staff/products/:id` | Archives the product: it leaves the shop, carts and the product page, but the row stays for orders, reviews and invoices. |
+| `GET /api/staff/categories` | Every category, archived ones included, with its number of active products. |
+| `POST /api/staff/categories` `{ "name": "Cycling", "description": "…" }` | Adds a category at the end of the shop's list. The slug is made from the name. |
+| `DELETE /api/staff/categories/:id` | Archives the category: it leaves `GET /api/categories`, and `GET /api/products?category=` answers 404 for it. |
+
+Only product managers can use them (customers, sales managers and support agents get 403, guests 401).
+
+- Nothing is deleted. Archiving a product or category twice changes nothing.
+- Apply `20261218195000_archive_categories.sql` before starting this version of the API. It marks existing categories active by default. Regenerate Prisma Client after pulling the schema.
+- Stock changes use one conditional update. Removing more than the available stock, exceeding the integer limit, changing an archived product or trying to adjust the total for an item with sized variants returns **409**. Zero and fractional changes return **400**.
+- The product and category lists use `Cache-Control: private, no-store` so manager data, including cost, stays out of HTTP caches.
+- A new product's selling price must be at least `0.01`. Cost is optional and must be `0` or more when supplied. Both amounts allow up to two decimals. A SKU or serial number that is already used is **409**.
+- A category can be archived only when it has no active products (**409** otherwise), and a new product cannot go into an archived category (**409**). Archiving locks the category row `FOR UPDATE` and adding a product locks it `FOR SHARE`, so a product cannot slip into a category while it is being archived.
+- Category names are unique regardless of letter case, and two names that give the same slug (`Gym-Fitness`, `Gym Fitness`) clash too (**409**).
+
 ## Live support
 
 A request is `waiting`, `active` (In progress), `resolved` or `closed`. Every change is a conditional update (`... WHERE status = <expected>`) plus one row in `support_conversation_events`, in one transaction. The rules are in `src/support/support.rules.ts`.

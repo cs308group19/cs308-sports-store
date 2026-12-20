@@ -84,7 +84,7 @@ describe('Product list (e2e)', () => {
   });
 
   it('filters by category', async () => {
-    prisma.category.findUnique.mockResolvedValue({ id: 2n });
+    prisma.category.findUnique.mockResolvedValue({ isActive: true });
     prisma.product.findMany.mockResolvedValue([row]);
     await request(app.getHttpServer())
       .get('/api/products?category=running')
