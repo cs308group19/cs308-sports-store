@@ -26,6 +26,10 @@ import {
   toStaffReturn,
 } from './returns.mapper.js';
 import type { ReturnStatusShown, StaffReturn } from './returns.types.js';
+import {
+  findSuccessfulPayment,
+  NO_PAYMENT_TO_REFUND,
+} from './successful-payment.js';
 
 const RETURN_NOT_FOUND = 'Return request not found.';
 
@@ -59,6 +63,18 @@ export class RefundApprovalService {
 
   /** POST /api/staff/returns/:id/received: the product is back in the store. */
   async markReceived(id: bigint, now = new Date()): Promise<StaffReturn> {
+    const found = await this.prisma.returnRequest.findUnique({
+      where: { id },
+      select: { orderId: true, status: true },
+    });
+    if (!found) throw new NotFoundException(RETURN_NOT_FOUND);
+    const check = checkStaffAction(found.status, 'receive');
+    if (!check.allowed) throw new ConflictException(check.reason);
+    // A requested return of an order without a successful payment can only be rejected.
+    if (!(await findSuccessfulPayment(this.prisma, found.orderId))) {
+      throw new ConflictException(NO_PAYMENT_TO_REFUND);
+    }
+
     // Only a request that is still `requested` changes; anything else explains why not.
     const { count } = await this.prisma.returnRequest.updateMany({
       where: { id, status: 'requested' },
@@ -110,6 +126,10 @@ export class RefundApprovalService {
             notFullyDelivered(unfinished?.orderNumber ?? ''),
           );
         }
+        // Only money that was actually taken is refunded. This succeeded payment is the one the
+        // Refund row points to, and its card is shown in the email.
+        const payment = await findSuccessfulPayment(tx, orderId);
+        if (!payment) throw new ConflictException(NO_PAYMENT_TO_REFUND);
 
         // Conditional on `received`, so a rejection at the same moment cannot also go through.
         const moved = await tx.returnRequest.updateMany({
@@ -146,12 +166,6 @@ export class RefundApprovalService {
           data: { stockRestored: true, stockRestoredAt: now },
         });
 
-        const payment = await tx.payment.findFirst({
-          where: { orderId },
-          orderBy: { id: 'asc' },
-          // The card is read only, for the email.
-          select: { id: true, cardBrand: true, cardLast4: true },
-        });
         const totalCents = items.reduce(
           (sum, item) => sum + toCents(item.refundAmount),
           0,
@@ -160,7 +174,7 @@ export class RefundApprovalService {
           data: {
             returnRequestId: id,
             orderId,
-            paymentId: payment?.id ?? null,
+            paymentId: payment.id,
             approvedBy: managerId,
             amount: totalCents / 100,
             refundedAt: now,
@@ -213,7 +227,7 @@ export class RefundApprovalService {
             returnNumber: request.returnNumber,
             orderNumber: order?.orderNumber ?? '',
             fullName: customer.fullName,
-            card: { brand: payment?.cardBrand, last4: payment?.cardLast4 },
+            card: { brand: payment.cardBrand, last4: payment.cardLast4 },
             refundedAt: now.toISOString(),
             items: items.map((item) => ({
               productName: productName(item.orderItemId),

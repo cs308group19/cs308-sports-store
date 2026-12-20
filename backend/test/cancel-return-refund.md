@@ -95,7 +95,11 @@ Body: `{ "items": [{ "orderItemId": "40", "quantity": 1 }], "reason": "Too small
    5. 409 when the quantity is more than what was bought minus what is already in requests that
       were not rejected (`unitsLeftToReturn` in `backend/src/returns/return-rules.ts`).
    6. Works out the refund of each line in whole cents (`backend/src/returns/return-refund.ts`, see
-      "How the refund is worked out" below) and saves the `ReturnRequest` (status `requested`,
+      "How the refund is worked out" below).
+   7. Last, 409 "This order has no successful payment, so it cannot be returned for a refund." when
+      the order has no `payments` row with status `succeeded` (`findSuccessfulPayment` in
+      `backend/src/returns/successful-payment.ts`). Nothing is created.
+   8. Saves the `ReturnRequest` (status `requested`,
       number `RET-...`) with one `ReturnItem` per line, each with `unitPricePaid` and
       `refundAmount`.
 3. The answer is the saved request with its split: price paid × quantity, tax share and total.
@@ -188,9 +192,14 @@ it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and re
 
 ### `POST /api/staff/returns/:id/received` (sales manager only)
 
-`RefundApprovalService.markReceived`: one `updateMany` that changes the request only if it is still
-`requested`. If nothing changed, `refuse` answers 404 for an unknown id, or 409 with the reason
-(`checkStaffAction` in `backend/src/returns/return-rules.ts`).
+`RefundApprovalService.markReceived` (no transaction):
+
+1. Reads the request's `orderId` and `status`: 404 for an unknown id, 409 with the reason when
+   `checkStaffAction` (`backend/src/returns/return-rules.ts`) refuses, as before.
+2. Only for a `requested` return: 409 "This order has no successful payment, so it cannot be
+   refunded." when the order has no `succeeded` payment.
+3. One `updateMany` that changes the request only if it is still `requested`. If nothing changed,
+   `refuse` answers 404 or 409 with the reason.
 
 ### `POST /api/staff/returns/:id/approve` (sales manager only)
 
@@ -203,13 +212,16 @@ it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and re
 3. 409 "Order RLY-... is not fully delivered yet. Approve this refund once the whole order is
    delivered." when the status read by the order lock is not `delivered` (see "Why a refund waits
    for the whole order" below). The return stays `received`; nothing else changes.
+   Then 409 "This order has no successful payment, so it cannot be refunded." when the order has
+   no `succeeded` payment. That succeeded payment is the one the `Refund` row points to, and its
+   card is shown in the email.
 4. Moves it to `refunded` (only if it is still `received`, so a rejection at the same moment cannot
    also go through) and sets `resolvedBy` and `resolvedAt`.
 5. Puts every returned unit back in stock (`StockService.putBack` with `lowerPopularity: false`)
    for the lines whose `stockRestored` is still false, then sets `stockRestored` and
    `stockRestoredAt`. Popularity stays: the product was still sold.
 6. Creates the `Refund` row: `amount` = the sum of the lines' `refundAmount`, `approvedBy`, the
-   order's one payment and the default status.
+   the order's succeeded payment and the default status.
 7. Sets the payment to `refunded` only when, for every line of the order, the units in refunded
    requests equal the units bought (`refundPaymentIfEverythingReturned`). A partly returned order
    keeps `succeeded`. The order itself stays `delivered`.
@@ -219,6 +231,25 @@ it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and re
 
 After the commit, `CustomerNoticeMailer` builds and sends the refund email ("Your refund for
 return RET-... has been processed") with the same amounts, then sets `Refund.notifiedAt`.
+
+#### Why only paid orders are refunded, and why reject stays possible
+
+Requirement 16 says the purchase price "will be refunded to the customer's credit card or
+account": a refund gives back money that was taken. A successful payment is a `payments` row of
+the order with status `succeeded`. `payments.order_id` is not unique, so the code always looks for
+a `succeeded` row (`findSuccessfulPayment`), never the first row of any status.
+
+- Asking for a return, receiving it and approving it all answer 409 when the order has no
+  successful payment, before anything is written. The existing answers (404, the status rules, not
+  fully delivered) still come first.
+- Rejecting stays allowed whatever the payment is. It never puts stock back and never creates a
+  `Refund` row, and it is the only way to close a request whose payment later turned out to be
+  missing or failed. Without it such a request would stay open for ever.
+- Partial refunds keep working: the payment becomes `refunded` only inside the approval of the
+  last unit of the order, so the second and third returns of the same order still find their
+  `succeeded` payment.
+- The customer's Return button can still show on such an order (the order history has no payment
+  field). The 409 message then explains why the return is refused.
 
 #### Why a refund waits for the whole order
 
@@ -310,7 +341,8 @@ small footer with links to My orders, My returns and Help.
 
 - The customer's invoice page (`frontend/src/pages/customer/Invoice.tsx`, `InvoiceStatus`) shows
   a red CANCELLED pill next to PAID for a cancelled order, and "This order was cancelled and
-  refunded." The invoice PDF and the invoice email are not changed.
+  refunded." when it was paid, or "This order was cancelled. No payment was taken." when it was
+  not. The invoice PDF and the invoice email are not changed.
 - Rally, the shopping assistant (`backend/src/assistant/assistant.tools.ts`), now gets each
   ordered product's returns as `returns: [{ status, refundAmount }]` from the same order history,
   so it can answer "where is my refund?". Its store information ends with "Follow it under My
@@ -372,6 +404,7 @@ return request:
 | Email after the commit | A cancel, approval or rejection that rolls back is never emailed. A failed email never undoes anything; it is logged and not retried (the pages already show the new status, and the staff page shows "Email not sent"). |
 | 409 for a move that is not allowed | The request is valid, but the order's or the return's current state does not allow it. The message says why. |
 | 404 for someone else's order | The same answer as for an unknown id, so order ids of other customers stay private. |
+| Return and refund only a paid order, but allow reject | A refund gives back money that was taken (requirement 16), so a request, a receipt and an approval need a `succeeded` payment. Reject never restocks or refunds and is the only way to close such a request, so it stays allowed. |
 | Refund only a delivered order | Requirement 14 says an order can only be refunded once it is delivered. Requirement 16 still lets the customer ask to return a delivered item while another item of the same order is on its way, so the request and the receipt are allowed and only the approval waits. |
 | Tax split with a running total | Each line's share of the order's tax is rounded on the running total, so the shares add up to the tax exactly and all refunds of an order are at most `totalAmount − deliveryFee`, to the cent. |
 | Price paid, not today's price | `OrderItem.unitPricePaid` already has the discount of the day of purchase; requirement 16 says the refund is the price at the time of purchase. |
@@ -419,3 +452,11 @@ return request:
    delivered one?** Yes, they can ask and the store can receive it, but Approve refund answers 409
    until the whole order is delivered (requirement 14). The database test "a returned item of a
    partly delivered order is refunded only once the whole order is delivered" walks through it.
+11. **What if the payment of a delivered order failed or is missing?** The customer cannot ask
+   for a return and the sales manager cannot receive or approve one: each answers 409 "This order
+   has no successful payment...", and nothing is written (`findSuccessfulPayment` in
+   `backend/src/returns/successful-payment.ts`). The manager can still reject the request, which
+   never refunds or restocks.
+12. **Why can the manager reject such a request but not approve it?** Approving refunds money and
+   puts stock back; rejecting does neither. Rejecting is the only way to close a request whose order
+   turned out to have no successful payment.

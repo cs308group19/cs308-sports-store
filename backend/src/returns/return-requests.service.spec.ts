@@ -161,6 +161,40 @@ describe('ReturnRequestsService', () => {
     ).resolves.toMatchObject({ status: 'requested' });
   });
 
+  it.each([
+    [
+      'failed',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments[0].status = 'failed';
+      },
+    ],
+    [
+      'missing',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments.length = 0;
+      },
+    ],
+  ])(
+    'refuses a return when the payment is %s, and creates nothing',
+    async (_payment, breakPayment) => {
+      const { db, ask, ball } = setup();
+      breakPayment(db);
+      const before = structuredClone(db.tables);
+
+      // The existing reasons still come first; the payment is checked last.
+      await expect(ask([[ball.id, 3]])).rejects.toThrow(
+        'You can return at most 2 more of Ball.',
+      );
+      await expect(ask([[ball.id, 1]])).rejects.toThrow(
+        new ConflictException(
+          'This order has no successful payment, so it cannot be returned for a refund.',
+        ),
+      );
+      expect(db.tables).toEqual(before);
+      expect(db.tables.returnRequests).toEqual([]);
+    },
+  );
+
   it('allows up to the quantity bought and refuses one more', async () => {
     const { ask, ball } = setup();
     await expect(ask([[ball.id, 3]])).rejects.toThrow(

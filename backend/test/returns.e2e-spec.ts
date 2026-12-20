@@ -236,6 +236,33 @@ describe('Returns and refunds (e2e)', () => {
       );
     });
 
+    it.each([
+      [
+        'failed',
+        () => {
+          db.tables.payments[0].status = 'failed';
+        },
+      ],
+      [
+        'missing',
+        () => {
+          db.tables.payments.length = 0;
+        },
+      ],
+    ])(
+      'answers 409 and creates nothing when the payment is %s',
+      async (_payment, breakPayment) => {
+        breakPayment();
+        const res = await askReturn().set('Authorization', await as(OWNER));
+        expect(res.status).toBe(409);
+        expect(res.body.message).toBe(
+          'This order has no successful payment, so it cannot be returned for a refund.',
+        );
+        expect(db.tables.returnRequests).toEqual([]);
+        expect(db.tables.returnItems).toEqual([]);
+      },
+    );
+
     it('answers 409 when more units are asked than are left', async () => {
       const res = await askReturn({
         items: [{ orderItemId: capId.toString(), quantity: 2 }],
@@ -494,6 +521,57 @@ describe('Returns and refunds (e2e)', () => {
       expect(JSON.stringify(res.body.message)).toContain(message);
       expect(db.tables.returnRequests[0].status).toBe('requested');
     });
+
+    it.each([
+      [
+        'failed',
+        () => {
+          db.tables.payments[0].status = 'failed';
+        },
+      ],
+      [
+        'missing',
+        () => {
+          db.tables.payments.length = 0;
+        },
+      ],
+    ])(
+      'answers 409 to receive and approve once the payment is %s, and still allows reject',
+      async (_payment, breakPayment) => {
+        const auth = await as(SALES);
+        const requestedId = await requested();
+        const receivedId = await requested();
+        await staff('post', `/${receivedId}/received`)
+          .set('Authorization', auth)
+          .expect(200);
+        breakPayment();
+        const before = structuredClone(db.tables);
+        const noPayment =
+          'This order has no successful payment, so it cannot be refunded.';
+
+        const receive = await staff('post', `/${requestedId}/received`).set(
+          'Authorization',
+          auth,
+        );
+        expect(receive.status).toBe(409);
+        expect(receive.body.message).toBe(noPayment);
+        const approve = await staff('post', `/${receivedId}/approve`).set(
+          'Authorization',
+          auth,
+        );
+        expect(approve.status).toBe(409);
+        expect(approve.body.message).toBe(noPayment);
+        expect(db.tables).toEqual(before);
+        expect(sendMail).not.toHaveBeenCalled();
+
+        const reject = await staff('post', `/${receivedId}/reject`)
+          .set('Authorization', auth)
+          .send({ reason: 'No payment was taken.' });
+        expect(reject.status).toBe(200);
+        expect(reject.body.status).toBe('rejected');
+        expect(db.tables.refunds).toEqual([]);
+      },
+    );
 
     it('rejects with a reason the customer then sees, and emails it once', async () => {
       const id = await requested();

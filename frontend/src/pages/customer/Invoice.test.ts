@@ -23,6 +23,14 @@ describe("InvoiceStatus", () => {
     expect(html).toContain('<span class="invoice-cancelled-note">This order was cancelled and refunded.</span>');
   });
 
+  it("says no payment was taken for a cancelled order that was never paid", () => {
+    const html = status({ paid: false, status: "cancelled" });
+    expect(html).toContain('<span class="status red invoice-cancelled">CANCELLED</span>');
+    expect(html).not.toContain("PAID");
+    expect(html).toContain('<span class="invoice-cancelled-note">This order was cancelled. No payment was taken.</span>');
+    expect(html).not.toContain("refunded");
+  });
+
   it("shows nothing for an unpaid order that is still open", () => {
     expect(status({ paid: false, status: "processing" })).toBe("");
   });

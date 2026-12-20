@@ -242,6 +242,96 @@ describe('RefundApprovalService', () => {
     expect(refunded).toBe(5550 + 444);
   });
 
+  it('refunds a second and a third return of the same order from its succeeded payment', async () => {
+    const { db, refunds, ask, ball, cap, order } = await setup();
+    // An earlier failed attempt comes first; the refunds must point at the succeeded payment.
+    db.tables.payments.unshift({
+      id: 0n,
+      orderId: order.id,
+      status: 'failed',
+      amount: order.totalAmount,
+    });
+    const paid = db.tables.payments[1];
+
+    for (const wanted of [
+      [[ball.id, 1]],
+      [[ball.id, 1]],
+      [[cap.id, 1]],
+    ] as Array<Array<[bigint, number]>>) {
+      // The payment stays succeeded until the last unit, so every return still goes through.
+      expect(paid.status).toBe('succeeded');
+      const id = await ask(wanted);
+      await refunds.markReceived(id, now);
+      await expect(refunds.approve(id, SALES, now)).resolves.toMatchObject({
+        status: 'refunded',
+      });
+    }
+
+    expect(db.tables.refunds.map(({ paymentId }) => paymentId)).toEqual([
+      paid.id,
+      paid.id,
+      paid.id,
+    ]);
+    expect(db.tables.payments.map(({ status }) => status)).toEqual([
+      'failed',
+      'refunded',
+    ]);
+  });
+
+  it.each([
+    [
+      'failed',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments[0].status = 'failed';
+      },
+    ],
+    [
+      'missing',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments.length = 0;
+      },
+    ],
+  ])(
+    'neither receives nor approves a return once the payment is %s; reject still closes it',
+    async (_payment, breakPayment) => {
+      const { db, refunds, enqueue, ask, ball, cap } = await setup();
+      // Both requests were made while the payment was still fine.
+      const requested = await ask([[ball.id, 1]]);
+      const received = await ask([[cap.id, 1]]);
+      await refunds.markReceived(received, now);
+      breakPayment(db);
+      const before = structuredClone(db.tables);
+      const noPayment = new ConflictException(
+        'This order has no successful payment, so it cannot be refunded.',
+      );
+
+      await expect(refunds.markReceived(requested, now)).rejects.toThrow(
+        noPayment,
+      );
+      await expect(refunds.approve(received, SALES, now)).rejects.toThrow(
+        noPayment,
+      );
+      // The existing reasons still come first.
+      await expect(refunds.markReceived(received, now)).rejects.toThrow(
+        'This return is already marked as received.',
+      );
+      await expect(refunds.approve(requested, SALES, now)).rejects.toThrow(
+        'Mark the return as received before approving the refund',
+      );
+      expect(db.tables).toEqual(before);
+      expect(enqueue).not.toHaveBeenCalled();
+
+      // Reject never restocks or refunds, so it stays possible: it is how such a request closes.
+      for (const id of [requested, received]) {
+        await expect(
+          refunds.reject(id, SALES, 'No payment was taken.', now),
+        ).resolves.toMatchObject({ status: 'rejected' });
+      }
+      expect(db.tables.refunds).toEqual([]);
+      expect(db.tables.products).toEqual(before.products);
+    },
+  );
+
   it('rolls everything back when a later step fails, and sends no email', async () => {
     const { db, refunds, enqueue, ask, ball } = await setup();
     const id = await ask([[ball.id, 1]]);

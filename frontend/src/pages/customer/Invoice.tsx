@@ -28,7 +28,8 @@ type State =
   | { kind: "error"; message: string };
 
 /**
- * PAID, and for a cancelled order (SCRUM-44) a red CANCELLED next to it with a muted line. Only
+ * PAID, and for a cancelled order (SCRUM-44) a red CANCELLED next to it with a muted line, which
+ * says "refunded" only when the order was paid. Only
  * this page shows it; the PDF and the invoice email stay as they are.
  */
 export function InvoiceStatus({ invoice }: { invoice: Pick<InvoiceView, "paid" | "status"> }) {
@@ -40,7 +41,11 @@ export function InvoiceStatus({ invoice }: { invoice: Pick<InvoiceView, "paid" |
         {invoice.paid && <span className="status green invoice-paid">PAID</span>}
         {cancelled && <span className="status red invoice-cancelled">CANCELLED</span>}
       </span>
-      {cancelled && <span className="invoice-cancelled-note">This order was cancelled and refunded.</span>}
+      {cancelled && (
+        <span className="invoice-cancelled-note">
+          {invoice.paid ? "This order was cancelled and refunded." : "This order was cancelled. No payment was taken."}
+        </span>
+      )}
     </>
   );
 }

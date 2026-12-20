@@ -28,6 +28,10 @@ import {
   toCustomerReturn,
 } from './returns.mapper.js';
 import type { CustomerReturn } from './returns.types.js';
+import {
+  findSuccessfulPayment,
+  NO_PAYMENT_TO_RETURN,
+} from './successful-payment.js';
 
 /** What the customer asks for, after validation (CreateReturnDto). */
 export interface ReturnRequestInput {
@@ -176,6 +180,11 @@ export class ReturnRequestsService {
             refundAmount: refund / 100,
           };
         });
+
+        // Checked last: a refund is only possible if money was actually taken.
+        if (!(await findSuccessfulPayment(tx, orderId))) {
+          throw new ConflictException(NO_PAYMENT_TO_RETURN);
+        }
 
         const created = await tx.returnRequest.create({
           data: {

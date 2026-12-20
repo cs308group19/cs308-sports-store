@@ -4769,3 +4769,56 @@ void test('a returned item of a partly delivered order is refunded only once the
     payment: 'succeeded',
   });
 });
+
+for (const [breakage, breakPayment] of [
+  ['failed', "UPDATE public.payments SET status = 'failed' WHERE order_id = $1"],
+  ['missing', 'DELETE FROM public.payments WHERE order_id = $1'],
+]) {
+  void test(`a delivered order whose payment is ${breakage} is never returned or refunded, but can be rejected`, async () => {
+    const salesManager = await supportUser('sales_manager');
+    const { buyer, productId, order, orderItemId } = await deliveredPurchase(
+      `Unpaid return ${breakage}`,
+      3,
+    );
+    // Two requests made while the payment was still fine; the second one is received.
+    const { body: requested } = await askReturn(buyer, order.orderId, [[orderItemId, 1]]).expect(201);
+    const { body: received } = await askReturn(buyer, order.orderId, [[orderItemId, 1]]).expect(201);
+    await staffReturn(salesManager, received.id, 'received').expect(200);
+    await sql(breakPayment, [order.orderId]);
+
+    const snapshot = async () => ({
+      requests: (
+        await sql('SELECT id::text, status FROM public.return_requests WHERE order_id = $1 ORDER BY id', [
+          order.orderId,
+        ])
+      ).rows,
+      stock: await productStock(productId),
+      refunds: (await one('SELECT count(*)::int AS n FROM public.refunds WHERE order_id = $1', [order.orderId])).n,
+      payments: (await sql('SELECT status FROM public.payments WHERE order_id = $1', [order.orderId])).rows,
+    });
+    const before = await snapshot();
+    assert.deepEqual(before.payments, breakage === 'failed' ? [{ status: 'failed' }] : []);
+
+    // A new request: 409, and nothing is created.
+    const asked = await askReturn(buyer, order.orderId, [[orderItemId, 1]]).expect(409);
+    assert.equal(asked.body.message, 'This order has no successful payment, so it cannot be returned for a refund.');
+    // Receiving and approving: 409, and nothing changes.
+    const noPayment = 'This order has no successful payment, so it cannot be refunded.';
+    const receive = await staffReturn(salesManager, requested.id, 'received').expect(409);
+    assert.equal(receive.body.message, noPayment);
+    const approve = await staffReturn(salesManager, received.id, 'approve').expect(409);
+    assert.equal(approve.body.message, noPayment);
+    assert.deepEqual(await snapshot(), before);
+
+    // Reject stays possible: it never restocks or refunds, and it closes the request.
+    await staffReturn(salesManager, requested.id, 'reject', { reason: 'No payment was taken.' }).expect(200);
+    await staffReturn(salesManager, received.id, 'reject', { reason: 'No payment was taken.' }).expect(200);
+    const after = await snapshot();
+    assert.deepEqual(
+      after.requests.map(({ status }) => status),
+      ['rejected', 'rejected'],
+    );
+    assert.equal(after.refunds, 0);
+    assert.deepEqual(after.stock, before.stock);
+  });
+}
