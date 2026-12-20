@@ -8,6 +8,7 @@ import {
   lineRefundText,
   requestedMessage,
   RETURN_WORDING,
+  returnLineText,
   returnableLines,
   returnBadgeClass,
   returnDetailsText,
@@ -81,6 +82,19 @@ describe("returns", () => {
     const shown = { ...entry, ...change };
     expect(RETURN_WORDING[shown.status].badge).toBe(badge);
     expect(RETURN_WORDING[shown.status].line(shown)).toBe(line);
+  });
+
+  it("says a received return waits while the rest of the order is on its way", () => {
+    const received = { ...entry, status: "received" as const };
+    expect(returnLineText(received, "processing")).toBe(
+      "The store has it. The refund will be approved once the rest of your order is delivered.",
+    );
+    expect(returnLineText(received, "in_transit")).toBe(
+      "The store has it. The refund will be approved once the rest of your order is delivered.",
+    );
+    expect(returnLineText(received, "delivered")).toBe("The store has it. The refund is being reviewed");
+    // Only a received return waits; the other statuses keep their words.
+    expect(returnLineText({ ...entry, status: "requested" }, "processing")).toBe("Waiting for the store to receive it");
   });
 
   it("words a rejection without a reason, and a refund without a date", () => {
@@ -176,6 +190,7 @@ describe("returns", () => {
         returnNumber: "RET-1",
         orderId: "31",
         orderNumber: "RLY-31",
+        orderStatus: "delivered",
         status: "requested",
         reason: "x",
         requestedAt: "2026-12-02T10:00:00.000Z",

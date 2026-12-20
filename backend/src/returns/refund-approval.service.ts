@@ -28,6 +28,11 @@ import {
 import type { ReturnStatusShown, StaffReturn } from './returns.types.js';
 
 const RETURN_NOT_FOUND = 'Return request not found.';
+
+/** The 409 of an approval while part of the order is still on its way. */
+export function notFullyDelivered(orderNumber: string): string {
+  return `Order ${orderNumber} is not fully delivered yet. Approve this refund once the whole order is delivered.`;
+}
 const CHANGED_MEANWHILE =
   'This return was changed by someone else. Refresh the list and try again.';
 
@@ -82,7 +87,7 @@ export class RefundApprovalService {
         const { orderId } = found;
 
         // The same lock as a cancel, a delivery update and a new return request of this order.
-        await tx.$queryRaw<{ status: OrderStatus }[]>`
+        const [lockedOrder] = await tx.$queryRaw<{ status: OrderStatus }[]>`
         SELECT status FROM public.orders WHERE id = ${orderId}::bigint FOR UPDATE`;
 
         const request = await tx.returnRequest.findUnique({
@@ -92,6 +97,19 @@ export class RefundApprovalService {
         if (!request) throw new NotFoundException(RETURN_NOT_FOUND);
         const check = checkStaffAction(request.status, 'approve');
         if (!check.allowed) throw new ConflictException(check.reason);
+
+        // Requirement 14: an order is refunded only once it is delivered. A customer may return a
+        // delivered item while another item of the order is still on its way, but the refund
+        // waits until the whole order is delivered. The return stays received; nothing changes.
+        if (lockedOrder?.status !== 'delivered') {
+          const unfinished = await tx.order.findUnique({
+            where: { id: orderId },
+            select: { orderNumber: true },
+          });
+          throw new ConflictException(
+            notFullyDelivered(unfinished?.orderNumber ?? ''),
+          );
+        }
 
         // Conditional on `received`, so a rejection at the same moment cannot also go through.
         const moved = await tx.returnRequest.updateMany({

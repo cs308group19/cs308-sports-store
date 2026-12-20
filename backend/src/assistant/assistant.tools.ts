@@ -295,7 +295,7 @@ export class AssistantTools {
         },
         returns: {
           window: `within ${RETURN_WINDOW_DAYS} days of purchase`,
-          how: 'Open My orders and choose Return under a delivered product. The sales manager approves the refund once the store receives the product. Follow it under My returns.',
+          how: 'Open My orders and choose Return under a delivered product. The sales manager approves the refund once the store receives the product and the whole order is delivered. Follow it under My returns.',
         },
         payment:
           'Card payment at checkout. This is a demo store: the payment is simulated and no real money is charged.',

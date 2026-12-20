@@ -26,6 +26,7 @@ import {
   returnBadgeClass,
   returnDetailsText,
   type ReturnDraft,
+  returnLineText,
   returnsClosedText,
   returnsInProgress,
   returnsInProgressText,
@@ -102,7 +103,7 @@ export function LineReturns({
         return (
           <li key={entry.id} className="line-return">
             <span className={returnBadgeClass(entry.status)}>{RETURN_WORDING[entry.status].badge}</span>
-            <span className="line-return-text">{RETURN_WORDING[entry.status].line(entry)}</span>
+            <span className="line-return-text">{returnLineText(entry, order.status)}</span>
             {refund && <b className="line-return-refund">{refund}</b>}
             <small className="line-return-details">{returnDetailsText(entry)}</small>
           </li>

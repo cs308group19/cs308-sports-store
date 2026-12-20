@@ -4709,3 +4709,63 @@ void test('returning every unit over several requests with a rejection in betwee
   assert.ok(!rejectionEmails[0].html.includes('<twice>'));
   assert.ok(rejectionEmails[0].text.includes('Worn & washed <twice>.'));
 });
+
+void test('a returned item of a partly delivered order is refunded only once the whole order is delivered', async () => {
+  const salesManager = await supportUser('sales_manager');
+  const productManager = await insertStaff('product_manager', 'pm-split-return@example.invalid');
+  const pmAuth = `Bearer ${await tokenFor(productManager)}`;
+  const buyer = await checkoutCustomer();
+  const ball = await checkoutProduct('Split return ball', { stock_quantity: 10 });
+  const bag = await checkoutProduct('Split return bag', { stock_quantity: 10 });
+  // 1. Two items: the ball is delivered, the bag is still processing.
+  const { order, deliveries } = await purchaseReviewItems(buyer, [ball, bag]);
+  const deliveryOf = (productId) =>
+    deliveries.find((delivery) => String(delivery.productId) === String(productId));
+  await deliverReviewItem(pmAuth, deliveryOf(ball).id);
+  const orderStatus = async () =>
+    (await one('SELECT status FROM public.orders WHERE id = $1', [order.orderId])).status;
+  assert.equal(await orderStatus(), 'processing');
+
+  // 2. The customer may ask to return the delivered ball. 3. The store may receive it.
+  const { body: asked } = await askReturn(buyer, order.orderId, [[deliveryOf(ball).orderItemId, 1]]).expect(201);
+  const { body: received } = await staffReturn(salesManager, asked.id, 'received').expect(200);
+  assert.equal(received.orderStatus, 'processing');
+
+  // 4. Approving now is refused, and nothing changes.
+  const snapshot = async () => ({
+    request: (await one('SELECT status FROM public.return_requests WHERE id = $1', [asked.id])).status,
+    stock: await productStock(ball),
+    refunds: (await one('SELECT count(*)::int AS n FROM public.refunds WHERE order_id = $1', [order.orderId])).n,
+    payment: (await one('SELECT status FROM public.payments WHERE order_id = $1', [order.orderId])).status,
+  });
+  const before = await snapshot();
+  assert.deepEqual(before, {
+    request: 'received',
+    stock: { stock_quantity: 9, popularity: 1 },
+    refunds: 0,
+    payment: 'succeeded',
+  });
+  const early = await staffReturn(salesManager, asked.id, 'approve').expect(409);
+  assert.equal(
+    early.body.message,
+    `Order ${order.orderNumber} is not fully delivered yet. Approve this refund once the whole order is delivered.`,
+  );
+  assert.deepEqual(await snapshot(), before);
+
+  // 5. The bag is delivered through the real deliveries route, which moves the order to delivered.
+  await deliverReviewItem(pmAuth, deliveryOf(bag).id);
+  assert.equal(await orderStatus(), 'delivered');
+
+  // 6. Now the refund is approved, exactly once.
+  const { body: approved } = await staffReturn(salesManager, asked.id, 'approve').expect(200);
+  assert.equal(approved.status, 'refunded');
+  assert.equal(approved.orderStatus, 'delivered');
+  const again = await staffReturn(salesManager, asked.id, 'approve').expect(409);
+  assert.equal(again.body.message, 'This refund was already approved.');
+  assert.deepEqual(await snapshot(), {
+    request: 'refunded',
+    stock: { stock_quantity: 10, popularity: 1 },
+    refunds: 1,
+    payment: 'succeeded',
+  });
+});

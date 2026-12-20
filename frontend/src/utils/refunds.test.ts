@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StaffReturn } from "../types/returns";
 import {
+  approveBlocked,
   confirmQuestion,
   countByTab,
   decisionLine,
@@ -17,6 +18,7 @@ const row = (overrides: Partial<StaffReturn> = {}): StaffReturn => ({
   returnNumber: "RET-1",
   orderId: "31",
   orderNumber: "RLY-9",
+  orderStatus: "delivered",
   status: "requested",
   reason: "Too small",
   requestedAt: "2026-12-05T07:00:00.000Z",
@@ -37,6 +39,14 @@ const row = (overrides: Partial<StaffReturn> = {}): StaffReturn => ({
 
 /** SCRUM-46. The refund page's rules, from the request's status only. */
 describe("refund page rules", () => {
+  it("blocks Approve refund for a received return until the whole order is delivered", () => {
+    expect(approveBlocked(row({ status: "received", orderStatus: "processing" }))).toBe(true);
+    expect(approveBlocked(row({ status: "received", orderStatus: "in_transit" }))).toBe(true);
+    expect(approveBlocked(row({ status: "received", orderStatus: "delivered" }))).toBe(false);
+    // A request not yet received is not blocked by this rule (it has no Approve button anyway).
+    expect(approveBlocked(row({ status: "requested", orderStatus: "processing" }))).toBe(false);
+  });
+
   it("offers Mark received or Reject, then Approve or Reject, then nothing", () => {
     expect(refundActions("requested")).toEqual(["receive", "reject"]);
     expect(refundActions("received")).toEqual(["approve", "reject"]);

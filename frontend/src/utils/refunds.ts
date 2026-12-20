@@ -66,6 +66,16 @@ export function refundActions(status: ReturnStatus): RefundAction[] {
   return [];
 }
 
+/**
+ * Requirement 14: an order is refunded only once it is delivered. A received return whose order
+ * still has an item on its way waits: Approve refund is disabled (Reject stays possible).
+ */
+export function approveBlocked(row: Pick<StaffReturn, "status" | "orderStatus">): boolean {
+  return row.status === "received" && row.orderStatus !== "delivered";
+}
+
+export const WAITING_FOR_DELIVERY = "Waiting for the rest of the order to be delivered";
+
 export const ACTION_LABEL: Record<RefundAction, string> = {
   receive: "Mark received",
   approve: "Approve refund",

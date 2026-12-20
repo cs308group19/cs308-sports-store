@@ -270,7 +270,11 @@ export function createReturnsDb(
       tables.profiles.find((person) => person.id === id) ?? null;
     return {
       ...row,
-      order: { orderNumber: order.orderNumber, createdAt: order.createdAt },
+      order: {
+        orderNumber: order.orderNumber,
+        createdAt: order.createdAt,
+        status: order.status,
+      },
       user: profile(row.userId),
       resolver: profile(row.resolvedBy),
       items: tables.returnItems

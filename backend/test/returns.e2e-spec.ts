@@ -433,6 +433,54 @@ describe('Returns and refunds (e2e)', () => {
       expect(message.html).toContain('$21.60');
     });
 
+    it('answers 409 to an approval while part of the order is on its way, then approves once it is delivered', async () => {
+      // The ball is delivered, the cap is still processing, so the order is still processing.
+      db.tables.orders[0].status = 'processing';
+      db.tables.deliveries[1].status = 'processing';
+      const auth = await as(SALES);
+
+      const id = await requested();
+      const received = await staff('post', `/${id}/received`).set(
+        'Authorization',
+        auth,
+      );
+      expect(received.status).toBe(200);
+      expect(received.body).toMatchObject({
+        status: 'received',
+        orderStatus: 'processing',
+      });
+
+      const before = structuredClone(db.tables);
+      const early = await staff('post', `/${id}/approve`).set(
+        'Authorization',
+        auth,
+      );
+      expect(early.status).toBe(409);
+      expect(early.body.message).toBe(
+        `Order RLY-TEST${orderId} is not fully delivered yet. Approve this refund once the whole order is delivered.`,
+      );
+      expect(db.tables).toEqual(before);
+
+      db.tables.orders[0].status = 'delivered';
+      db.tables.deliveries[1].status = 'delivered';
+      const approved = await staff('post', `/${id}/approve`).set(
+        'Authorization',
+        auth,
+      );
+      expect(approved.status).toBe(200);
+      expect(approved.body).toMatchObject({
+        status: 'refunded',
+        orderStatus: 'delivered',
+      });
+      const again = await staff('post', `/${id}/approve`).set(
+        'Authorization',
+        auth,
+      );
+      expect(again.status).toBe(409);
+      expect(again.body.message).toBe('This refund was already approved.');
+      expect(db.tables.refunds).toHaveLength(1);
+    });
+
     it.each([
       [{}, 'reason must be 1 to 1000 characters.'],
       [{ reason: '  ' }, 'reason must be 1 to 1000 characters.'],

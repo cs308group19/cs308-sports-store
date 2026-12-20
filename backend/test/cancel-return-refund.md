@@ -200,22 +200,43 @@ it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and re
    takes turns with a new return request of the same order.
 2. 409 unless the request is `received` (`checkStaffAction`): it cannot be approved before the
    product is back, and never twice.
-3. Moves it to `refunded` (only if it is still `received`, so a rejection at the same moment cannot
+3. 409 "Order RLY-... is not fully delivered yet. Approve this refund once the whole order is
+   delivered." when the status read by the order lock is not `delivered` (see "Why a refund waits
+   for the whole order" below). The return stays `received`; nothing else changes.
+4. Moves it to `refunded` (only if it is still `received`, so a rejection at the same moment cannot
    also go through) and sets `resolvedBy` and `resolvedAt`.
-4. Puts every returned unit back in stock (`StockService.putBack` with `lowerPopularity: false`)
+5. Puts every returned unit back in stock (`StockService.putBack` with `lowerPopularity: false`)
    for the lines whose `stockRestored` is still false, then sets `stockRestored` and
    `stockRestoredAt`. Popularity stays: the product was still sold.
-5. Creates the `Refund` row: `amount` = the sum of the lines' `refundAmount`, `approvedBy`, the
+6. Creates the `Refund` row: `amount` = the sum of the lines' `refundAmount`, `approvedBy`, the
    order's one payment and the default status.
-6. Sets the payment to `refunded` only when, for every line of the order, the units in refunded
+7. Sets the payment to `refunded` only when, for every line of the order, the units in refunded
    requests equal the units bought (`refundPaymentIfEverythingReturned`). A partly returned order
    keeps `succeeded`. The order itself stays `delivered`.
-7. Creates a `refund` notification with the amount and the split (`approvalText` in
+8. Creates a `refund` notification with the amount and the split (`approvalText` in
    `backend/src/returns/return-notices.ts`), and reads the customer's name and the card of the
    order's payment for the email.
 
 After the commit, `CustomerNoticeMailer` builds and sends the refund email ("Your refund for
 return RET-... has been processed") with the same amounts, then sets `Refund.notifiedAt`.
+
+#### Why a refund waits for the whole order
+
+Course document, requirement 14: an order "can only be cancelled if it is in 'processing' status;
+similarly, it can only be refunded if it is in 'delivered' status." Requirement 16 lets the
+customer select "an already purchased product ... provided the product has been delivered". An
+order shows its least advanced delivery, so with one item delivered and another still on its way
+the order is still `processing`. Both rules are kept:
+
+- the customer may already **ask** to return the delivered item, and the store may **receive** it;
+- the **refund** is approved only once the whole order is `delivered`.
+
+`GET /api/staff/returns` and `GET /api/me/returns` send `orderStatus` with each return, so the
+pages can show this before anyone clicks: Refund requests says "Waiting for the rest of the order to
+be delivered" and disables Approve refund (`approveBlocked` in `frontend/src/utils/refunds.ts`;
+Reject stays possible), and the customer's My orders and My returns say "The store has it. The
+refund will be approved once the rest of your order is delivered." (`returnLineText` in
+`frontend/src/utils/returns.ts`).
 
 ### `POST /api/staff/returns/:id/reject` (sales manager only)
 
@@ -351,6 +372,7 @@ return request:
 | Email after the commit | A cancel, approval or rejection that rolls back is never emailed. A failed email never undoes anything; it is logged and not retried (the pages already show the new status, and the staff page shows "Email not sent"). |
 | 409 for a move that is not allowed | The request is valid, but the order's or the return's current state does not allow it. The message says why. |
 | 404 for someone else's order | The same answer as for an unknown id, so order ids of other customers stay private. |
+| Refund only a delivered order | Requirement 14 says an order can only be refunded once it is delivered. Requirement 16 still lets the customer ask to return a delivered item while another item of the same order is on its way, so the request and the receipt are allowed and only the approval waits. |
 | Tax split with a running total | Each line's share of the order's tax is rounded on the running total, so the shares add up to the tax exactly and all refunds of an order are at most `totalAmount − deliveryFee`, to the cent. |
 | Price paid, not today's price | `OrderItem.unitPricePaid` already has the discount of the day of purchase; requirement 16 says the refund is the price at the time of purchase. |
 | Sales manager only | Requirement 16 names the sales manager for evaluating returns and authorizing refunds, so no product manager or support agent route. |
@@ -393,3 +415,7 @@ return request:
    row, so `cancelRefund` in `backend/src/orders/order-cancel.service.ts` gives 0 and the "Nothing
    was refunded" notification, and the email has no REFUND block. The database tests "a processing
    order whose payment is failed/missing is cancelled without claiming a refund" check this.
+10. **One item is delivered and the other is still on its way. Can the customer return the
+   delivered one?** Yes, they can ask and the store can receive it, but Approve refund answers 409
+   until the whole order is delivered (requirement 14). The database test "a returned item of a
+   partly delivered order is refunded only once the whole order is delivered" walks through it.

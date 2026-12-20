@@ -61,6 +61,17 @@ export const RETURN_WORDING: Record<ReturnStatus, { badge: string; line: (entry:
   },
 };
 
+/**
+ * The line under a return's badge. A received return whose order still has an item on its way
+ * says that the refund waits for the rest of the order (requirement 14); otherwise RETURN_WORDING.
+ */
+export function returnLineText(entry: ReturnWordingInput, orderStatus: OrderHistoryItem["status"]): string {
+  if (entry.status === "received" && orderStatus !== "delivered") {
+    return "The store has it. The refund will be approved once the rest of your order is delivered.";
+  }
+  return RETURN_WORDING[entry.status].line(entry);
+}
+
 /** The badge's classes: the colours of the staff status pills, in the larger customer size. */
 export function returnBadgeClass(status: ReturnStatus): string {
   return `status return-badge ${returnStatusClass(status)}`;

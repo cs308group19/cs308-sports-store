@@ -7,7 +7,7 @@ import { listMyReturns } from "../../services/returnApi";
 import type { CustomerReturn } from "../../types/returns";
 import { money } from "../../utils/format";
 import { formatInvoiceDate } from "../../utils/invoiceFormat";
-import { RETURN_WORDING, returnBadgeClass, returnsNeedRefresh } from "../../utils/returns";
+import { RETURN_WORDING, returnBadgeClass, returnLineText, returnsNeedRefresh } from "../../utils/returns";
 import { watchList } from "./watchList";
 
 /** SCRUM-45. One return on My returns: its status, products, refund, dates, reasons and reference. */
@@ -17,7 +17,7 @@ export function ReturnCard({ entry, onOrders }: { entry: CustomerReturn; onOrder
     <article className="order-card return-card">
       <div className="return-card-head">
         <span className={returnBadgeClass(entry.status)}>{wording.badge}</span>
-        <p className="return-card-line">{wording.line(entry)}</p>
+        <p className="return-card-line">{returnLineText(entry, entry.orderStatus)}</p>
       </div>
 
       <ul className="return-card-items">

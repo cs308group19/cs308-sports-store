@@ -1,3 +1,5 @@
+import type { OrderHistoryStatus } from "./orderHistory";
+
 /** SCRUM-45. A return request as the API sends it (backend/src/returns/returns.types.ts). Money in dollars. */
 export type ReturnStatus = "requested" | "received" | "refunded" | "rejected";
 
@@ -21,6 +23,8 @@ export interface CustomerReturn {
   returnNumber: string;
   orderId: string;
   orderNumber: string;
+  /** The order's own status: a received return is refunded only once it is delivered. */
+  orderStatus: OrderHistoryStatus;
   status: ReturnStatus;
   reason: string;
   requestedAt: string;

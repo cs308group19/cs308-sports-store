@@ -1,3 +1,5 @@
+import type { OrderHistoryStatus } from '../orders/order-history.types.js';
+
 /**
  * The four statuses a return request goes through (prisma ReturnStatus). The enum also has
  * `approved`, which is never stored: an approved request is refunded in the same step.
@@ -38,6 +40,11 @@ export interface CustomerReturn {
   returnNumber: string;
   orderId: string;
   orderNumber: string;
+  /**
+   * The order's own status. A received return is refunded only once this is `delivered`
+   * (requirement 14), so the pages can say why an approval is waiting.
+   */
+  orderStatus: OrderHistoryStatus;
   status: ReturnStatusShown;
   reason: string;
   requestedAt: string;

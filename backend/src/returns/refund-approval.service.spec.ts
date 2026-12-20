@@ -86,6 +86,54 @@ describe('RefundApprovalService', () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it('waits for the whole order to be delivered before approving, then approves once', async () => {
+    const { db, refunds, enqueue, ask, ball, order } = await setup();
+    // The ball is delivered, the cap is still on its way, so the order is still processing.
+    db.tables.orders[0].status = 'processing';
+    db.tables.deliveries[1].status = 'processing';
+
+    // The customer may ask to return the delivered ball, and the store may receive it.
+    const id = await ask([[ball.id, 1]]);
+    // Still requested: the existing "mark it received first" answer comes before the new one.
+    await expect(refunds.approve(id, SALES, now)).rejects.toThrow(
+      'Mark the return as received before approving the refund',
+    );
+    await expect(refunds.markReceived(id, now)).resolves.toMatchObject({
+      status: 'received',
+      orderStatus: 'processing',
+    });
+
+    const before = structuredClone(db.tables);
+    await expect(refunds.approve(id, SALES, now)).rejects.toThrow(
+      new ConflictException(
+        `Order ${order.orderNumber} is not fully delivered yet. Approve this refund once the whole order is delivered.`,
+      ),
+    );
+    // The return, the stock, the refunds and the payment are all unchanged.
+    expect(db.tables).toEqual(before);
+    expect(db.tables.returnRequests[0].status).toBe('received');
+    expect(db.tables.refunds).toEqual([]);
+    expect(db.tables.payments[0].status).toBe('succeeded');
+    expect(enqueue).not.toHaveBeenCalled();
+
+    // The cap is delivered: the order is delivered and the refund goes through, once.
+    db.tables.orders[0].status = 'delivered';
+    db.tables.deliveries[1].status = 'delivered';
+    await expect(refunds.approve(id, SALES, now)).resolves.toMatchObject({
+      status: 'refunded',
+      orderStatus: 'delivered',
+      refundAmount: 21.6,
+    });
+    expect(db.tables.refunds).toHaveLength(1);
+    expect(product(db, 7n).stockQuantity).toBe(4);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+
+    await expect(refunds.approve(id, SALES, now)).rejects.toThrow(
+      new ConflictException('This refund was already approved.'),
+    );
+    expect(db.tables.refunds).toHaveLength(1);
+  });
+
   it('approves a received return: stock back, refund saved, popularity kept, customer told', async () => {
     const { db, refunds, enqueue, ask, ball, order } = await setup();
     const id = await ask([[ball.id, 1]]);

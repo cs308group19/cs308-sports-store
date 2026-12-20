@@ -134,6 +134,32 @@ describe("returns on the Orders page", () => {
     expect(html).not.toMatch(/ [×=+] /);
   });
 
+  it("says a received return waits for the rest of the order while an item is on its way", () => {
+    const received = {
+      id: "7",
+      returnNumber: "RET-2",
+      status: "received" as const,
+      quantity: 1,
+      priceTotal: 20,
+      taxShare: 1.6,
+      refundAmount: 21.6,
+      refundedAt: null,
+      rejectionReason: null,
+    };
+    const render = (status: "processing" | "delivered") =>
+      renderToStaticMarkup(
+        createElement(LineReturns, {
+          order: { ...order, status },
+          line: { ...line, returns: [received] },
+          now: new Date("2026-12-10T00:00:00.000Z"),
+        }),
+      );
+    expect(render("processing")).toContain(
+      "The store has it. The refund will be approved once the rest of your order is delivered.",
+    );
+    expect(render("delivered")).toContain("The store has it. The refund is being reviewed");
+  });
+
   it("shows nothing for a line without returns before the deadline", () => {
     const html = renderToStaticMarkup(
       createElement(LineReturns, { order, line, now: new Date("2026-12-10T00:00:00.000Z") }),
@@ -173,5 +199,8 @@ describe("returns on the Orders page", () => {
     expect(html).toContain("up to 2");
     expect(html.match(/<option/g)).toHaveLength(2);
     expect(html).toContain(">Request return</button>");
+    expect(html).toContain(
+      "once the store receives the items and the whole order is delivered, and the sales manager approves the refund.",
+    );
   });
 });

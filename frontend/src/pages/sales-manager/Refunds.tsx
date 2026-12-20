@@ -13,6 +13,7 @@ import type { StaffReturn } from "../../types/returns";
 import { money } from "../../utils/format";
 import {
   ACTION_LABEL,
+  approveBlocked,
   CONFIRM_LABEL,
   confirmQuestion,
   countByTab,
@@ -31,6 +32,7 @@ import {
   quietReloadAllowed,
   RETURN_STATUS_LABEL,
   returnStatusClass,
+  WAITING_FOR_DELIVERY,
 } from "../../utils/refunds";
 import { MAX_REASON_LENGTH } from "../../utils/returns";
 
@@ -50,7 +52,7 @@ export function RefundActions({
   onConfirm,
   onKeep,
 }: {
-  row: Pick<StaffReturn, "returnNumber" | "status" | "refundAmount">;
+  row: Pick<StaffReturn, "returnNumber" | "status" | "orderStatus" | "refundAmount">;
   confirming: RefundAction | null;
   reason: string;
   busy: boolean;
@@ -99,7 +101,7 @@ export function RefundActions({
         <Button
           key={action}
           variant={action === "reject" ? "outline" : "primary"}
-          disabled={busy}
+          disabled={busy || (action === "approve" && approveBlocked(row))}
           onClick={() => onAsk(action)}
         >
           {ACTION_LABEL[action]}
@@ -162,6 +164,7 @@ export function RefundRow({
       </td>
       <td>
         <span className={`status ${returnStatusClass(row.status)}`}>{RETURN_STATUS_LABEL[row.status]}</span>
+        {approveBlocked(row) && <small className="refund-meta">{WAITING_FOR_DELIVERY}</small>}
         {decision && <small className="refund-meta">{decision}</small>}
         {row.rejectionReason && <small className="refund-meta">“{row.rejectionReason}”</small>}
         {email && <small className="refund-meta">{email}</small>}

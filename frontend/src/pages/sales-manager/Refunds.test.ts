@@ -9,6 +9,7 @@ const request = (overrides: Partial<StaffReturn> = {}): StaffReturn => ({
   returnNumber: "RET-1",
   orderId: "31",
   orderNumber: "RLY-9",
+  orderStatus: "delivered",
   status: "requested",
   reason: "Too small",
   requestedAt: "2026-12-05T07:00:00.000Z",
@@ -65,6 +66,21 @@ describe("Refunds", () => {
       const html = actions(request({ status }));
       expect(html).not.toContain("<button");
     }
+  });
+
+  it("waits for the rest of the order: Approve refund is disabled, Reject is not, and the row says why", () => {
+    const waiting = request({ status: "received", orderStatus: "processing" });
+    const html = actions(waiting);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Approve refund/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Reject/);
+    const shown = renderToStaticMarkup(createElement(RefundRow, { row: waiting, actions: null }));
+    expect(shown).toContain('<small class="refund-meta">Waiting for the rest of the order to be delivered</small>');
+
+    const ready = request({ status: "received", orderStatus: "delivered" });
+    expect(actions(ready)).not.toMatch(/disabled=""/);
+    expect(renderToStaticMarkup(createElement(RefundRow, { row: ready, actions: null }))).not.toContain(
+      "Waiting for the rest",
+    );
   });
 
   it("asks before approving, and needs a reason before rejecting", () => {

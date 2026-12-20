@@ -380,7 +380,9 @@ describe('AssistantTools', () => {
       },
       returns: {
         window: 'within 30 days of purchase',
-        how: expect.stringMatching(/My orders.*Follow it under My returns\.$/),
+        how: expect.stringMatching(
+          /My orders.*the whole order is delivered\. Follow it under My returns\.$/,
+        ),
       },
       payment: expect.stringContaining('simulated'),
       contact: {

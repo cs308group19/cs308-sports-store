@@ -42,8 +42,8 @@ export function ReturnForm({
     >
       <h3>Return items</h3>
       <p className="return-form-note">
-        You get back the price you paid and its share of the tax once the store receives the items and the sales
-        manager approves the refund. Delivery is not refunded.
+        You get back the price you paid and its share of the tax once the store receives the items and the whole
+        order is delivered, and the sales manager approves the refund. Delivery is not refunded.
       </p>
       <ul>
         {returnableLines(order).map((line) => {

@@ -1,4 +1,5 @@
 import { type DecimalLike, toCents } from '../common/money.js';
+import type { OrderHistoryStatus } from '../orders/order-history.types.js';
 import { daysSincePurchase } from '../orders/return-window.js';
 import {
   type CustomerReturn,
@@ -15,7 +16,7 @@ export interface ReturnRecord {
   status: string;
   reason: string;
   requestedAt: Date;
-  order: { orderNumber: string; createdAt: Date };
+  order: { orderNumber: string; createdAt: Date; status: OrderHistoryStatus };
   items: Array<{
     id: bigint;
     orderItemId: bigint;
@@ -36,7 +37,7 @@ export const RETURN_SELECT = {
   status: true,
   reason: true,
   requestedAt: true,
-  order: { select: { orderNumber: true, createdAt: true } },
+  order: { select: { orderNumber: true, createdAt: true, status: true } },
   items: {
     orderBy: { id: 'asc' as const },
     select: {
@@ -88,6 +89,7 @@ export function toCustomerReturn(
     returnNumber: record.returnNumber,
     orderId: record.orderId.toString(),
     orderNumber: record.order.orderNumber,
+    orderStatus: record.order.status,
     status: record.status,
     reason: record.reason,
     requestedAt: record.requestedAt.toISOString(),

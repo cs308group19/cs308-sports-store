@@ -9,6 +9,7 @@ const request = (overrides: Partial<CustomerReturn> = {}): CustomerReturn => ({
   returnNumber: "RET-BA3C0B357D40CDCA",
   orderId: "31",
   orderNumber: "RLY-31",
+  orderStatus: "delivered",
   status: "requested",
   reason: "Too small",
   requestedAt: "2026-12-19T09:00:00.000Z",
@@ -52,6 +53,17 @@ describe("My returns", () => {
     expect(html).toContain("<b>Your reason:</b> Too small");
     expect(html).toMatch(/<button[^>]*>RLY-31<\/button>/);
     expect(html).toContain("Ref. RET-BA3C0B357D40CDCA");
+  });
+
+  it("says a received return waits for the rest of the order while an item is on its way", () => {
+    const card = (orderStatus: "processing" | "delivered") =>
+      renderToStaticMarkup(
+        createElement(ReturnCard, { entry: request({ status: "received", orderStatus }), onOrders: vi.fn() }),
+      );
+    expect(card("processing")).toContain(
+      "The store has it. The refund will be approved once the rest of your order is delivered.",
+    );
+    expect(card("delivered")).toContain("The store has it. The refund is being reviewed");
   });
 
   it("shows the refund date once refunded", () => {
