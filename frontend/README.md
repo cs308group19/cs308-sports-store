@@ -43,7 +43,7 @@ frontend/
     │   ├── support/         status chip, conversation timeline, reply box and attached files,
     │   │                    shared by the Rally panel and the support desk
 │   ├── layout/          Header, Footer, DashboardShell
-    │   └── ui/              Button, Icon, Stars, ProductCard, Tracker, Stat, SectionHead
+    │   └── ui/              Button, Icon, Stars, ProductCard, Tracker, SectionHead
     ├── pages/
     │   ├── auth/            Log in (all roles) and Sign up (customers)
     │   ├── customer/        Home, Shop, ProductDetail, Cart, Checkout, Invoice,
@@ -51,17 +51,17 @@ frontend/
     │   ├── product-manager/ ProductManagement, Deliveries, ReviewQueue
     │   ├── sales-manager/   Pricing, Invoices, Analytics, Refunds
     │   └── support-agent/   SupportDesk
-    ├── services/mockStore.ts  sample products and orders (to be replaced by API calls)
+    ├── services/            backend API clients (`productApi.ts`, `cartApi.ts`, `orderApi.ts`…)
     ├── styles/global.css    all styles
-    ├── types/models.ts      shared data types (Product, Order, CartLine…)
+    ├── types/models.ts      shared data types (Product, Role, CartView…)
     └── utils/format.ts      small helpers (money format, file types)
 ```
 
 ## Current state
 
-- Pages move from sample data to the backend one card at a time. `src/services/mockStore.ts` is the only place the sample data lives.
+- Customer and live-support flows are wired to the backend API; unfinished Sales Manager pages (`Pricing`, `Refunds`) render `PlannedPage`.
 - Live support (the Rally panel and the support desk) uses only the backend. See [Live support](#live-support).
-- Log in and sign up are real: Supabase Auth keeps the session, and the backend decides the role. Everything else is still sample data.
+- Log in and sign up are real: Supabase Auth keeps the session, and the backend decides the role.
 - Everyone who signs up is a **customer**. Staff roles are assigned by the backend (`npm run user:set-role`), never from the browser.
 
 ## Speed and failures (SCRUM-118)
