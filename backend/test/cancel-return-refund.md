@@ -35,10 +35,15 @@ Course document, requirement 14: a customer can cancel an existing order only wh
       locks them.
    6. Sets the payment from `succeeded` to `refunded` (the payment is simulated). No second payment
       row and no `Refund` row are created; a `Refund` row always belongs to a return request.
+      `cancelRefund` uses how many rows that update changed: one or more means the order total is
+      refunded; none (the payment failed, is pending, was already refunded or is missing) means no
+      money was taken, so the order is still cancelled but `refundedAmount` is 0 and the message
+      says "Nothing was refunded because this order has no payment to refund."
    7. Saves an `order` notification for the customer and reads the customer's email address.
 3. After the transaction has committed, `CustomerNoticeMailer.enqueue`
    (`backend/src/mail/customer-notice.mailer.ts`) sends "Your order RLY-... was cancelled" with the
-   refunded amount, which is `Order.totalAmount` (delivery fee included). When the mail server
+   refunded amount, which is `Order.totalAmount` (delivery fee included), or 0 for an order with
+   no succeeded payment. When the mail server
    accepts it, the notification's `emailedAt` is set, only if it was still empty.
 4. The answer: `{ id, orderNumber, status: "cancelled", cancelledAt, refundedAmount, paymentStatus }`.
 
@@ -57,8 +62,10 @@ so a cancelled order's invoice still shows the card it was paid with and still l
 
 The Orders page (`frontend/src/pages/customer/Orders.tsx`) shows "Cancel order" only when
 `cancellable` is true (`canCancel` in `frontend/src/utils/orderActions.ts`), asks on the page
-("Cancel this order? Your payment of $X will be refunded."), and after the answer shows a toast made
-only from the server's answer, then loads the list again.
+("Cancel this order? If you paid for it, the full amount ($X) will be refunded."; the history has
+no payment field, so the question is true either way), and after the answer shows a toast made
+only from the server's answer, then loads the list again. The toast mentions a refund only when
+`refundedAmount` is above 0.
 
 ## Status diagram
 
@@ -79,6 +86,7 @@ payment:    succeeded  ──cancel──▶ refunded
 | 404 for someone else's order | The same answer as for an unknown id, so order ids of other customers stay private. |
 | Stock in ascending product id order | Checkout locks products in that order, so a cancel and a checkout never wait for each other in a circle. |
 | Popularity lowered on cancel only | Popularity counts the units of orders that were not cancelled (migration `20261126194500_reset_popularity_to_sales.sql`). |
+| Cancel an unpaid order without claiming a refund | Requirement 14 lets a customer cancel any processing order, so the cancel goes ahead. A refund is only claimed when a `succeeded` payment was actually set to `refunded`; otherwise `refundedAmount` is 0 and the notification and email say nothing was refunded. |
 | No migration | The schema already has `orders.cancelled_at`, the `cancelled` status and the `refunded` payment status. |
 
 ## Questions a TA could ask
@@ -102,3 +110,8 @@ payment:    succeeded  ──cancel──▶ refunded
    `refunded` payment too (`backend/src/invoices/invoice.mapper.ts`).
 8. **How does the page know when to show the button?** From `cancellable` in `GET /api/me/orders`
    (`toOrderHistoryItem`); the page does not decide it from the status text.
+9. **What if the order was never paid, or its payment failed?** It is still cancelled and its stock
+   goes back, but nothing is refunded: the payment update changed no row, so `cancelRefund` in
+   `backend/src/orders/order-cancel.service.ts` gives 0 and the "Nothing was refunded" wording. The
+   database tests "a processing order whose payment is failed/missing is cancelled without claiming
+   a refund" check this.

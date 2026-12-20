@@ -11,13 +11,16 @@ export function canCancel(order: Pick<OrderHistoryItem, "cancellable">): boolean
   return order.cancellable;
 }
 
+/** The order history has no payment field, so the question is true whether or not it was paid. */
 export function cancelQuestion(order: Pick<OrderHistoryItem, "total">): string {
-  return `Cancel this order? Your payment of ${money(order.total)} will be refunded.`;
+  return `Cancel this order? If you paid for it, the full amount (${money(order.total)}) will be refunded.`;
 }
 
-/** The toast after a cancel. It says only what the server answered: never that an email was sent. */
+/**
+ * The toast after a cancel. It says only what the server answered: never that an email was sent,
+ * and a refund only when the server refunded money (an order without a succeeded payment gets 0).
+ */
 export function cancelledMessage(result: CancelOrderResult): string {
-  const refund =
-    result.paymentStatus === "refunded" ? ` Your payment of ${money(result.refundedAmount)} was refunded.` : "";
+  const refund = result.refundedAmount > 0 ? ` Your payment of ${money(result.refundedAmount)} was refunded.` : "";
   return `Order ${result.orderNumber} was cancelled.${refund}`;
 }

@@ -142,6 +142,43 @@ describe('Order cancel (e2e)', () => {
     expect(sendMail).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [
+      'failed',
+      () => {
+        db.tables.payments[0].status = 'failed';
+      },
+    ],
+    [
+      'missing',
+      () => {
+        db.tables.payments.length = 0;
+      },
+    ],
+  ])(
+    'answers 200 with nothing refunded when the payment is %s',
+    async (payment, breakPayment) => {
+      breakPayment();
+      const res = await cancel(orderId).set('Authorization', await as(OWNER));
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        status: 'cancelled',
+        refundedAmount: 0,
+      });
+      expect(db.tables.orders[0].status).toBe('cancelled');
+      expect(db.tables.payments.map(({ status }) => status)).toEqual(
+        payment === 'failed' ? ['failed'] : [],
+      );
+      const nothingRefunded =
+        'Nothing was refunded because this order has no payment to refund.';
+      expect(db.tables.notifications[0].body).toContain(nothingRefunded);
+      await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+      expect(sendMail.mock.calls[0][0].text).toContain(nothingRefunded);
+      expect(sendMail.mock.calls[0][0].text).not.toContain('Refunded amount');
+    },
+  );
+
   it('keeps the cancel when the email fails', async () => {
     sendMail.mockRejectedValueOnce(new Error('SMTP down'));
     const res = await cancel(orderId).set('Authorization', await as(OWNER));

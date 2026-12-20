@@ -21,7 +21,10 @@ export interface CancelOrderResponse {
   orderNumber: string;
   status: 'cancelled';
   cancelledAt: string;
-  /** The order total, delivery fee included: everything the customer paid. */
+  /**
+   * The order total, delivery fee included: everything the customer paid. 0 when the order had
+   * no succeeded payment, because then no money was taken.
+   */
   refundedAmount: number;
   /** refunded once the simulated card refund is recorded; null for an order without a payment. */
   paymentStatus: PaymentStatus | null;
@@ -104,7 +107,7 @@ export class OrderCancelService {
         await this.stock.putBack(tx, items, { lowerPopularity: true });
 
         // The payment is simulated, so the refund is recorded at once. The invoice stays.
-        await tx.payment.updateMany({
+        const refundedPayments = await tx.payment.updateMany({
           where: { orderId, status: 'succeeded' },
           data: { status: 'refunded' },
         });
@@ -114,8 +117,11 @@ export class OrderCancelService {
           select: { status: true },
         });
 
-        const refundedCents = toCents(order.totalAmount);
-        const text = cancelEmailText(order.orderNumber, refundedCents);
+        const { refundedCents, text } = cancelRefund(
+          order.orderNumber,
+          refundedPayments.count,
+          toCents(order.totalAmount),
+        );
         const notification = await tx.notification.create({
           data: {
             userId,
@@ -166,4 +172,30 @@ export function cancelEmailText(
     `Refunded amount: ${formatCents(refundedCents)} (the full order total, delivery fee included).`,
     'The refund goes back to the card you paid with.',
   ].join('\n');
+}
+
+export function unpaidCancelText(orderNumber: string): string {
+  return [
+    `Your order ${orderNumber} was cancelled.`,
+    'Nothing was refunded because this order has no payment to refund.',
+  ].join('\n');
+}
+
+/**
+ * What a cancel refunds, and the words of its notification and email. `refundedRows` is how many
+ * succeeded payments the cancel just set to refunded. With none (the payment failed, is pending,
+ * was already refunded or is missing) no money was taken, so nothing is refunded or promised.
+ */
+export function cancelRefund(
+  orderNumber: string,
+  refundedRows: number,
+  totalCents: number,
+): { refundedCents: number; text: string } {
+  if (refundedRows > 0) {
+    return {
+      refundedCents: totalCents,
+      text: cancelEmailText(orderNumber, totalCents),
+    };
+  }
+  return { refundedCents: 0, text: unpaidCancelText(orderNumber) };
 }

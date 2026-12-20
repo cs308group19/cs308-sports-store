@@ -4377,3 +4377,38 @@ void test('a cancel and a product manager\'s in-transit update at the same momen
     }
   }
 });
+
+for (const [breakage, breakPayment] of [
+  ['failed', "UPDATE public.payments SET status = 'failed' WHERE order_id = $1"],
+  ['missing', 'DELETE FROM public.payments WHERE order_id = $1'],
+]) {
+  void test(`a processing order whose payment is ${breakage} is cancelled without claiming a refund`, async () => {
+    const buyer = await checkoutCustomer();
+    const product = await checkoutProduct(`Unpaid cancel ${breakage}`, { stock_quantity: 5 });
+    const { order } = await purchaseReviewItems(buyer, [product]);
+    assert.deepEqual(await productStock(product), { stock_quantity: 4, popularity: 1 });
+    await sql(breakPayment, [order.orderId]);
+
+    const { body } = await cancelOrder(buyer, order.orderId).expect(200);
+    assert.equal(body.status, 'cancelled');
+    assert.equal(body.refundedAmount, 0);
+    assert.deepEqual(await productStock(product), { stock_quantity: 5, popularity: 0 });
+    const payments = await sql('SELECT status FROM public.payments WHERE order_id = $1', [
+      order.orderId,
+    ]);
+    assert.deepEqual(payments.rows, breakage === 'failed' ? [{ status: 'failed' }] : []);
+
+    const nothingRefunded = 'Nothing was refunded because this order has no payment to refund.';
+    const notification = await one(
+      'SELECT id, body FROM public.notifications WHERE order_id = $1 AND user_id = $2',
+      [order.orderId, buyer.id],
+    );
+    assert.ok(notification.body.includes(nothingRefunded));
+    assert.ok(!notification.body.includes('Refunded amount'));
+    await waitForOrderEmail(notification.id);
+    const sent = orderEmails.filter(({ to }) => to === buyer.email);
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].text.includes(nothingRefunded));
+    assert.ok(!sent[0].text.includes('Refunded amount'));
+  });
+}

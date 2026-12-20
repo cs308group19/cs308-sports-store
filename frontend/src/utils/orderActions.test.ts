@@ -8,8 +8,10 @@ describe("order actions", () => {
     expect(canCancel({ cancellable: false })).toBe(false);
   });
 
-  it("asks before cancelling, with the amount that will be refunded", () => {
-    expect(cancelQuestion({ total: 51.2 })).toBe("Cancel this order? Your payment of $51.20 will be refunded.");
+  it("asks before cancelling, with the amount that will be refunded if it was paid", () => {
+    expect(cancelQuestion({ total: 51.2 })).toBe(
+      "Cancel this order? If you paid for it, the full amount ($51.20) will be refunded.",
+    );
   });
 
   const result = {
@@ -24,6 +26,14 @@ describe("order actions", () => {
     expect(cancelledMessage({ ...result, paymentStatus: "refunded" })).toBe(
       "Order RLY-31 was cancelled. Your payment of $51.20 was refunded.",
     );
-    expect(cancelledMessage({ ...result, paymentStatus: null })).toBe("Order RLY-31 was cancelled.");
+    expect(cancelledMessage({ ...result, refundedAmount: 0, paymentStatus: null })).toBe(
+      "Order RLY-31 was cancelled.",
+    );
+  });
+
+  it("claims no refund when the server refunded nothing, whatever the payment status says", () => {
+    expect(cancelledMessage({ ...result, refundedAmount: 0, paymentStatus: "refunded" })).toBe(
+      "Order RLY-31 was cancelled.",
+    );
   });
 });

@@ -3,7 +3,7 @@ import { createReturnsDb } from '../../test/helpers/returns-db.js';
 import type { CustomerNoticeMailer } from '../mail/customer-notice.mailer.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { StockService } from '../stock/stock.service.js';
-import { OrderCancelService } from './order-cancel.service.js';
+import { cancelRefund, OrderCancelService } from './order-cancel.service.js';
 
 /** SCRUM-44. A customer cancels their own order while everything in it is still processing. */
 describe('OrderCancelService', () => {
@@ -76,6 +76,47 @@ describe('OrderCancelService', () => {
       { id: 4n, stockQuantity: 1, popularity: 0 },
     ]);
   });
+
+  it.each([
+    [
+      'failed',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments[0].status = 'failed';
+      },
+    ],
+    [
+      'missing',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments.length = 0;
+      },
+    ],
+  ])(
+    'cancels an order whose payment is %s without claiming a refund',
+    async (payment, breakPayment) => {
+      const { db, service, enqueue, orderId } = setup();
+      breakPayment(db);
+
+      const result = await service.cancel(OWNER, orderId, now);
+
+      expect(result).toMatchObject({ status: 'cancelled', refundedAmount: 0 });
+      expect(db.tables.orders[0].status).toBe('cancelled');
+      expect(db.tables.products).toEqual([
+        { id: 7n, stockQuantity: 5, popularity: 7 },
+        { id: 4n, stockQuantity: 1, popularity: 0 },
+      ]);
+      expect(db.tables.payments.map(({ status }) => status)).toEqual(
+        payment === 'failed' ? ['failed'] : [],
+      );
+      const [notification] = db.tables.notifications;
+      expect(notification.body).toBe(
+        `Your order RLY-TEST${orderId} was cancelled.\n` +
+          'Nothing was refunded because this order has no payment to refund.',
+      );
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text: notification.body }),
+      );
+    },
+  );
 
   it('locks the order row before reading it', async () => {
     const { db, service, orderId } = setup();
@@ -167,5 +208,22 @@ describe('OrderCancelService', () => {
     );
     expect(db.tables).toEqual(before);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelRefund', () => {
+  it('refunds the order total when a succeeded payment was set to refunded', () => {
+    const { refundedCents, text } = cancelRefund('RLY-1', 1, 6794);
+    expect(refundedCents).toBe(6794);
+    expect(text).toContain('Refunded amount: $67.94');
+  });
+
+  it('refunds nothing and says so when no succeeded payment was found', () => {
+    expect(cancelRefund('RLY-1', 0, 6794)).toEqual({
+      refundedCents: 0,
+      text:
+        'Your order RLY-1 was cancelled.\n' +
+        'Nothing was refunded because this order has no payment to refund.',
+    });
   });
 });
