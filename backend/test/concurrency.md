@@ -30,7 +30,7 @@ RALLY enforces concurrency safety in PostgreSQL rather than in-memory locks, so 
 
 ## Live demo walkthrough (TA test: two buyers for the last item)
 
-Run against a local store seeded with `seed:demo` and `seed:catalogue`:
+Run against a local store seeded with `seed:demo`, `seed:catalogue`, and `seed:demo-data` (which creates `casey@rally.store`; alternatively, register a second customer account):
 
 1. **Set stock to 1:** Sign in as the product manager (`product@rally.store`), open **Products & media → Products & stock**, pick a product (or adjust an existing one) so its stock is exactly **`1`**.
 2. **Prepare two customers in two separate browser sessions** (e.g., regular window + incognito window):
@@ -41,22 +41,22 @@ Run against a local store seeded with `seed:demo` and `seed:catalogue`:
    - **Expected loser:** Receives `409 Conflict` (`An item in your cart is no longer available in the requested quantity. Review your updated cart before trying again.`), no order/payment/invoice is created, and the cart refreshes showing `0` available stock.
    - **Product page & PM view:** Stock is strictly **`0`** (sold out), never negative, and only **1** delivery row exists for that product.
 
-*(If the TA wants to verify millisecond-exact overlap beyond manual clicking, run the automated PostgreSQL lock-barrier suite below, which pauses all competing requests on a real `FOR UPDATE` row lock via `pg_stat_activity` and releases them simultaneously.)*
+*(If the TA wants to verify millisecond-exact overlap beyond manual clicking, run the automated PostgreSQL suite below, whose lock-barrier tests pause competing requests behind a real `FOR UPDATE` row lock via `pg_stat_activity` and release them simultaneously.)*
 
 ## Automated verification against real PostgreSQL
 
-Every race condition above is verified against a disposable local **PostgreSQL 17** instance with all migrations applied in `backend/test/database.integration.mjs` (using `whileRowIsLocked` barriers to guarantee true concurrent lock contention):
+The race conditions above are verified against a disposable local **PostgreSQL 17** instance with all migrations applied in `backend/test/database.integration.mjs`. Lock-barrier tests (marked below with `whileRowIsLocked`) pause competing requests on a real row lock before releasing them together, while the remaining race tests fire concurrent requests with `Promise.all`:
 
-- **2 buyers racing for stock = 1** (`[201, 409]`, stock = 0, 1 invoice email)
-- **5 buyers racing for stock = 2** (`[201, 201, 409, 409, 409]`, stock = 0, 2 orders, 3 carts preserved)
-- **Same customer double-submitting checkout** (`[201, 409]`, 1 order)
-- **Opposite-order multi-item checkouts (`[A, B]` vs `[B, A]`)** (both succeed without deadlock when stock suffices; partial shortage rolls back earlier line completely)
-- **Bulk pricing discount (`[B, A]` with reversed physical heap order) vs multi-item checkout (`[A, B]`) & overlapping reversed bulk discounts** (zero deadlocks, reviewed-price `409` rollback, no torn discount rates)
-- **Checkout vs product manager taking last stock** and **checkout vs archiving product**
-- **Checkout vs concurrent cart edit from another tab** (serialized on `carts` row)
-- **Two managers taking stock simultaneously** (never below 0), **archiving category vs adding product**, and **concurrent duplicate SKU / serial / category creation** (`[201, 409]`)
-- **Concurrent delivery transitions** (`[200, 409]` on same delivery; parallel delivery of 2 sibling items completes the order)
-- **Concurrent product reviews & comment moderation**, **concurrent wishlist edits vs discount**, **concurrent gallery uploads for the 10th slot**, and **live support queue/claim/reopen/close/upload races**
+- **2 buyers racing for stock = 1** (`Promise.all`, `[201, 409]`, stock = 0, 1 invoice email)
+- **5 buyers racing for stock = 2** (`whileRowIsLocked`, `[201, 201, 409, 409, 409]`, stock = 0, 2 orders, 3 carts preserved)
+- **Same customer double-submitting checkout** (`Promise.all`, `[201, 409]`, 1 order)
+- **Opposite-order multi-item checkouts (`[A, B]` vs `[B, A]`)** (`whileRowIsLocked`, both succeed without deadlock when stock suffices; partial shortage rolls back earlier line completely)
+- **Bulk pricing discount (`[B, A]` with reversed physical heap order) vs multi-item checkout (`[A, B]`) & overlapping reversed bulk discounts** (`whileRowIsLocked`, zero deadlocks, reviewed-price `409` rollback, no torn discount rates)
+- **Checkout vs product manager taking last stock** and **checkout vs archiving product** (`whileRowIsLocked`)
+- **Checkout vs concurrent cart edit from another tab** (`whileRowIsLocked`, serialized on `carts` row)
+- **Two managers taking stock simultaneously** (`Promise.all`, never below 0), **archiving category vs adding product** (`whileRowIsLocked`), and **concurrent duplicate SKU / serial / category creation** (`Promise.all`, `[201, 409]`)
+- **Concurrent delivery transitions** (`Promise.all`, `[200, 409]` on same delivery; parallel delivery of 2 sibling items completes the order)
+- **Concurrent product reviews & comment moderation**, **concurrent wishlist edits vs discount**, **concurrent gallery uploads for the 10th slot**, and **live support queue/claim/reopen/close/upload races** (using `whileRowIsLocked` for support claim/upload races and `Promise.all` for the rest)
 
 To reproduce locally with Docker:
 
