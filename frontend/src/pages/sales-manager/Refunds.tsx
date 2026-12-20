@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DashboardShell } from "../../components/layout/DashboardShell";
 import { Button } from "../../components/ui/Button";
 import { Skeleton } from "../../components/ui/Skeleton";
+import { assertCurrentApiUser } from "../../lib/api";
 import {
   approveRefund,
   fetchStaffReturns,
@@ -34,6 +35,7 @@ import {
   returnStatusClass,
   WAITING_FOR_DELIVERY,
 } from "../../utils/refunds";
+import { createNewestLoader } from "../../utils/newestLoad";
 import { MAX_REASON_LENGTH } from "../../utils/returns";
 
 type LoadState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready" };
@@ -203,25 +205,44 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
     };
   }, []);
 
+  /**
+   * Only the newest load's answer is used, and only while this account is still signed in: the
+   * quiet reload, the email check and the reload after an action can be in flight together.
+   */
+  const loader = useMemo(
+    () =>
+      createNewestLoader(async () => {
+        if (!mounted.current) return false;
+        try {
+          await assertCurrentApiUser(userId);
+        } catch {
+          return false;
+        }
+        return true;
+      }),
+    [userId],
+  );
+  useEffect(() => () => loader.cancel(), [loader]);
+
   /** A quiet load keeps the rows on screen: no skeleton, and a failure changes nothing. */
   const load = useCallback(
     async (options: { quiet?: boolean } = {}) => {
-      if (!options.quiet) setState({ kind: "loading" });
-      try {
-        const fresh = await fetchStaffReturns(userId);
-        if (!mounted.current) return;
-        setRows(fresh);
-        setState({ kind: "ready" });
-      } catch (error) {
-        if (mounted.current && !options.quiet) {
+      const quiet = options.quiet ?? false;
+      if (!quiet) setState({ kind: "loading" });
+      await loader.load(() => fetchStaffReturns(userId), {
+        quiet,
+        show: (fresh) => {
+          setRows(fresh);
+          setState({ kind: "ready" });
+        },
+        fail: (error) =>
           setState({
             kind: "error",
             message: refundErrorMessage(error, "Could not load the refund requests. Please try again."),
-          });
-        }
-      }
+          }),
+      });
     },
-    [userId],
+    [loader, userId],
   );
 
   useEffect(() => {

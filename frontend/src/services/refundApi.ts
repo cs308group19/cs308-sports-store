@@ -1,9 +1,14 @@
-import { ApiError, apiFetch } from "../lib/api";
+import { ApiError, apiFetch, assertCurrentApiUser } from "../lib/api";
 import type { StaffReturn } from "../types/returns";
 
-/** SCRUM-46. Every return request, newest first. The page filters by status itself. */
-export function fetchStaffReturns(expectedUserId: string): Promise<StaffReturn[]> {
-  return apiFetch<StaffReturn[]>("/staff/returns", { expectedUserId });
+/**
+ * SCRUM-46. Every return request, newest first. The page filters by status itself. The account is
+ * checked again after the answer, so another account's list is never handed over.
+ */
+export async function fetchStaffReturns(expectedUserId: string): Promise<StaffReturn[]> {
+  const returns = await apiFetch<StaffReturn[]>("/staff/returns", { expectedUserId });
+  await assertCurrentApiUser(expectedUserId);
+  return returns;
 }
 
 const action = (id: string, step: "received" | "approve" | "reject", expectedUserId: string, body?: unknown) =>

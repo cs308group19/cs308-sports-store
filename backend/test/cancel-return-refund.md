@@ -301,6 +301,13 @@ message, and the list is loaded again after every action.
   appears without a refresh. It never reloads while a confirm box is open or a save is running
   (`quietReloadAllowed` in `frontend/src/utils/refunds.ts`), a failed quiet reload keeps the rows
   on screen, and the selected tab stays.
+- **Older data never overwrites newer data.** The quiet reload, the email check and the reload
+  after an action can be in flight together, and their answers can arrive in any order.
+  `createNewestLoader` (`frontend/src/utils/newestLoad.ts`, the same idea as `loadVersion` in
+  `Deliveries.tsx`) numbers each load and uses an answer, or shows an error, only if it belongs to
+  the newest load and the same account is still signed in. A quiet reload never starts while a
+  full load still shows the skeleton. `fetchStaffReturns` also checks the account after the answer
+  (`assertCurrentApiUser`), like `fetchOrderHistory` and `listMyReturns`.
 
 ### Emails
 
@@ -460,3 +467,7 @@ return request:
 12. **Why can the manager reject such a request but not approve it?** Approving refunds money and
    puts stock back; rejecting does neither. Rejecting is the only way to close a request whose order
    turned out to have no successful payment.
+13. **The Refund requests page reloads every 10 seconds. What if an old reload answers after a
+   newer one?** Its answer is dropped: `createNewestLoader` in `frontend/src/utils/newestLoad.ts`
+   keeps only the newest load's answer, for the account that is still signed in
+   (`newestLoad.test.ts` resolves two loads in the wrong order).
