@@ -324,6 +324,61 @@ describe("live order history", () => {
     expect(update).toHaveBeenLastCalledWith([withReturn("requested")]);
   });
 
+  it("never shows the answer of a poll that was in flight when the page refreshed", async () => {
+    // The poll started before the cancel; it still answers with the order as cancellable.
+    const slowPoll = delayedOrders();
+    const cancelled = { ...openOrder, status: "cancelled" as const, cancellable: false };
+    loadOrders
+      .mockResolvedValueOnce([openOrder])
+      .mockReturnValueOnce(slowPoll.result)
+      .mockResolvedValueOnce([cancelled]);
+    const watcher = watchOrderHistory("buyer", update, initialError);
+    stop = watcher;
+    await tick(refreshMs);
+    expect(loadOrders).toHaveBeenCalledTimes(2);
+    update.mockClear();
+
+    watcher.refresh();
+    // One request at a time: the follow-up waits for the old poll.
+    expect(loadOrders).toHaveBeenCalledTimes(2);
+    slowPoll.complete([openOrder]);
+    await tick();
+    expect(loadOrders).toHaveBeenCalledTimes(3);
+    expect(update).not.toHaveBeenCalledWith([openOrder]);
+    expect(update).toHaveBeenCalledExactlyOnceWith([cancelled]);
+  });
+
+  it("treats the follow-up of a dropped first load as the first load", async () => {
+    const slowFirst = delayedOrders();
+    const error = new Error("offline");
+    loadOrders.mockReturnValueOnce(slowFirst.result).mockRejectedValueOnce(error);
+    const watcher = watchOrderHistory("buyer", update, initialError);
+    stop = watcher;
+    await tick();
+    watcher.refresh();
+    slowFirst.complete([openOrder]);
+    await tick();
+    expect(update).not.toHaveBeenCalled();
+    expect(initialError).toHaveBeenCalledExactlyOnceWith(error);
+  });
+
+  it("runs the follow-up load even when the tab was hidden meanwhile", async () => {
+    const slowPoll = delayedOrders();
+    loadOrders
+      .mockResolvedValueOnce([openOrder])
+      .mockReturnValueOnce(slowPoll.result)
+      .mockResolvedValueOnce([deliveredOrder]);
+    const watcher = watchOrderHistory("buyer", update, initialError);
+    stop = watcher;
+    await tick(refreshMs);
+    watcher.refresh();
+    tab.hidden = true;
+    slowPoll.complete([openOrder]);
+    await tick();
+    expect(loadOrders).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenLastCalledWith([deliveredOrder]);
+  });
+
   it("coalesces an immediate setup and cleanup before the initial request starts", async () => {
     loadOrders.mockResolvedValue([]);
     watch();

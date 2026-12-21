@@ -9,7 +9,9 @@ export type ListWatcher = (() => void) & { refresh: () => void };
  * both use it, so the customer never has to reload the page to see a new status.
  *
  * - `refresh()` is for the page's own actions (a cancel, a return request): it loads at once and
- *   starts refreshing again if the new list needs it.
+ *   starts refreshing again if the new list needs it. One request runs at a time: a load that was
+ *   already running when `refresh()` was called started before the action, so its answer is old
+ *   and is dropped, and a new load starts as soon as it settles.
  * - A failed background load keeps the last list on screen; only a failed first load is shown.
  * - Calling the returned function clears the timer and the visibility listener.
  */
@@ -25,11 +27,10 @@ export function watchList<T>({
   showInitialError: (error: unknown) => void;
 }): ListWatcher {
   let active = true;
-  let inFlight = false;
   let refreshing = false;
   let listening = false;
-  /** A refresh() asked while a load was running: load once more after it. */
-  let refreshAfterLoad = false;
+  /** The load in flight. refresh() marks it `stale`: its answer is dropped and a new load follows. */
+  let running: { initial: boolean; stale: boolean } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function onVisibilityChange() {
@@ -44,24 +45,27 @@ export function watchList<T>({
     listening = on;
   }
 
-  async function load(initial = false) {
-    if (!active || inFlight || (!initial && document.hidden)) return;
+  async function load(initial = false, evenIfHidden = false) {
+    if (!active || running || (!initial && !evenIfHidden && document.hidden)) return;
     clearTimeout(timer);
-    inFlight = true;
+    const current = { initial, stale: false };
+    running = current;
     try {
       const list = await fetchList();
-      if (!active) return;
+      // A stale answer started before the page's own action: it must not bring old data back.
+      if (!active || current.stale) return;
       refreshing = keepRefreshing(list);
       listenToVisibility(refreshing);
       update(list);
     } catch (error) {
       // Keep the last successful list on screen if a background request fails.
-      if (active && initial) showInitialError(error);
+      if (active && initial && !current.stale) showInitialError(error);
     } finally {
-      inFlight = false;
-      if (active && refreshAfterLoad) {
-        refreshAfterLoad = false;
-        void load();
+      running = null;
+      if (active && current.stale) {
+        // The follow-up load runs even in a hidden tab, since the old answer was dropped. If the
+        // dropped load was the first one, this one counts as the first for showInitialError.
+        void load(current.initial, true);
       } else if (active && refreshing && !document.hidden) {
         // The next timer starts after this request settles, including on a slow or failing network.
         timer = setTimeout(() => void load(), REFRESH_MS);
@@ -79,7 +83,7 @@ export function watchList<T>({
   };
   return Object.assign(stop, {
     refresh() {
-      if (inFlight) refreshAfterLoad = true;
+      if (running) running.stale = true;
       else void load();
     },
   });
