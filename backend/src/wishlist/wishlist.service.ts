@@ -29,31 +29,37 @@ export class WishlistService {
   }
 
   async remove(userId: string, productId: bigint) {
-    await this.prisma.$transaction(async (tx) => {
-      // A save/remove and a discount update serialize on the product row.
-      await tx.$queryRaw`
-        SELECT id FROM public.products WHERE id = ${productId} FOR SHARE
-      `;
-      await tx.wishlistItem.deleteMany({ where: { userId, productId } });
-    });
+    await this.prisma.$transaction(
+      async (tx) => {
+        // A save/remove and a discount update serialize on the product row.
+        await tx.$queryRaw`
+          SELECT id FROM public.products WHERE id = ${productId} FOR SHARE
+        `;
+        await tx.wishlistItem.deleteMany({ where: { userId, productId } });
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
     return this.list(userId);
   }
 
   private async saveActiveProducts(userId: string, productIds: bigint[]) {
     if (productIds.length === 0) return 0;
-    return this.prisma.$transaction(async (tx) => {
-      const products = await tx.$queryRaw<{ id: bigint }[]>`
-        SELECT id FROM public.products
-        WHERE id IN (${Prisma.join(productIds)}) AND is_active
-        ORDER BY id FOR SHARE
-      `;
-      if (products.length > 0) {
-        await tx.wishlistItem.createMany({
-          data: products.map(({ id: productId }) => ({ userId, productId })),
-          skipDuplicates: true,
-        });
-      }
-      return products.length;
-    });
+    return this.prisma.$transaction(
+      async (tx) => {
+        const products = await tx.$queryRaw<{ id: bigint }[]>`
+          SELECT id FROM public.products
+          WHERE id IN (${Prisma.join(productIds)}) AND is_active
+          ORDER BY id FOR SHARE
+        `;
+        if (products.length > 0) {
+          await tx.wishlistItem.createMany({
+            data: products.map(({ id: productId }) => ({ userId, productId })),
+            skipDuplicates: true,
+          });
+        }
+        return products.length;
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
   }
 }
