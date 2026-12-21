@@ -127,6 +127,24 @@ describe('ReturnRequestsService', () => {
     expect(db.tables.returnRequests).toEqual([]);
   });
 
+  it('answers 409 "cancelled" to a cancelled order, before the item, window and delivery checks', async () => {
+    const { db, ask, ball } = setup();
+    db.tables.orders[0].status = 'cancelled';
+    for (const delivery of db.tables.deliveries) delivery.status = 'cancelled';
+
+    const refused = new ConflictException(
+      'This order was cancelled, so it cannot be returned.',
+    );
+    await expect(ask([[ball.id, 1]])).rejects.toThrow(refused);
+    // Even past day 30 and with an item of another order, the reason is the cancel.
+    await expect(ask([[999n, 1]], day31)).rejects.toThrow(refused);
+    // Someone else's cancelled order is still not found.
+    await expect(ask([[ball.id, 1]], day30, OTHER)).rejects.toThrow(
+      new NotFoundException('Order not found.'),
+    );
+    expect(db.tables.returnRequests).toEqual([]);
+  });
+
   it('answers 400 to an item of another order', async () => {
     const { ask } = setup();
     await expect(ask([[999n, 1]])).rejects.toThrow(BadRequestException);

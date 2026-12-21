@@ -236,6 +236,18 @@ describe('Returns and refunds (e2e)', () => {
       );
     });
 
+    it('answers 409 "cancelled" to a cancelled order and creates nothing', async () => {
+      db.tables.orders[0].status = 'cancelled';
+      for (const delivery of db.tables.deliveries)
+        delivery.status = 'cancelled';
+      const res = await askReturn().set('Authorization', await as(OWNER));
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe(
+        'This order was cancelled, so it cannot be returned.',
+      );
+      expect(db.tables.returnRequests).toEqual([]);
+    });
+
     it.each([
       [
         'failed',

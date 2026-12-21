@@ -41,6 +41,7 @@ export interface ReturnRequestInput {
 }
 
 const ORDER_NOT_FOUND = 'Order not found.';
+const ORDER_CANCELLED = 'This order was cancelled, so it cannot be returned.';
 
 /** Rejection reasons live in the refund notifications of the order (see return-notices.ts). */
 export async function withRejectionReasons(
@@ -100,6 +101,11 @@ export class ReturnRequestsService {
           });
           if (!order || order.userId !== userId) {
             throw new NotFoundException(ORDER_NOT_FOUND);
+          }
+          // Checked before the items, the window and the deliveries, so the customer is told the
+          // real reason instead of "not delivered yet".
+          if (lockedOrder.status === 'cancelled') {
+            throw new ConflictException(ORDER_CANCELLED);
           }
 
           const lines = await tx.orderItem.findMany({
