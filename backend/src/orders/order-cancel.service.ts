@@ -102,7 +102,7 @@ export class OrderCancelService {
 
         const items = await tx.orderItem.findMany({
           where: { orderId },
-          select: { productId: true, quantity: true },
+          select: { productId: true, variantId: true, quantity: true },
         });
         await this.stock.putBack(tx, items, { lowerPopularity: true });
 

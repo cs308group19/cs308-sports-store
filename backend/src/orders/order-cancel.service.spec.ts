@@ -26,6 +26,7 @@ describe('OrderCancelService', () => {
       items: [
         {
           productId: 7n,
+          variantId: null,
           quantity: 2,
           unitPricePaid: '20.00',
           stock: 3,
@@ -33,6 +34,7 @@ describe('OrderCancelService', () => {
         },
         {
           productId: 4n,
+          variantId: null,
           quantity: 1,
           unitPricePaid: '15.50',
           stock: 0,

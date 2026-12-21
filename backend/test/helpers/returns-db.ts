@@ -30,6 +30,8 @@ export interface OrderItemRow {
   id: bigint;
   orderId: bigint;
   productId: bigint;
+  /** The size bought; null for a product without sizes. */
+  variantId: bigint | null;
   productName: string;
   quantity: number;
   unitPricePaid: string;
@@ -121,6 +123,7 @@ export function createReturnsDb(
     createdAt?: Date;
     items: Array<{
       productId: bigint;
+      variantId?: bigint | null;
       quantity: number;
       unitPricePaid: string;
       productName?: string;
@@ -166,6 +169,7 @@ export function createReturnsDb(
         id: newId(),
         orderId: id,
         productId: item.productId,
+        variantId: item.variantId ?? null,
         productName: item.productName ?? `Product ${item.productId}`,
         quantity: item.quantity,
         unitPricePaid: item.unitPricePaid,

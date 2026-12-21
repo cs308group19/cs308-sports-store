@@ -4,6 +4,11 @@ import type { Prisma } from '../generated/prisma/client.js';
 /** Units of one product that go back on the shelf. */
 export interface StockLine {
   productId: bigint;
+  /**
+   * The size that was bought, or null when the order line has no size. Not used yet: per-size
+   * restock comes with SCRUM-114 (#42).
+   */
+  variantId?: bigint | null;
   quantity: number;
 }
 
@@ -40,7 +45,9 @@ export class StockService {
 }
 
 /** One line per product (the same product can appear on two lines), sorted by product id. */
-export function mergeByProduct(lines: readonly StockLine[]): StockLine[] {
+export function mergeByProduct(
+  lines: readonly StockLine[],
+): Array<Pick<StockLine, 'productId' | 'quantity'>> {
   const totals = new Map<bigint, number>();
   for (const { productId, quantity } of lines) {
     totals.set(productId, (totals.get(productId) ?? 0) + quantity);
