@@ -4458,6 +4458,10 @@ html[data-tab-hidden="true"] *::after {
   color: var(--muted);
   font-size: 13px;
 }
+/* "Delivered" on one line keeps its own width inside the line's column. */
+.order-product-line .line-delivered {
+  align-self: flex-start;
+}
 /* The customer's return badge: the colours of the staff status pills (.status), larger, so it
    reads at 12px on the dark order card. The status is always written out, never colour alone. */
 .status.return-badge {
@@ -4542,6 +4546,12 @@ html[data-tab-hidden="true"] *::after {
 .return-form-note {
   margin: 0;
 }
+/* The heading is not a control: the focus only moves the reading position when the form opens,
+   so it draws no ring. */
+.return-form h3:focus,
+.return-form h3:focus-visible {
+  outline: none;
+}
 .return-form-note {
   color: var(--muted);
   font-size: 13px;
@@ -4563,8 +4573,18 @@ html[data-tab-hidden="true"] *::after {
 }
 .return-form li > label {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 10px;
+}
+/* A small checkbox next to the product name, not the shop's full-width 48px input. */
+.app--shop .return-form input[type="checkbox"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--accent);
 }
 .return-form li span {
   display: flex;
@@ -4591,6 +4611,10 @@ html[data-tab-hidden="true"] *::after {
 .return-form-error {
   margin: 0;
   color: #ff9d9d;
+}
+/* On the white staff pages the shop's pale red is unreadable: the red the other staff pages use. */
+.dashboard .return-form-error {
+  color: #b73737;
 }
 .tracker {
   position: relative;

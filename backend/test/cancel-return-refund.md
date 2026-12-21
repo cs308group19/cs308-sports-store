@@ -166,7 +166,9 @@ when every unit is in a request) and `returns[]` (`toOrderHistoryItem`). The pag
 only when `returnableQuantity > 0`; the return form lists each returnable product with a checkbox
 and a quantity, and a reason (`frontend/src/pages/customer/ReturnForm.tsx`). Under each product it
 shows one block per return (see "Customer pages" below), and after the deadline "Returns closed on
-<date>" (`frontend/src/utils/returns.ts`).
+<date>" (`frontend/src/utils/returns.ts`). The date is the last day a return was allowed: the
+deadline is midnight at the start of the next day, so an order whose last day was 31 December says
+"Returns closed on December 31".
 
 ### Customer pages
 

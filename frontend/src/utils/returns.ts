@@ -20,7 +20,11 @@ export function returnableLines(order: Pick<OrderHistoryItem, "items">): OrderHi
   return order.items.filter(canReturn);
 }
 
-/** "Returns closed on <date>" under a delivered line once the deadline has passed. */
+/**
+ * "Returns closed on <date>" under a delivered line once the deadline has passed. The date is the
+ * last day a return was allowed: `returnDeadline` is midnight at the start of the next day, so the
+ * Istanbul date of one millisecond before it.
+ */
 export function returnsClosedText(
   order: Pick<OrderHistoryItem, "status" | "returnDeadline">,
   line: Pick<OrderHistoryLine, "delivered">,
@@ -28,7 +32,8 @@ export function returnsClosedText(
 ): string | null {
   if (order.status === "cancelled" || !line.delivered) return null;
   if (now.getTime() < new Date(order.returnDeadline).getTime()) return null;
-  return `Returns closed on ${formatInvoiceDate(order.returnDeadline)}`;
+  const lastReturnDay = new Date(new Date(order.returnDeadline).getTime() - 1).toISOString();
+  return `Returns closed on ${formatInvoiceDate(lastReturnDay)}`;
 }
 
 /** What the wording of a return needs: its status, amount, refund date and the store's reason. */

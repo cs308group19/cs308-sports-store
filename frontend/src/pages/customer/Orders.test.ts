@@ -102,7 +102,7 @@ describe("returns on the Orders page", () => {
     expect(html).toContain("Reason from the store: Used");
     expect(html).not.toContain("Refund for this item");
     expect(html).toContain("1 item · includes $1.60 tax · Ref. RET-1");
-    expect(html).toContain("Returns closed on January 1, 2027");
+    expect(html).toContain("Returns closed on December 31, 2026");
   });
 
   it("shows a pending return as a badge, what happens next, this item's refund and a small reference", () => {
@@ -254,7 +254,7 @@ describe("the order's action note", () => {
   it("labels a line Delivered only while the rest of the order is on its way", () => {
     const label = (status: "processing" | "in_transit" | "delivered" | "cancelled", delivered: boolean) =>
       renderToStaticMarkup(createElement(LineDeliveredLabel, { order: { status }, line: { delivered } }));
-    expect(label("processing", true)).toBe('<span class="status green line-delivered">Delivered</span>');
+    expect(label("processing", true)).toBe('<span class="status return-badge green line-delivered">Delivered</span>');
     expect(label("in_transit", true)).toContain(">Delivered<");
     expect(label("delivered", true)).toBe("");
     expect(label("processing", false)).toBe("");

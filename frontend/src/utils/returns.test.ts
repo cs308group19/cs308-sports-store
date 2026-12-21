@@ -53,7 +53,8 @@ describe("returns", () => {
     const before = new Date("2026-12-31T20:59:00.000Z");
     const after = new Date("2026-12-31T21:00:00.000Z");
     expect(returnsClosedText(order, line, before)).toBeNull();
-    expect(returnsClosedText(order, line, after)).toBe("Returns closed on January 1, 2027");
+    // The last day a return was allowed, not the day the deadline falls on.
+    expect(returnsClosedText(order, line, after)).toBe("Returns closed on December 31, 2026");
     expect(returnsClosedText(order, { delivered: false }, after)).toBeNull();
     expect(returnsClosedText({ ...order, status: "cancelled" }, line, after)).toBeNull();
   });

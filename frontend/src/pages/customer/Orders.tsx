@@ -129,7 +129,7 @@ export function LineDeliveredLabel({
   line: Pick<OrderHistoryLine, "delivered">;
 }) {
   if (!deliveredBeforeOrder(order, line)) return null;
-  return <span className="status green line-delivered">Delivered</span>;
+  return <span className="status return-badge green line-delivered">Delivered</span>;
 }
 
 /**
