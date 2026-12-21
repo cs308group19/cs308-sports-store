@@ -17,6 +17,7 @@ describe('customer emails', () => {
     orderNumber: 'RLY-7F3A',
     fullName: 'Jamie Lee Doe',
     refunded: true,
+    paymentTaken: true,
     card: { brand: 'Visa', last4: '4242' },
     cancelledAt: '2026-12-19T10:00:00.000Z',
     items: [
@@ -105,14 +106,34 @@ describe('customer emails', () => {
     ]);
   });
 
-  it('promises no refund when the cancel refunded no payment', () => {
-    const email = cancelEmail({ ...cancel, refunded: false });
+  it('promises no refund and says no payment was taken when none was ever taken', () => {
+    const email = cancelEmail({
+      ...cancel,
+      refunded: false,
+      paymentTaken: false,
+    });
     expect(email.preheader).toBe('Order RLY-7F3A is cancelled.');
     expect(email.paragraphs).toEqual([
       'We have cancelled your order RLY-7F3A as you asked. Nothing was shipped. You can see the details below.',
     ]);
     expect(email.note).toBeUndefined();
+    expect(email.blocks.map(({ title }) => title)).toEqual(['ORDER SUMMARY']);
+    expect(email.blocks[0].footnote).toBe(
+      'No payment was taken for this order. *Taxes included',
+    );
+    const text = renderEmailText(email, 'http://localhost:5173');
+    expect(text).toContain('No payment was taken for this order.');
+    expect(text).not.toMatch(/refund/i);
+  });
+
+  it('keeps the BREAKDOWN of an order whose payment was already refunded', () => {
+    const email = cancelEmail({
+      ...cancel,
+      refunded: false,
+      paymentTaken: true,
+    });
     expect(email.blocks.map(({ title }) => title)).toEqual(['BREAKDOWN']);
+    expect(email.blocks[0].footnote).toBe('*Taxes included');
     expect(renderEmailText(email, 'http://localhost:5173')).not.toMatch(
       /refund/i,
     );

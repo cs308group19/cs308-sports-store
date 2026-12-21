@@ -41,8 +41,10 @@ Course document, requirement 14: a customer can cancel an existing order only wh
       notification says "Nothing was refunded because this order has no payment to refund."
    7. Saves an `order` notification for the customer and reads the customer's email address and
       name. For the email it also reads, without changing them, the order's subtotal, delivery fee
-      and tax, each line's product name and line total, and the payment's card brand and last 4
-      digits. These are kept as plain data.
+      and tax, each line's product name and line total, and the card brand and last 4 digits of
+      the payment this cancel refunded (`refundedPayment`, never an older failed attempt). It also
+      notes whether money was ever taken (`paymentTaken`: this cancel refunded a payment, or one
+      was already refunded). These are kept as plain data.
 3. After the transaction has committed, `CustomerNoticeMailer.enqueue`
    (`backend/src/mail/customer-notice.mailer.ts`) builds and sends "Your RALLY order RLY-... has
    been cancelled" (see "Emails" below) with the refunded amount, which is `Order.totalAmount`
@@ -353,7 +355,10 @@ small footer with links to My orders, My returns and Help.
   tax) add up to it. A refund shows the same cents as the `Refund` row: price paid × quantity per
   product, the tax shares, and their sum. A cancel that refunded no payment (`refunded: false`: no
   payment, not paid, or already refunded) says only "Nothing was shipped." and has no REFUND
-  block, so it never promises money.
+  block, so it never promises money. When no money was ever taken (`paymentTaken: false`), the
+  block is titled ORDER SUMMARY instead of BREAKDOWN and its small print says "No payment was
+  taken for this order. *Taxes included". An order whose payment was already refunded keeps the
+  BREAKDOWN.
 - **Why the notifications kept their text.** The in-app notification bodies (`cancelEmailText`,
   `approvalText`, and the raw reason for a rejection) are unchanged. The rejection reason is found
   again by its notification's exact title (`rejectionTitle`), and the staff page and the customer
@@ -366,7 +371,15 @@ small footer with links to My orders, My returns and Help.
 - The customer's invoice page (`frontend/src/pages/customer/Invoice.tsx`, `InvoiceStatus`) shows
   a red CANCELLED pill next to PAID for a cancelled order, and "This order was cancelled and
   refunded." when it was paid, or "This order was cancelled. No payment was taken." when it was
-  not. The invoice PDF and the invoice email are not changed.
+  not. For a cancelled order the top of the page says "Order cancelled / Your order was cancelled"
+  (`InvoiceHeading`) instead of "Order confirmed / Thanks, Jamie!", the total is labelled TOTAL
+  instead of TOTAL PAID when nothing was paid, and "Returns accepted within 30 days" is left out.
+  The checkout step bar in the top bar stays, because `Header.tsx` is shared by every page.
+- The invoice PDF (`backend/src/invoices/invoice.pdf.ts`; download, staff download and the resent
+  invoice email) does the same for a cancelled order: PAID stays when it was paid, a red CANCELLED
+  badge is drawn to its left with the same sentence under them, the total says TOTAL when nothing
+  was paid, and the returns line is left out. A paid order that was not cancelled looks exactly as
+  before. The invoice email's own text is not changed.
 - Rally, the shopping assistant (`backend/src/assistant/assistant.tools.ts`), now gets each
   ordered product's returns as `returns: [{ status, refundAmount }]` from the same order history,
   so it can answer "where is my refund?". Its store information ends with "Follow it under My

@@ -130,6 +130,13 @@ export class OrderCancelService {
           // The answer reports the payment this cancel refunded. An older failed attempt of the same
           // order must not hide it. When nothing was refunded, it reports the order's first payment
           // row as it is (failed, pending or already refunded), or null when there is none.
+          // For the email: money was taken if this cancel refunded it, or if it was already refunded.
+          const paymentTaken =
+            refundedPayments.count > 0 ||
+            (await tx.payment.findFirst({
+              where: { orderId, status: 'refunded' },
+              select: { id: true },
+            })) !== null;
           let paymentStatus: PaymentStatus | null = 'refunded';
           if (refundedPayments.count === 0) {
             const payment = await tx.payment.findFirst({
@@ -169,6 +176,7 @@ export class OrderCancelService {
               orderNumber: order.orderNumber,
               fullName: customer.fullName,
               refunded: refundedPayments.count > 0,
+              paymentTaken,
               card: {
                 brand: refundedPayment?.cardBrand,
                 last4: refundedPayment?.cardLast4,

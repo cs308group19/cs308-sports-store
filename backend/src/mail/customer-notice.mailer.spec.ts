@@ -22,6 +22,7 @@ describe('CustomerNoticeMailer', () => {
       orderNumber: 'RLY-1',
       fullName: 'Jamie Doe',
       refunded: true,
+      paymentTaken: true,
       card: { brand: 'Visa', last4: '4242' },
       cancelledAt: '2026-12-19T10:00:00.000Z',
       items: [{ productName: 'Ball', quantity: 1, lineTotal: '20.00' }],

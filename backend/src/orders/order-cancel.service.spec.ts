@@ -122,11 +122,15 @@ describe('OrderCancelService', () => {
         `Your order RLY-TEST${orderId} was cancelled.\n` +
           'Nothing was refunded because this order has no payment to refund.',
       );
-      // The email gets refunded: false, so it has no REFUND block.
+      // Nothing was ever taken: no REFUND block, and the block is an order summary.
       const [{ content }] = enqueue.mock.calls[0];
-      expect(content).toMatchObject({ kind: 'cancel', refunded: false });
+      expect(content).toMatchObject({
+        kind: 'cancel',
+        refunded: false,
+        paymentTaken: false,
+      });
       expect(customerEmail(content).blocks.map(({ title }) => title)).toEqual([
-        'BREAKDOWN',
+        'ORDER SUMMARY',
       ]);
     },
   );
@@ -143,7 +147,11 @@ describe('OrderCancelService', () => {
       paymentStatus: 'refunded',
     });
     const [{ content }] = enqueue.mock.calls[0];
-    expect(content).toMatchObject({ kind: 'cancel', refunded: false });
+    expect(content).toMatchObject({
+      kind: 'cancel',
+      refunded: false,
+      paymentTaken: true,
+    });
     const email = customerEmail(content);
     expect(email.blocks.map(({ title }) => title)).toEqual(['BREAKDOWN']);
     expect(email.preheader).toBe(`Order RLY-TEST${orderId} is cancelled.`);
@@ -220,6 +228,7 @@ describe('OrderCancelService', () => {
         orderNumber: `RLY-TEST${orderId}`,
         fullName: 'Ada Owner',
         refunded: true,
+        paymentTaken: true,
         card: { brand: 'Visa', last4: '4242' },
         cancelledAt: now.toISOString(),
         items: [

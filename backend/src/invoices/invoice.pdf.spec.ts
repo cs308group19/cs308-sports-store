@@ -1,7 +1,11 @@
 import { makeInvoiceRecord } from '../../test/helpers/invoice-fixture.js';
 import { pdfSafe } from './invoice.format.js';
 import { toInvoiceResponse } from './invoice.mapper.js';
-import { buildInvoicePdf, invoicePdfFilename } from './invoice.pdf.js';
+import {
+  buildInvoicePdf,
+  cancelledInvoiceNote,
+  invoicePdfFilename,
+} from './invoice.pdf.js';
 
 /**
  * The text drawn on the pages of an uncompressed pdfkit file: the hex strings of its TJ lines,
@@ -237,6 +241,60 @@ describe('buildInvoicePdf', () => {
 
     expect(text.split('\n')).not.toContain('PAID');
     expect(text).not.toContain('Paid by');
+  });
+});
+
+/** SCRUM-44 and SCRUM-46. A cancelled order's PDF says it was cancelled, like the invoice page. */
+describe('buildInvoicePdf for a cancelled order', () => {
+  const linesOf = async (record: ReturnType<typeof makeInvoiceRecord>) =>
+    textOf(
+      await buildInvoicePdf(toInvoiceResponse(record), { compress: false }),
+    ).split('\n');
+
+  it('keeps PAID, adds CANCELLED and says the order was refunded when it was paid', async () => {
+    const record = makeInvoiceRecord();
+    record.order.status = 'cancelled';
+    record.order.payments[0].status = 'refunded';
+    const lines = await linesOf(record);
+
+    expect(lines).toContain('PAID');
+    expect(lines).toContain('CANCELLED');
+    expect(lines).toContain('This order was cancelled and refunded.');
+    expect(lines).toContain('TOTAL PAID');
+    expect(lines).not.toContain('Returns accepted within 30 days of purchase.');
+  });
+
+  it('shows CANCELLED without PAID, says no payment was taken and labels the total TOTAL', async () => {
+    const record = makeInvoiceRecord();
+    record.order.status = 'cancelled';
+    record.order.payments = [];
+    const lines = await linesOf(record);
+
+    expect(lines).not.toContain('PAID');
+    expect(lines).toContain('CANCELLED');
+    expect(lines).toContain('This order was cancelled. No payment was taken.');
+    expect(lines).toContain('TOTAL');
+    expect(lines).not.toContain('TOTAL PAID');
+    expect(lines).not.toContain('Returns accepted within 30 days of purchase.');
+  });
+
+  it("keeps today's look for a paid order that was not cancelled", async () => {
+    const lines = await linesOf(makeInvoiceRecord());
+
+    expect(lines).toContain('PAID');
+    expect(lines).not.toContain('CANCELLED');
+    expect(lines.join('\n')).not.toContain('cancelled');
+    expect(lines).toContain('TOTAL PAID');
+    expect(lines).toContain('Returns accepted within 30 days of purchase.');
+  });
+
+  it('uses the same sentences as the invoice page', () => {
+    expect(cancelledInvoiceNote(true)).toBe(
+      'This order was cancelled and refunded.',
+    );
+    expect(cancelledInvoiceNote(false)).toBe(
+      'This order was cancelled. No payment was taken.',
+    );
   });
 });
 

@@ -13,7 +13,11 @@ import type { EmailBlock, EmailLink, EmailParts } from './email-layout.js';
  * by its notification title.
  */
 
-/** The card of the order's first payment; either part can be missing. */
+/**
+ * The card shown in a REFUND block: for a cancel, the card of the payment the cancel refunded; for a
+ * return, the card of the order's successful payment the refund points to. Either part can be
+ * missing.
+ */
 export interface EmailCard {
   brand: string | null | undefined;
   last4: string | null | undefined;
@@ -29,6 +33,12 @@ export interface CancelEmailData {
    * taken (failed, pending or missing payment) or it was already refunded: no refund is promised.
    */
   refunded: boolean;
+  /**
+   * True when money was taken for this order at some point: this cancel refunded it, or it was
+   * already refunded. False when no payment succeeded (failed, pending or missing): the email
+   * then says no payment was taken.
+   */
+  paymentTaken: boolean;
   card: EmailCard;
   /** ISO time of the cancel, which is also when the simulated refund happened. */
   cancelledAt: string;
@@ -113,6 +123,8 @@ function signedCents(cents: number): string {
 /** SCRUM-44. The customer cancelled an order that was still processing. */
 export function cancelEmail(data: CancelEmailData): EmailParts {
   const { refunded } = data;
+  // Nothing was ever charged: the block is a summary of the order, not a bill.
+  const nothingCharged = !refunded && !data.paymentTaken;
   const totalCents = toCents(data.totalAmount);
   const total = formatCents(totalCents);
   const productRows = data.items.map((item) => ({
@@ -136,7 +148,7 @@ export function cancelEmail(data: CancelEmailData): EmailParts {
           },
         ];
   const breakdown: EmailBlock = {
-    title: 'BREAKDOWN',
+    title: nothingCharged ? 'ORDER SUMMARY' : 'BREAKDOWN',
     rows: [
       ...productRows,
       ...adjustment,
@@ -149,7 +161,9 @@ export function cancelEmail(data: CancelEmailData): EmailParts {
       { label: 'Tax', value: formatCents(toCents(data.taxAmount)) },
     ],
     total: { label: 'Total', value: total },
-    footnote: '*Taxes included',
+    footnote: nothingCharged
+      ? 'No payment was taken for this order. *Taxes included'
+      : '*Taxes included',
   };
   return {
     subject: `Your RALLY order ${data.orderNumber} has been cancelled`,
