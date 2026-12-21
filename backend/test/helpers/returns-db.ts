@@ -480,7 +480,18 @@ export function createReturnsDb(
     returnItem: {
       findMany: vi.fn(({ where }: { where?: Where } = {}) =>
         Promise.resolve(
-          tables.returnItems.filter((row) => matches(row, where)).sort(byId),
+          tables.returnItems
+            .filter((row) => matches(row, where))
+            .sort(byId)
+            // The order line's size, which approve() passes on to the stock step.
+            .map((item) => ({
+              ...item,
+              orderItem: {
+                variantId:
+                  tables.orderItems.find(({ id }) => id === item.orderItemId)
+                    ?.variantId ?? null,
+              },
+            })),
         ),
       ),
       updateMany: vi.fn(

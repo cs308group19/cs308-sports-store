@@ -155,12 +155,19 @@ export class RefundApprovalService {
               unitPricePaid: true,
               refundAmount: true,
               stockRestored: true,
+              orderItem: { select: { variantId: true } },
             },
           });
           // Each returned unit goes back in stock once; popularity stays (it was still sold).
           await this.stock.putBack(
             tx,
-            items.filter((item) => !item.stockRestored),
+            items
+              .filter((item) => !item.stockRestored)
+              .map((item) => ({
+                productId: item.productId,
+                variantId: item.orderItem.variantId,
+                quantity: item.quantity,
+              })),
             { lowerPopularity: false },
           );
           await tx.returnItem.updateMany({

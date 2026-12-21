@@ -29,6 +29,7 @@ describe('RefundApprovalService', () => {
       items: [
         {
           productId: 7n,
+          variantId: null,
           quantity: 2,
           unitPricePaid: '20.00',
           productName: 'Ball',
@@ -37,6 +38,7 @@ describe('RefundApprovalService', () => {
         },
         {
           productId: 4n,
+          variantId: null,
           quantity: 1,
           unitPricePaid: '15.50',
           productName: 'Cap',
@@ -342,6 +344,32 @@ describe('RefundApprovalService', () => {
     await expect(refunds.approve(id, SALES, now)).rejects.toThrow('disk full');
     expect(db.tables).toEqual(before);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('passes each returned line’s size id to the stock step, and nothing else changes', async () => {
+    const { db, refunds, ask, ball, cap } = await setup();
+    // The ball was bought in a size; the cap has none.
+    db.tables.orderItems.find(({ id }) => id === ball.id)!.variantId = 70n;
+    const putBack = vi.spyOn(StockService.prototype, 'putBack');
+    const id = await ask([
+      [ball.id, 2],
+      [cap.id, 1],
+    ]);
+    await refunds.markReceived(id, now);
+    await refunds.approve(id, SALES, now);
+
+    expect(putBack).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      [
+        { productId: 7n, variantId: 70n, quantity: 2 },
+        { productId: 4n, variantId: null, quantity: 1 },
+      ],
+      { lowerPopularity: false },
+    );
+    // The restock itself is per product, as before.
+    expect(product(db, 7n)).toMatchObject({ stockQuantity: 5 });
+    expect(product(db, 4n)).toMatchObject({ stockQuantity: 1 });
+    putBack.mockRestore();
   });
 
   it('locks the order row before approving', async () => {
