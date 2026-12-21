@@ -80,7 +80,8 @@ export function CancelOrderControl({
         <Button variant="dark" disabled={busy} onClick={onConfirm}>
           {busy ? "Cancelling..." : "Yes, cancel order"}
         </Button>
-        <Button variant="outline" disabled={busy} onClick={onKeep}>
+        {/* The safe answer has the focus, so Enter right after the click keeps the order. */}
+        <Button variant="outline" disabled={busy} onClick={onKeep} autoFocus>
           Keep order
         </Button>
       </span>
@@ -167,6 +168,7 @@ export function Orders({
   notify,
   onOpenInvoice,
   onShop,
+  onReturns,
   openProduct,
   onReview,
 }: {
@@ -174,6 +176,8 @@ export function Orders({
   notify: (message: string) => void;
   onOpenInvoice: (invoiceId: string) => void;
   onShop: () => void;
+  /** Opens My returns. */
+  onReturns: () => void;
   openProduct: (p: Product) => void;
   onReview: (line: OrderHistoryLine) => void;
 }) {
@@ -183,7 +187,7 @@ export function Orders({
   /** The order waiting for "Yes, cancel order", and the one being cancelled. */
   const [confirming, setConfirming] = useState<OrderHistoryItem["id"] | null>(null);
   const [cancelling, setCancelling] = useState<OrderHistoryItem["id"] | null>(null);
-  /** The order whose cancel failed, and why. Cleared by the next Cancel order or Return click. */
+  /** The order whose cancel failed, and why. Cleared by its next Cancel order or Return click. */
   const [actionError, setActionError] = useState<{ orderId: OrderHistoryItem["id"]; message: string } | null>(
     null,
   );
@@ -239,7 +243,7 @@ export function Orders({
       notify(cancelledMessage(result));
     } catch (caught) {
       // A 409 explains why (for example an item has just shipped). It stays on the order too.
-      const message = orderErrorMessage(caught);
+      const message = orderErrorMessage(caught, "Could not cancel the order. Please try again.");
       if (mounted.current) {
         setActionError({ orderId: order.id, message });
         notify(message);
@@ -253,8 +257,13 @@ export function Orders({
     }
   }
 
+  /** A click on Cancel order or Return of this order clears its old error. */
+  function clearActionError(order: OrderHistoryItem) {
+    setActionError((current) => (current?.orderId === order.id ? null : current));
+  }
+
   function openReturn(order: OrderHistoryItem, line: OrderHistoryLine) {
-    setActionError(null);
+    clearActionError(order);
     setReturning((current) =>
       current?.orderId === order.id
         ? { ...current, draft: { ...current.draft, chosen: { ...current.draft.chosen, [String(line.id)]: "1" } } }
@@ -277,7 +286,7 @@ export function Orders({
       notify(requestedMessage(saved));
     } catch (caught) {
       // A 409 explains why (for example the return window has just closed).
-      const message = orderErrorMessage(caught);
+      const message = orderErrorMessage(caught, "Could not send the return request. Please try again.");
       if (mounted.current) {
         setReturning((current) => current && { ...current, error: message });
         notify(message);
@@ -294,9 +303,14 @@ export function Orders({
     <div className="page orders-page">
       <div className="orders-heading">
         <h1>My orders</h1>
-        <button className="pill pill-blue" onClick={onShop}>
-          Continue shopping →
-        </button>
+        <span className="button-group">
+          <button className="pill pill-line" onClick={onReturns}>
+            My returns
+          </button>
+          <button className="pill pill-blue" onClick={onShop}>
+            Continue shopping →
+          </button>
+        </span>
       </div>
 
       {error && (
@@ -437,7 +451,7 @@ export function Orders({
                   confirming={confirming === order.id}
                   busy={cancelling === order.id}
                   onAsk={() => {
-                    setActionError(null);
+                    clearActionError(order);
                     setConfirming(order.id);
                   }}
                   onConfirm={() => void cancel(order)}

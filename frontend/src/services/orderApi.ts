@@ -56,9 +56,12 @@ export const ORDER_STATUS_LABEL: Record<OrderHistoryStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export function orderErrorMessage(error: unknown): string {
+export function orderErrorMessage(
+  error: unknown,
+  fallback = "Something went wrong while loading your orders. Please try again.",
+): string {
   if (error instanceof ApiError) return error.message;
-  return "Something went wrong while loading your orders. Please try again.";
+  return fallback;
 }
 
 /**

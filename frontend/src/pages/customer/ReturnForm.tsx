@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Button } from "../../components/ui/Button";
 import type { OrderHistoryItem } from "../../types/orderHistory";
 import { money } from "../../utils/format";
@@ -24,6 +25,14 @@ export function ReturnForm({
   onSubmit: () => void;
   onClose: () => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  // When the form opens, bring it into view and move the focus to its heading, so a keyboard or
+  // screen reader user lands in it. It runs once: the form is mounted each time it opens.
+  useEffect(() => {
+    heading.current?.scrollIntoView({ block: "nearest" });
+    heading.current?.focus();
+  }, []);
+
   function toggle(lineId: string, on: boolean) {
     const chosen = { ...draft.chosen };
     if (on) chosen[lineId] = "1";
@@ -40,10 +49,12 @@ export function ReturnForm({
         onSubmit();
       }}
     >
-      <h3>Return items</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        Return items
+      </h3>
       <p className="return-form-note">
-        You get back the price you paid and its share of the tax once the store receives the items and the whole
-        order is delivered, and the sales manager approves the refund. Delivery is not refunded.
+        Refunds are the price you paid plus its share of the tax; delivery is not refunded. The sales manager
+        decides once the store has the items back and the whole order is delivered.
       </p>
       <ul>
         {returnableLines(order).map((line) => {

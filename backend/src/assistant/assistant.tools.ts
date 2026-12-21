@@ -8,7 +8,7 @@ import {
 import { isDatabaseId } from '../common/id.js';
 import type { Env } from '../config/env.js';
 import { OrderHistoryService } from '../orders/order-history.service.js';
-import { RETURN_WINDOW_DAYS } from '../orders/return-window.js';
+import { istanbulDate, RETURN_WINDOW_DAYS } from '../orders/return-window.js';
 import { ProductDetailService } from '../products/product-detail.service.js';
 import type { ProductSummaryResponse } from '../products/product-detail.types.js';
 import { ProductListService } from '../products/product-list.service.js';
@@ -76,12 +76,12 @@ export const TOOL_DECLARATIONS: GeminiFunctionDeclaration[] = [
   {
     name: 'my_orders',
     description:
-      "The signed-in shopper's own recent orders with their items and delivery status. Answers signedIn: false for a guest.",
+      "The signed-in shopper's own recent orders with their items and delivery status, and for each item its returns, its last return day and how many units can still be returned. Answers signedIn: false for a guest.",
   },
   {
     name: 'store_info',
     description:
-      'Delivery fee, returns, payment and how to reach a person (phone, email, opening hours).',
+      'Delivery fee, cancelling an order, returns and refunds, payment and how to reach a person (phone, email, opening hours).',
   },
 ];
 
@@ -262,7 +262,8 @@ export class AssistantTools {
         // No order, invoice or line ids: the customer knows an order by its number.
         recentOrders: orders.slice(0, MAX_ORDERS).map((order) => ({
           orderNumber: order.orderNumber,
-          orderedOn: order.placedAt.slice(0, 10),
+          // The store's dates are Istanbul dates, like the pages and the invoices.
+          orderedOn: istanbulDate(new Date(order.placedAt)),
           deliveryStatus: order.status,
           total: order.total,
           items: order.items.map((item) => ({
@@ -270,6 +271,12 @@ export class AssistantTools {
             name: item.name,
             quantity: item.quantity,
             unitPricePaid: item.unitPricePaid,
+            // returnDeadline is midnight at the start of day 31, so the last day is the one before.
+            lastReturnDay: istanbulDate(
+              new Date(new Date(order.returnDeadline).getTime() - 1),
+            ),
+            // How many units can still be returned now, the same number My orders uses.
+            returnableQuantity: item.returnableQuantity,
             // SCRUM-45. Each return of this product: its status and refund, nothing else.
             returns: item.returns.map(({ status, refundAmount }) => ({
               status,
@@ -293,9 +300,13 @@ export class AssistantTools {
           tracking:
             'The Orders page shows each order as processing, in transit or delivered.',
         },
+        cancellation:
+          'An order can be cancelled from My orders only while it is still processing and nothing has shipped. A paid order is refunded in full.',
         returns: {
           window: `within ${RETURN_WINDOW_DAYS} days of purchase`,
-          how: 'Open My orders and choose Return under a delivered product. The sales manager approves the refund once the store receives the product and the whole order is delivered. Follow it under My returns.',
+          how: 'Open My orders and choose Return under a delivered product, then follow it under My returns. The sales manager decides on the refund once the store has the product back and the whole order is delivered.',
+          refund:
+            'The price you paid, discount included, plus its share of the tax goes back to the card you paid with. The delivery fee is not refunded on returns.',
         },
         payment:
           'Card payment at checkout. This is a demo store: the payment is simulated and no real money is charged.',

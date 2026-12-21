@@ -5127,10 +5127,16 @@ void test('a product bought at a discount is refunded at the price paid after th
     'succeeded',
   );
 
-  await waitForRefundEmail(refund.id);
+  const refundEmailedAt = await waitForRefundEmail(refund.id);
   const sent = orderEmails.filter(({ to }) => to === buyer.email);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].subject, `Your refund for return ${created.returnNumber} has been approved`);
+  // My returns says the details were emailed: the refund's notified_at, read by the customer route.
+  const { body: myRefunded } = await server()
+    .get('/api/me/returns')
+    .set('Authorization', buyer.authorization)
+    .expect(200);
+  assert.equal(myRefunded.find(({ id }) => id === created.id).emailSentAt, new Date(refundEmailedAt).toISOString());
   assert.ok(sent[0].text.includes('Total: $86.40'));
   assert.ok(sent[0].text.includes('Tax: $6.40'));
   assert.ok(sent[0].html.includes('$86.40'));
@@ -5219,7 +5225,16 @@ void test('returning every unit over several requests with a rejection in betwee
     [order.orderId, `Return ${rejected.returnNumber} rejected`],
   );
   assert.equal(notice.body, 'Worn & washed <twice>.');
-  await waitForOrderEmail(notice.id);
+  const rejectionEmailedAt = await waitForOrderEmail(notice.id);
+  // My returns says the details were emailed: the rejection notification's emailed_at.
+  const { body: myRejected } = await server()
+    .get('/api/me/returns')
+    .set('Authorization', buyer.authorization)
+    .expect(200);
+  assert.equal(
+    myRejected.find(({ id }) => id === rejected.id).emailSentAt,
+    new Date(rejectionEmailedAt).toISOString(),
+  );
   const rejectionEmails = orderEmails.filter(
     ({ subject }) => subject === `Update on your return request ${rejected.returnNumber}`,
   );

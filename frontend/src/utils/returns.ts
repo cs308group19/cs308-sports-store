@@ -41,7 +41,7 @@ type ReturnWordingInput = Pick<OrderHistoryReturn, "status" | "refundAmount" | "
 export const RETURN_WORDING: Record<ReturnStatus, { badge: string; line: (entry: ReturnWordingInput) => string }> = {
   requested: {
     badge: "Return pending",
-    line: () => "Waiting for the store to receive it",
+    line: () => "Send the item back to RALLY. The refund is reviewed once the store receives it.",
   },
   received: {
     badge: "Return received",
@@ -57,7 +57,9 @@ export const RETURN_WORDING: Record<ReturnStatus, { badge: string; line: (entry:
   rejected: {
     badge: "Return rejected",
     line: (entry) =>
-      entry.rejectionReason ? `“${entry.rejectionReason}”` : "The store could not accept this return.",
+      entry.rejectionReason
+        ? `Reason from the store: ${entry.rejectionReason}`
+        : "The store could not accept this return.",
   },
 };
 
@@ -67,7 +69,7 @@ export const RETURN_WORDING: Record<ReturnStatus, { badge: string; line: (entry:
  */
 export function returnLineText(entry: ReturnWordingInput, orderStatus: OrderHistoryItem["status"]): string {
   if (entry.status === "received" && orderStatus !== "delivered") {
-    return "The store has it. The refund will be approved once the rest of your order is delivered.";
+    return "The store has it. The refund can be reviewed once the rest of your order is delivered.";
   }
   return RETURN_WORDING[entry.status].line(entry);
 }
@@ -85,6 +87,15 @@ export function isReturnInProgress(entry: Pick<OrderHistoryReturn, "status">): b
 /** "Refund for this item: $59.40", or null for a rejected return (nothing is refunded). */
 export function lineRefundText(entry: Pick<OrderHistoryReturn, "status" | "refundAmount">): string | null {
   return entry.status === "rejected" ? null : `Refund for this item: ${money(entry.refundAmount)}`;
+}
+
+/**
+ * Under a refunded or rejected return on My returns: the decision was also emailed. Shown only once
+ * the mail server has accepted the email, so it never claims an email that was not sent.
+ */
+export function returnEmailNote(entry: Pick<CustomerReturn, "status" | "emailSentAt">): string | null {
+  const decided = entry.status === "refunded" || entry.status === "rejected";
+  return decided && entry.emailSentAt ? "We emailed the details to you." : null;
 }
 
 /** "1 item" or "2 items". */

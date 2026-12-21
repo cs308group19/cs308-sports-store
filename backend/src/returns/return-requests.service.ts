@@ -16,7 +16,7 @@ import {
   returnDeadline,
 } from '../orders/return-window.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { rejectionReason } from './return-notices.js';
+import { findRejectionNotice } from './return-notices.js';
 import {
   lineTaxShares,
   type RefundLine,
@@ -24,6 +24,7 @@ import {
 } from './return-refund.js';
 import { unitsLeftToReturn } from './return-rules.js';
 import {
+  type RejectionNotice,
   RETURN_SELECT,
   type ReturnRecord,
   toCustomerReturn,
@@ -43,22 +44,25 @@ export interface ReturnRequestInput {
 const ORDER_NOT_FOUND = 'Order not found.';
 const ORDER_CANCELLED = 'This order was cancelled, so it cannot be returned.';
 
-/** Rejection reasons live in the refund notifications of the order (see return-notices.ts). */
-export async function withRejectionReasons(
+/**
+ * Rejection reasons and their email times live in the refund notifications of the order (see
+ * return-notices.ts).
+ */
+export async function withRejectionNotices(
   prisma: Pick<PrismaService, 'notification'>,
   records: ReturnRecord[],
-): Promise<Array<{ record: ReturnRecord; reason: string | null }>> {
+): Promise<Array<{ record: ReturnRecord; rejection: RejectionNotice | null }>> {
   const orderIds = [...new Set(records.map(({ orderId }) => orderId))];
   const notices =
     orderIds.length === 0
       ? []
       : await prisma.notification.findMany({
           where: { orderId: { in: orderIds }, type: 'refund' },
-          select: { title: true, body: true },
+          select: { title: true, body: true, emailedAt: true },
         });
   return records.map((record) => ({
     record,
-    reason: rejectionReason(record.returnNumber, notices),
+    rejection: findRejectionNotice(record.returnNumber, notices),
   }));
 }
 
@@ -230,8 +234,10 @@ export class ReturnRequestsService {
       orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
       select: RETURN_SELECT,
     });
-    const rows = await withRejectionReasons(this.prisma, records);
-    return rows.map(({ record, reason }) => toCustomerReturn(record, reason));
+    const rows = await withRejectionNotices(this.prisma, records);
+    return rows.map(({ record, rejection }) =>
+      toCustomerReturn(record, rejection),
+    );
   }
 
   /** The lines of this order's earlier requests that were not rejected, with their refunds. */

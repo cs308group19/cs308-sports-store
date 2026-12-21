@@ -80,6 +80,15 @@ describe("orderApi", () => {
     );
   });
 
+  it("uses the action's own sentence when one is given, and still prefers the API's message", async () => {
+    const { ApiError } = await import("../lib/api");
+    const fallback = "Could not cancel the order. Please try again.";
+    expect(orderErrorMessage(new Error("boom"), fallback)).toBe(fallback);
+    expect(orderErrorMessage(new ApiError(409, "An item has just shipped."), fallback)).toBe(
+      "An item has just shipped.",
+    );
+  });
+
   describe("orderLineImage", () => {
     it("uses the uploaded product photo when there is one", () => {
       expect(orderLineImage({ imageUrl: "/uploads/p.webp", model: "NK-AM11-GRY" })).toBe(

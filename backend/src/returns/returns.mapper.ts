@@ -26,7 +26,13 @@ export interface ReturnRecord {
     refundAmount: DecimalLike;
     orderItem: { productName: string };
   }>;
-  refund: { refundedAt: Date } | null;
+  refund: { refundedAt: Date; notifiedAt: Date | null } | null;
+}
+
+/** The rejection notification of a request: the reason is its body, its email time `emailedAt`. */
+export interface RejectionNotice {
+  body: string;
+  emailedAt: Date | null;
 }
 
 /** What the list routes read: the request, its order, its lines with names, and its refund. */
@@ -50,7 +56,7 @@ export const RETURN_SELECT = {
       orderItem: { select: { productName: true } },
     },
   },
-  refund: { select: { refundedAt: true } },
+  refund: { select: { refundedAt: true, notifiedAt: true } },
 };
 
 const dollars = (cents: number) => cents / 100;
@@ -73,10 +79,27 @@ function toItem(item: ReturnRecord['items'][number]): ReturnItemView {
   };
 }
 
+/**
+ * When the customer was emailed about the decision: the refund's notifiedAt for an approved refund,
+ * the rejection notification's emailedAt for a rejected request, otherwise null.
+ */
+export function decisionEmailSentAt(
+  record: Pick<ReturnRecord, 'status' | 'refund'>,
+  rejection: RejectionNotice | null,
+): string | null {
+  const sentAt =
+    record.status === 'refunded'
+      ? (record.refund?.notifiedAt ?? null)
+      : record.status === 'rejected'
+        ? (rejection?.emailedAt ?? null)
+        : null;
+  return sentAt?.toISOString() ?? null;
+}
+
 /** Turns one saved return request into what GET /api/me/returns sends. */
 export function toCustomerReturn(
   record: ReturnRecord,
-  rejectionReason: string | null,
+  rejection: RejectionNotice | null,
 ): CustomerReturn {
   if (!isReturnStatus(record.status)) {
     throw new TypeError(`Unknown return status: ${record.status}`);
@@ -98,7 +121,9 @@ export function toCustomerReturn(
     taxTotal: dollars(cents((item) => item.taxShare)),
     refundAmount: dollars(cents((item) => item.refundAmount)),
     refundedAt: record.refund?.refundedAt.toISOString() ?? null,
-    rejectionReason: record.status === 'rejected' ? rejectionReason : null,
+    rejectionReason:
+      record.status === 'rejected' ? (rejection?.body ?? null) : null,
+    emailSentAt: decisionEmailSentAt(record, rejection),
   };
 }
 
@@ -108,7 +133,6 @@ export interface StaffReturnRecord extends ReturnRecord {
   resolvedAt: Date | null;
   user: { fullName: string; email: string };
   resolver: { fullName: string } | null;
-  refund: { refundedAt: Date; notifiedAt: Date | null } | null;
 }
 
 export const STAFF_RETURN_SELECT = {
@@ -117,26 +141,16 @@ export const STAFF_RETURN_SELECT = {
   resolvedAt: true,
   user: { select: { fullName: true, email: true } },
   resolver: { select: { fullName: true } },
-  refund: { select: { refundedAt: true, notifiedAt: true } },
 };
 
-/**
- * One request for the sales manager's page. The email time is the refund's notifiedAt for an
- * approved refund and the rejection notification's emailedAt for a rejected request.
- */
+/** One request for the sales manager's page; the email time comes from toCustomerReturn. */
 export function toStaffReturn(
   record: StaffReturnRecord,
-  rejection: { body: string; emailedAt: Date | null } | null,
+  rejection: RejectionNotice | null,
   now: Date,
 ): StaffReturn {
-  const emailSentAt =
-    record.status === 'refunded'
-      ? (record.refund?.notifiedAt ?? null)
-      : record.status === 'rejected'
-        ? (rejection?.emailedAt ?? null)
-        : null;
   return {
-    ...toCustomerReturn(record, rejection?.body ?? null),
+    ...toCustomerReturn(record, rejection),
     customer: {
       id: record.userId,
       name: record.user.fullName,
@@ -146,6 +160,5 @@ export function toStaffReturn(
     daysSincePurchase: daysSincePurchase(record.order.createdAt, now),
     resolvedAt: record.resolvedAt?.toISOString() ?? null,
     resolvedBy: record.resolver?.fullName ?? null,
-    emailSentAt: emailSentAt?.toISOString() ?? null,
   };
 }

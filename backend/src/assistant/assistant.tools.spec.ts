@@ -316,9 +316,60 @@ describe('AssistantTools', () => {
           name: 'Jamie ball',
           quantity: 1,
           unitPricePaid: 90,
+          // Ordered 3 November 2026 (03:00 in Istanbul): returns allowed up to 3 December.
+          lastReturnDay: '2026-12-03',
+          // In transit, nothing delivered yet.
+          returnableQuantity: 0,
           returns: [],
         },
       ]);
+    });
+
+    it('writes dates in Istanbul time: an order placed after 21:00 UTC is on the next day', async () => {
+      const late = {
+        ...orderRow(5, 'jamie', 'Late ball'),
+        createdAt: new Date('2026-11-03T21:30:00.000Z'),
+      };
+      const { tools } = setup([], [late]);
+      const { response } = await tools.run('my_orders', {}, jamie);
+      const [order] = response.recentOrders as Array<{
+        orderedOn: string;
+        items: Array<{ lastReturnDay: string }>;
+      }>;
+
+      // 00:30 on 4 November in Istanbul; day 30 after it is 4 December.
+      expect(order.orderedOn).toBe('2026-11-04');
+      expect(order.items[0].lastReturnDay).toBe('2026-12-04');
+    });
+
+    it('says how many units of a delivered product can still be returned', async () => {
+      vi.useFakeTimers({
+        now: new Date('2026-11-10T09:00:00.000Z'),
+        toFake: ['Date'],
+      });
+      try {
+        const row = orderRow(6, 'jamie', 'Delivered ball');
+        const delivered = {
+          ...row,
+          status: 'delivered',
+          items: [
+            {
+              ...row.items[0],
+              quantity: 3,
+              // The helper's rows have no deliveries; this line has one, delivered.
+              deliveries: [{ status: 'delivered' }] as never[],
+            },
+          ],
+        };
+        const { tools } = setup([], [delivered]);
+        const { response } = await tools.run('my_orders', {}, jamie);
+        const [order] = response.recentOrders as Array<{
+          items: Array<{ returnableQuantity: number }>;
+        }>;
+        expect(order.items[0].returnableQuantity).toBe(3);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('gives each product its returns with only their status and refund', async () => {
@@ -378,11 +429,15 @@ describe('AssistantTools', () => {
         freeDeliveryForSubtotalFrom: 75,
         taxPercent: 8,
       },
+      cancellation:
+        'An order can be cancelled from My orders only while it is still processing and nothing has shipped. A paid order is refunded in full.',
       returns: {
         window: 'within 30 days of purchase',
         how: expect.stringMatching(
-          /My orders.*the whole order is delivered\. Follow it under My returns\.$/,
+          /My orders.*My returns\. The sales manager decides on the refund once the store has the product back and the whole order is delivered\.$/,
         ),
+        refund:
+          'The price you paid, discount included, plus its share of the tax goes back to the card you paid with. The delivery fee is not refunded on returns.',
       },
       payment: expect.stringContaining('simulated'),
       contact: {

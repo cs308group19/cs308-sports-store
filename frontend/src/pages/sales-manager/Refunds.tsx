@@ -94,7 +94,8 @@ export function RefundActions({
           >
             {busy ? "Saving..." : CONFIRM_LABEL[confirming]}
           </Button>
-          <Button variant="outline" disabled={busy} onClick={onKeep}>
+          {/* The safe answer has the focus, so Enter right after the click changes nothing. */}
+          <Button variant="outline" disabled={busy} onClick={onKeep} autoFocus>
             Keep
           </Button>
         </span>

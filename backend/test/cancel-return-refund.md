@@ -74,6 +74,15 @@ only from the server's answer, then loads the list again. The toast mentions a r
 `refundedAmount` is above 0. A cancelled order shows no Cancel, Return or Write a review button
 (`canCancel`, `canReturn`, `canReview`).
 
+- The focus starts on "Keep order", so Enter right after the click changes nothing.
+- A failed cancel keeps its reason under the order's buttons (`OrderActionError`) until the next
+  Cancel order or Return click on that order, or until the page is left; the toast shows too.
+- A "Processing" order that is not `cancellable` says "This order can no longer be cancelled
+  because an item has already shipped." (`cancelBlockedText`), unless a cancel error is showing,
+  which then is the only message.
+- A line that has arrived while the rest of the order is still on its way shows a small
+  "Delivered" label (`deliveredBeforeOrder`).
+
 ### `POST /api/me/orders/:id/returns` (customers only, own orders only)
 
 Course document, requirement 16: the customer picks already purchased products from the order
@@ -166,10 +175,23 @@ page:
 
 | status | badge | line under it |
 | --- | --- | --- |
-| requested | Return pending | Waiting for the store to receive it |
+| requested | Return pending | Send the item back to RALLY. The refund is reviewed once the store receives it. |
 | received | Return received | The store has it. The refund is being reviewed |
 | refunded | Refunded | $59.40 refunded on December 19, 2026 |
-| rejected | Return rejected | the store's reason in quotes, or "The store could not accept this return." |
+| rejected | Return rejected | "Reason from the store: <reason>", or "The store could not accept this return." |
+
+- On My returns, a refunded or rejected card also says "We emailed the details to you." once the
+  email was accepted by the mail server (`returnEmailNote`). `GET /api/me/returns` sends
+  `emailSentAt` for that, with the same rule as the staff list (`decisionEmailSentAt` in
+  `backend/src/returns/returns.mapper.ts`: the refund's `notifiedAt`, or the rejection
+  notification's `emailedAt`). The bell is not used for this.
+- The return form says "Refunds are the price you paid plus its share of the tax; delivery is not
+  refunded. The sales manager decides once the store has the items back and the whole order is
+  delivered." When it opens it scrolls into view and its heading takes the focus.
+- A failed cancel or return says "Could not cancel the order. Please try again." or "Could not send
+  the return request. Please try again." when the server gave no reason (`orderErrorMessage(error,
+  fallback)`); a 409 shows the server's own reason.
+- My orders has a "My returns" pill next to "Continue shopping".
 
 - **My orders** (`LineReturns` in `frontend/src/pages/customer/Orders.tsx`): under each product, a
   badge, the line, "Refund for this item: $59.40" (not for a rejected return) and small muted text
@@ -284,7 +306,7 @@ the order is still `processing`. Both rules are kept:
 pages can show this before anyone clicks: Refund requests says "Waiting for the rest of the order to
 be delivered" and disables Approve refund (`approveBlocked` in `frontend/src/utils/refunds.ts`;
 Reject stays possible), and the customer's My orders and My returns say "The store has it. The
-refund will be approved once the rest of your order is delivered." (`returnLineText` in
+refund can be reviewed once the rest of your order is delivered." (`returnLineText` in
 `frontend/src/utils/returns.ts`).
 
 ### `POST /api/staff/returns/:id/reject` (sales manager only)
@@ -313,9 +335,16 @@ message, and the list is loaded again after every action.
   ("$110.00 + $8.80 tax"). It has its own class, `refund-total-cell`: the old class
   `refund-amount` also matched an older global flex rule that pushed the two together.
 - The email goes out just after the server answers, so the answer never has `emailSentAt` yet.
-  Right after an approve or reject the row says "Sending email…" (`emailLine(row, justDecided)`),
-  the page looks again 2 seconds later, then shows "Email sent <time>", or "Email not sent" if it
-  really failed.
+  Right after an approve or reject the row says "Sending email…" (`emailLine(row, justDecided)`)
+  for up to 30 seconds, each row on its own clock (`sendingEmailIds`). The page looks again after
+  2, 5, 10 and 20 seconds and at 30 seconds, then shows "Email sent <time>", or "Email not sent"
+  if it really failed.
+- After an approve or reject the page switches to the tab of the new status (`tabAfterAction`;
+  All stays All), so the row stays in view with "Sending email…". "Mark received" keeps the tab.
+- A failed action's reason stays in its row (`RefundRow`'s `error`) until the next action on that
+  row or a tab click, and that row stays listed even if a reload moved it to another tab. The toast
+  shows too, and long messages stay longer (`Math.max(2500, length × 60)` ms in `App.tsx`).
+- Every confirm box opens with the focus on Keep, the safe answer.
 - The page reloads quietly every 10 seconds while the tab is visible, so a customer's new return
   appears without a refresh. It never reloads while a confirm box is open or a save is running
   (`quietReloadAllowed` in `frontend/src/utils/refunds.ts`), a failed quiet reload keeps the rows
@@ -382,8 +411,13 @@ small footer with links to My orders, My returns and Help.
   before. The invoice email's own text is not changed.
 - Rally, the shopping assistant (`backend/src/assistant/assistant.tools.ts`), now gets each
   ordered product's returns as `returns: [{ status, refundAmount }]` from the same order history,
-  so it can answer "where is my refund?". Its store information ends with "Follow it under My
-  returns." The system prompt is not changed.
+  so it can answer "where is my refund?". Each product also has `lastReturnDay` (the Istanbul date
+  before `returnDeadline`) and `returnableQuantity`, and `orderedOn` is the Istanbul date. Its
+  store information has `cancellation` (only while processing and nothing has shipped; a paid
+  order is refunded in full) and `returns.refund` (price paid with the discount plus its tax share,
+  to the card; no delivery fee). The system prompt tells it to use the shop's status words
+  (Return pending, Return received, Refunded, Return rejected) and to give the contact details only
+  for a refund problem the tools cannot explain.
 
 ### Revenue report
 

@@ -31,6 +31,7 @@ const request = (overrides: Partial<CustomerReturn> = {}): CustomerReturn => ({
   refundAmount: 59.4,
   refundedAt: null,
   rejectionReason: null,
+  emailSentAt: null,
   ...overrides,
 });
 
@@ -44,7 +45,7 @@ describe("My returns", () => {
   it("shows a pending return with its products, refund, dates, reason, order and reference", () => {
     const html = renderToStaticMarkup(createElement(ReturnCard, { entry: request(), onOrders: vi.fn() }));
     expect(html).toContain('class="status return-badge orange-status">Return pending</span>');
-    expect(html).toContain("Waiting for the store to receive it");
+    expect(html).toContain("Send the item back to RALLY. The refund is reviewed once the store receives it.");
     expect(html).toContain("Nike Men White Egoli FG Sports Shoes × 1");
     expect(html).toContain("Paid $55.00 each");
     expect(html).toContain("Refund total: $59.40");
@@ -61,7 +62,7 @@ describe("My returns", () => {
         createElement(ReturnCard, { entry: request({ status: "received", orderStatus }), onOrders: vi.fn() }),
       );
     expect(card("processing")).toContain(
-      "The store has it. The refund will be approved once the rest of your order is delivered.",
+      "The store has it. The refund can be reviewed once the rest of your order is delivered.",
     );
     expect(card("delivered")).toContain("The store has it. The refund is being reviewed");
   });
@@ -85,8 +86,21 @@ describe("My returns", () => {
       }),
     );
     expect(html).toContain('class="status return-badge red">Return rejected</span>');
-    expect(html).toContain("“The box was opened.”");
+    expect(html).toContain("Reason from the store: The box was opened.");
     expect(html).not.toContain("Refund total");
+  });
+
+  const card = (entry: CustomerReturn) => renderToStaticMarkup(createElement(ReturnCard, { entry, onOrders: vi.fn() }));
+  const emailed = '<small class="return-card-emailed">We emailed the details to you.</small>';
+
+  it("says the details were emailed only once the refund or rejection email was sent", () => {
+    const sentAt = "2026-12-19T09:00:05.000Z";
+    expect(card(request({ status: "refunded", refundedAt: sentAt, emailSentAt: sentAt }))).toContain(emailed);
+    expect(card(request({ status: "rejected", rejectionReason: "Used", emailSentAt: sentAt }))).toContain(emailed);
+    expect(card(request({ status: "refunded", refundedAt: sentAt, emailSentAt: null }))).not.toContain("We emailed");
+    expect(card(request({ status: "rejected", rejectionReason: "Used", emailSentAt: null }))).not.toContain(
+      "We emailed",
+    );
   });
 
   it("lists the returns in the order the server sends them (newest first)", () => {

@@ -642,6 +642,7 @@ export default function App() {
           notify={notify}
           onOpenInvoice={(invoiceId) => navigate("invoice", { id: invoiceId, customerId: user.id })}
           onShop={() => navigate("shop")}
+          onReturns={() => navigate("returns")}
           openProduct={openProduct}
           onReview={(line) => {
             setReviewTarget({ customerId: user.id, line });

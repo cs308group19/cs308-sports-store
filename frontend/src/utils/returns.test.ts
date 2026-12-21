@@ -8,6 +8,7 @@ import {
   lineRefundText,
   requestedMessage,
   RETURN_WORDING,
+  returnEmailNote,
   returnLineText,
   returnableLines,
   returnBadgeClass,
@@ -70,14 +71,14 @@ describe("returns", () => {
   };
 
   it.each([
-    [{ status: "requested" }, "Return pending", "Waiting for the store to receive it"],
+    [{ status: "requested" }, "Return pending", "Send the item back to RALLY. The refund is reviewed once the store receives it."],
     [{ status: "received" }, "Return received", "The store has it. The refund is being reviewed"],
     [
       { status: "refunded", refundedAt: "2026-12-05T10:00:00.000Z" },
       "Refunded",
       "$21.60 refunded on December 5, 2026",
     ],
-    [{ status: "rejected", rejectionReason: "Used" }, "Return rejected", "“Used”"],
+    [{ status: "rejected", rejectionReason: "Used" }, "Return rejected", "Reason from the store: Used"],
   ] as const)("words a return %o for the customer", (change, badge, line) => {
     const shown = { ...entry, ...change };
     expect(RETURN_WORDING[shown.status].badge).toBe(badge);
@@ -87,14 +88,23 @@ describe("returns", () => {
   it("says a received return waits while the rest of the order is on its way", () => {
     const received = { ...entry, status: "received" as const };
     expect(returnLineText(received, "processing")).toBe(
-      "The store has it. The refund will be approved once the rest of your order is delivered.",
+      "The store has it. The refund can be reviewed once the rest of your order is delivered.",
     );
     expect(returnLineText(received, "in_transit")).toBe(
-      "The store has it. The refund will be approved once the rest of your order is delivered.",
+      "The store has it. The refund can be reviewed once the rest of your order is delivered.",
     );
     expect(returnLineText(received, "delivered")).toBe("The store has it. The refund is being reviewed");
     // Only a received return waits; the other statuses keep their words.
-    expect(returnLineText({ ...entry, status: "requested" }, "processing")).toBe("Waiting for the store to receive it");
+    expect(returnLineText({ ...entry, status: "requested" }, "processing")).toBe("Send the item back to RALLY. The refund is reviewed once the store receives it.");
+  });
+
+  it("notes the email only for a decided return whose email was sent", () => {
+    const sentAt = "2026-12-05T10:00:05.000Z";
+    expect(returnEmailNote({ status: "refunded", emailSentAt: sentAt })).toBe("We emailed the details to you.");
+    expect(returnEmailNote({ status: "rejected", emailSentAt: sentAt })).toBe("We emailed the details to you.");
+    expect(returnEmailNote({ status: "refunded", emailSentAt: null })).toBeNull();
+    expect(returnEmailNote({ status: "rejected", emailSentAt: null })).toBeNull();
+    expect(returnEmailNote({ status: "received", emailSentAt: sentAt })).toBeNull();
   });
 
   it("words a rejection without a reason, and a refund without a date", () => {
@@ -200,6 +210,7 @@ describe("returns", () => {
         refundAmount: 21.6,
         refundedAt: null,
         rejectionReason: null,
+        emailSentAt: null,
       }),
     ).toBe("Return requested. If the store accepts it, $21.60 goes back to your card.");
   });

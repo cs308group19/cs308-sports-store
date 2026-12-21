@@ -58,6 +58,18 @@ const actions = (row: StaffReturn, confirming: "receive" | "approve" | "reject" 
 
 /** SCRUM-46. The sales manager's refund requests page. */
 describe("Refunds", () => {
+  it("puts the focus on Keep, the safe answer, in every confirm box", () => {
+    for (const [status, action] of [
+      ["requested", "receive"],
+      ["received", "approve"],
+      ["received", "reject"],
+    ] as const) {
+      const html = actions(request({ status }), action);
+      expect(html).toMatch(/<button[^>]*autofocus=""[^>]*>Keep<\/button>/);
+      expect(html.match(/autofocus/g)).toHaveLength(1);
+    }
+  });
+
   it("shows the buttons that fit each status", () => {
     expect(actions(request())).toContain("Mark received");
     expect(actions(request())).not.toContain("Approve refund");

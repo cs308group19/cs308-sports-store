@@ -40,6 +40,11 @@ describe("CancelOrderControl", () => {
     expect(html).not.toContain(">Cancel order</button>");
   });
 
+  it("puts the focus on Keep order, the safe answer", () => {
+    expect(render({ confirming: true })).toMatch(/<button[^>]*autofocus=""[^>]*>Keep order<\/button>/);
+    expect(render({ confirming: true }).match(/autofocus/g)).toHaveLength(1);
+  });
+
   it("disables both answers while the cancel is being sent", () => {
     const html = render({ confirming: true, busy: true });
     expect(html).toContain("Cancelling...");
@@ -94,7 +99,7 @@ describe("returns on the Orders page", () => {
       }),
     );
     expect(html).toContain('class="status return-badge red">Return rejected</span>');
-    expect(html).toContain("“Used”");
+    expect(html).toContain("Reason from the store: Used");
     expect(html).not.toContain("Refund for this item");
     expect(html).toContain("1 item · includes $1.60 tax · Ref. RET-1");
     expect(html).toContain("Returns closed on January 1, 2027");
@@ -124,7 +129,7 @@ describe("returns on the Orders page", () => {
       }),
     );
     expect(html).toContain('class="status return-badge orange-status">Return pending</span>');
-    expect(html).toContain("Waiting for the store to receive it");
+    expect(html).toContain("Send the item back to RALLY. The refund is reviewed once the store receives it.");
     expect(html).toContain("Refund for this item: $43.20");
     expect(html).toContain(
       '<small class="line-return-details">2 items · includes $3.20 tax · Ref. RET-BA3C0B357D40CDCA</small>',
@@ -155,7 +160,7 @@ describe("returns on the Orders page", () => {
         }),
       );
     expect(render("processing")).toContain(
-      "The store has it. The refund will be approved once the rest of your order is delivered.",
+      "The store has it. The refund can be reviewed once the rest of your order is delivered.",
     );
     expect(render("delivered")).toContain("The store has it. The refund is being reviewed");
   });
@@ -200,8 +205,10 @@ describe("returns on the Orders page", () => {
     expect(html.match(/<option/g)).toHaveLength(2);
     expect(html).toContain(">Request return</button>");
     expect(html).toContain(
-      "once the store receives the items and the whole order is delivered, and the sales manager approves the refund.",
+      "Refunds are the price you paid plus its share of the tax; delivery is not refunded. The sales manager decides once the store has the items back and the whole order is delivered.",
     );
+    // The heading can take the focus when the form opens (the effect itself is not unit-tested).
+    expect(html).toContain('<h3 tabindex="-1">Return items</h3>');
   });
 });
 
