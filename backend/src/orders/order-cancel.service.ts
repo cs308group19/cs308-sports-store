@@ -105,6 +105,7 @@ export class OrderCancelService {
           // productName and lineTotal are read only, for the email.
           select: {
             productId: true,
+            variantId: true,
             quantity: true,
             productName: true,
             lineTotal: true,
@@ -122,6 +123,11 @@ export class OrderCancelService {
           orderBy: { id: 'asc' },
           select: { status: true, cardBrand: true, cardLast4: true },
         });
+        // The answer reports the payment this cancel refunded. An older failed attempt of the same
+        // order must not hide it. When nothing was refunded, it reports the order's first payment
+        // row as it is (failed, pending or already refunded), or null when there is none.
+        const paymentStatus: PaymentStatus | null =
+          refundedPayments.count > 0 ? 'refunded' : (payment?.status ?? null);
 
         const { refundedCents, text } = cancelRefund(
           order.orderNumber,
@@ -172,7 +178,7 @@ export class OrderCancelService {
           status: 'cancelled',
           cancelledAt: now.toISOString(),
           refundedAmount: refundedCents / 100,
-          paymentStatus: payment?.status ?? null,
+          paymentStatus,
         };
         return { response, email };
       },

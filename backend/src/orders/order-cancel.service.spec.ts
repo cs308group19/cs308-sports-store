@@ -30,6 +30,7 @@ describe('OrderCancelService', () => {
       items: [
         {
           productId: 7n,
+          variantId: null,
           quantity: 2,
           unitPricePaid: '20.00',
           stock: 3,
@@ -37,6 +38,7 @@ describe('OrderCancelService', () => {
         },
         {
           productId: 4n,
+          variantId: null,
           quantity: 1,
           unitPricePaid: '15.50',
           stock: 0,
@@ -143,6 +145,29 @@ describe('OrderCancelService', () => {
     const email = customerEmail(content);
     expect(email.blocks.map(({ title }) => title)).toEqual(['BREAKDOWN']);
     expect(email.preheader).toBe(`Order RLY-TEST${orderId} is cancelled.`);
+  });
+
+  it('answers refunded when a failed attempt comes before the succeeded payment', async () => {
+    const { db, service, orderId } = setup();
+    const [paid] = db.tables.payments;
+    paid.status = 'failed';
+    db.tables.payments.push({
+      id: paid.id + 100n,
+      orderId,
+      status: 'succeeded',
+      amount: paid.amount,
+    });
+
+    const result = await service.cancel(OWNER, orderId, now);
+
+    expect(result).toMatchObject({
+      refundedAmount: 67.94,
+      paymentStatus: 'refunded',
+    });
+    expect(db.tables.payments.map(({ status }) => status)).toEqual([
+      'failed',
+      'refunded',
+    ]);
   });
 
   it('locks the order row before reading it', async () => {

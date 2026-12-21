@@ -92,6 +92,20 @@ describe('Pricing (e2e)', () => {
   const capturedNotices = vi.fn(
     async (): Promise<WishlistDiscountEmail[]> => [],
   );
+  const queryRaw = vi.fn(
+    async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
+    ): Promise<unknown[]> => {
+      if (strings.join('?').includes('FOR NO KEY UPDATE')) {
+        const joined = values[0] as { values?: bigint[] } | undefined;
+        return inIds({ id: { in: joined?.values ?? [] } })
+          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+          .map(({ id }) => ({ id }));
+      }
+      return capturedNotices();
+    },
+  );
   const markEmailed = vi.fn(async () => ({ count: 1 }));
   const sendMail = vi.fn();
   let inTransaction = false;
@@ -102,7 +116,7 @@ describe('Pricing (e2e)', () => {
       const before = rows.map((row) => ({ ...row }));
       inTransaction = true;
       try {
-        return await run({ product, $queryRaw: capturedNotices });
+        return await run({ product, $queryRaw: queryRaw });
       } catch (error) {
         rows = before;
         throw error;

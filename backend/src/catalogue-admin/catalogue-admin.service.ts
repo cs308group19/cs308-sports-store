@@ -117,36 +117,41 @@ export class CatalogueAdminService {
     await this.assertNewIdentifiers(input.sku, input.serialNumber);
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const [category] = await tx.$queryRaw<{ is_active: boolean }[]>`
-          SELECT is_active FROM public.categories WHERE id = ${categoryId} FOR SHARE`;
-        if (!category) throw new NotFoundException('Category not found.');
-        if (!category.is_active) {
-          throw new ConflictException(
-            'This category is archived. Choose an active category.',
-          );
-        }
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const [category] = await tx.$queryRaw<{ is_active: boolean }[]>`
+            SELECT is_active FROM public.categories WHERE id = ${categoryId} FOR SHARE`;
+          if (!category) throw new NotFoundException('Category not found.');
+          if (!category.is_active) {
+            throw new ConflictException(
+              'This category is archived. Choose an active category.',
+            );
+          }
 
-        const row = await tx.product.create({
-          data: {
-            sku: input.sku,
-            name: input.name,
-            model: input.model,
-            serialNumber: input.serialNumber,
-            description: input.description,
-            categoryId,
-            stockQuantity: input.stock,
-            price: input.price,
-            cost: input.cost ?? null,
-            warrantyStatus: input.warrantyStatus,
-            ...(input.warrantyTerm ? { warrantyTerm: input.warrantyTerm } : {}),
-            distributor: input.distributor,
-            imageUrl: input.imageUrl ?? null,
-          },
-          select: staffProductSelect,
-        });
-        return toStaffProduct(row);
-      });
+          const row = await tx.product.create({
+            data: {
+              sku: input.sku,
+              name: input.name,
+              model: input.model,
+              serialNumber: input.serialNumber,
+              description: input.description,
+              categoryId,
+              stockQuantity: input.stock,
+              price: input.price,
+              cost: input.cost ?? null,
+              warrantyStatus: input.warrantyStatus,
+              ...(input.warrantyTerm
+                ? { warrantyTerm: input.warrantyTerm }
+                : {}),
+              distributor: input.distributor,
+              imageUrl: input.imageUrl ?? null,
+            },
+            select: staffProductSelect,
+          });
+          return toStaffProduct(row);
+        },
+        { maxWait: 10_000, timeout: 15_000 },
+      );
     } catch (error) {
       // Another manager added the same ID or serial number at the same moment.
       if (isUniqueViolation(error)) {
@@ -293,33 +298,36 @@ export class CatalogueAdminService {
    * which waits for any product being added to it right now.
    */
   async archiveCategory(id: bigint): Promise<StaffCategory> {
-    return this.prisma.$transaction(async (tx) => {
-      const [category] = await tx.$queryRaw<{ id: bigint }[]>`
-        SELECT id FROM public.categories WHERE id = ${id} FOR UPDATE`;
-      if (!category) throw new NotFoundException('Category not found.');
+    return this.prisma.$transaction(
+      async (tx) => {
+        const [category] = await tx.$queryRaw<{ id: bigint }[]>`
+          SELECT id FROM public.categories WHERE id = ${id} FOR UPDATE`;
+        if (!category) throw new NotFoundException('Category not found.');
 
-      const activeProducts = await tx.product.count({
-        where: { categoryId: id, isActive: true },
-      });
-      if (activeProducts > 0) {
-        throw new ConflictException(
-          `This category still has ${activeProducts} active ${activeProducts === 1 ? 'product' : 'products'}. Archive them first.`,
-        );
-      }
+        const activeProducts = await tx.product.count({
+          where: { categoryId: id, isActive: true },
+        });
+        if (activeProducts > 0) {
+          throw new ConflictException(
+            `This category still has ${activeProducts} active ${activeProducts === 1 ? 'product' : 'products'}. Archive them first.`,
+          );
+        }
 
-      const row = await tx.category.update({
-        where: { id },
-        data: { isActive: false },
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-          description: true,
-          isActive: true,
-        },
-      });
-      return { ...row, id: catalogueId(row.id), activeProductCount: 0 };
-    });
+        const row = await tx.category.update({
+          where: { id },
+          data: { isActive: false },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            description: true,
+            isActive: true,
+          },
+        });
+        return { ...row, id: catalogueId(row.id), activeProductCount: 0 };
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
   }
 
   private async getProduct(id: bigint): Promise<StaffProduct> {
