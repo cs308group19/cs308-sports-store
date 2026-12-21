@@ -5385,3 +5385,32 @@ void test('two managers approve and reject the same received return at the same 
     }
   }
 });
+
+void test('approving a return and the first review of the same product at the same moment both succeed', async () => {
+  const salesManager = await supportUser('sales_manager');
+  for (const round of [1, 2, 3, 4, 5]) {
+    const { buyer, productId, order, orderItemId } = await deliveredPurchase(
+      `Approve review race ${round}`,
+      2,
+    );
+    const { body: created } = await askReturn(buyer, order.orderId, [[orderItemId, 1]]).expect(201);
+    await staffReturn(salesManager, created.id, 'received').expect(200);
+
+    // `then` sends each request now, so both are in flight together.
+    const [approved, reviewed] = await whileRowIsLocked('orders', order.orderId, () => [
+      staffReturn(salesManager, created.id, 'approve').then((response) => response),
+      submitReview(buyer, String(orderItemId), 5).then((response) => response),
+    ]);
+    assert.deepEqual(
+      [approved.status, reviewed.status],
+      [200, 201],
+      `round ${round}: approve ${approved.status}, review ${reviewed.status}`,
+    );
+    assert.deepEqual(await productStock(productId), { stock_quantity: 9, popularity: 2 });
+    const { reviews } = await one(
+      'SELECT count(*)::int AS reviews FROM public.reviews WHERE product_id = $1 AND user_id = $2',
+      [productId, buyer.id],
+    );
+    assert.equal(reviews, 1);
+  }
+});
