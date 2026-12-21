@@ -187,14 +187,20 @@ describe('Order cancel (e2e)', () => {
     },
   );
 
-  it('answers refunded when a failed attempt comes before the succeeded payment', async () => {
+  it('answers refunded and emails only the refunded card when a failed attempt comes first', async () => {
     const [paid] = db.tables.payments;
-    paid.status = 'failed';
+    Object.assign(paid, {
+      status: 'failed',
+      cardBrand: 'Visa',
+      cardLast4: '0005',
+    });
     db.tables.payments.push({
       id: paid.id + 100n,
       orderId,
       status: 'succeeded',
       amount: paid.amount,
+      cardBrand: 'Mastercard',
+      cardLast4: '4444',
     });
 
     const res = await cancel(orderId).set('Authorization', await as(OWNER));
@@ -210,9 +216,13 @@ describe('Order cancel (e2e)', () => {
       'refunded',
     ]);
     await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
-    const [{ text }] = sendMail.mock.calls[0];
-    expect(text).toMatch(/refund/i);
+    const [{ text, html }] = sendMail.mock.calls[0];
     expect(text).toContain('Total: $51.20');
+    for (const body of [text, html]) {
+      expect(body).toContain('Mastercard **** **** **** 4444');
+      expect(body).not.toContain('Visa');
+      expect(body).not.toContain('0005');
+    }
   });
 
   it('keeps the cancel when the email fails', async () => {

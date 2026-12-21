@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createReturnsDb } from '../../test/helpers/returns-db.js';
 import type { Env } from '../config/env.js';
 import { customerEmail } from '../mail/customer-emails.js';
+import { renderEmailHtml, renderEmailText } from '../mail/email-layout.js';
 import { CustomerNoticeMailer } from '../mail/customer-notice.mailer.js';
 import type { MailTransport } from '../mail/mail.transport.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -14,6 +15,7 @@ describe('OrderCancelService', () => {
   const OWNER = 'customer-1';
   const OTHER = 'customer-2';
   const now = new Date('2026-12-02T10:00:00Z');
+  const APP_URL = 'http://localhost:5173';
 
   function setup(
     order: Partial<
@@ -147,8 +149,9 @@ describe('OrderCancelService', () => {
     expect(email.preheader).toBe(`Order RLY-TEST${orderId} is cancelled.`);
   });
 
-  it('answers refunded when a failed attempt comes before the succeeded payment', async () => {
-    const { db, service, orderId } = setup();
+  it('answers refunded and emails only the refunded card when a failed attempt comes first', async () => {
+    const { db, service, enqueue, orderId } = setup();
+    // The first attempt (Visa 4242) failed; a second card was charged.
     const [paid] = db.tables.payments;
     paid.status = 'failed';
     db.tables.payments.push({
@@ -156,6 +159,8 @@ describe('OrderCancelService', () => {
       orderId,
       status: 'succeeded',
       amount: paid.amount,
+      cardBrand: 'Mastercard',
+      cardLast4: '4444',
     });
 
     const result = await service.cancel(OWNER, orderId, now);
@@ -168,6 +173,17 @@ describe('OrderCancelService', () => {
       'failed',
       'refunded',
     ]);
+    const [{ content }] = enqueue.mock.calls[0];
+    expect(content.card).toEqual({ brand: 'Mastercard', last4: '4444' });
+    const parts = customerEmail(content);
+    for (const body of [
+      renderEmailText(parts, APP_URL),
+      renderEmailHtml(parts, APP_URL),
+    ]) {
+      expect(body).toContain('Mastercard **** **** **** 4444');
+      expect(body).not.toContain('Visa');
+      expect(body).not.toContain('4242');
+    }
   });
 
   it('locks the order row before reading it', async () => {

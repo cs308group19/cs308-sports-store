@@ -113,21 +113,30 @@ export class OrderCancelService {
         });
         await this.stock.putBack(tx, items, { lowerPopularity: true });
 
+        // The succeeded payment this cancel refunds, read before the update below changes its
+        // status. The email shows only its card, never the card of an older failed attempt.
+        const refundedPayment = await tx.payment.findFirst({
+          where: { orderId, status: 'succeeded' },
+          orderBy: { id: 'asc' },
+          select: { cardBrand: true, cardLast4: true },
+        });
         // The payment is simulated, so the refund is recorded at once. The invoice stays.
         const refundedPayments = await tx.payment.updateMany({
           where: { orderId, status: 'succeeded' },
           data: { status: 'refunded' },
         });
-        const payment = await tx.payment.findFirst({
-          where: { orderId },
-          orderBy: { id: 'asc' },
-          select: { status: true, cardBrand: true, cardLast4: true },
-        });
         // The answer reports the payment this cancel refunded. An older failed attempt of the same
         // order must not hide it. When nothing was refunded, it reports the order's first payment
         // row as it is (failed, pending or already refunded), or null when there is none.
-        const paymentStatus: PaymentStatus | null =
-          refundedPayments.count > 0 ? 'refunded' : (payment?.status ?? null);
+        let paymentStatus: PaymentStatus | null = 'refunded';
+        if (refundedPayments.count === 0) {
+          const payment = await tx.payment.findFirst({
+            where: { orderId },
+            orderBy: { id: 'asc' },
+            select: { status: true },
+          });
+          paymentStatus = payment?.status ?? null;
+        }
 
         const { refundedCents, text } = cancelRefund(
           order.orderNumber,
@@ -158,7 +167,10 @@ export class OrderCancelService {
             orderNumber: order.orderNumber,
             fullName: customer.fullName,
             refunded: refundedPayments.count > 0,
-            card: { brand: payment?.cardBrand, last4: payment?.cardLast4 },
+            card: {
+              brand: refundedPayment?.cardBrand,
+              last4: refundedPayment?.cardLast4,
+            },
             cancelledAt: now.toISOString(),
             items: items.map((item) => ({
               productName: item.productName,

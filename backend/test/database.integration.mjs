@@ -4883,6 +4883,20 @@ void test('a failed attempt before the succeeded payment: the cancel refunds the
   );
   assert.deepEqual(payments.rows.map(({ status }) => status), ['failed', 'refunded']);
   assert.deepEqual(await productStock(product), { stock_quantity: 5, popularity: 0 });
+
+  // The email shows only the card that was refunded, never the failed attempt's card.
+  const notification = await one(
+    'SELECT id FROM public.notifications WHERE order_id = $1 AND user_id = $2',
+    [order.orderId, buyer.id],
+  );
+  await waitForOrderEmail(notification.id);
+  const sent = orderEmails.filter(({ to }) => to === buyer.email);
+  assert.equal(sent.length, 1);
+  for (const body of [sent[0].text, sent[0].html]) {
+    assert.ok(body.includes('Mastercard **** **** **** 4444'));
+    assert.ok(!body.includes('Visa'));
+    assert.ok(!body.includes('**** 0002'));
+  }
 });
 
 for (const [breakage, breakPayment] of [
