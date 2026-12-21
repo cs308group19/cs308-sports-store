@@ -12,9 +12,9 @@ import {
 describe('email layout', () => {
   const appUrl = 'https://shop.rally.test';
   const parts: EmailParts = {
-    subject: 'Your refund for return RET-1 has been processed',
+    subject: 'Your refund for return RET-1 has been approved',
     preheader: '$59.40 is refunded for return RET-1.',
-    heading: 'REFUNDED',
+    heading: 'REFUND APPROVED',
     reference: 'Return No. RET-1 · Order No. RLY-9',
     greeting: 'Hello Jamie,',
     paragraphs: [
@@ -134,7 +134,7 @@ describe('email layout', () => {
       [
         'RALLY',
         '',
-        'REFUNDED',
+        'REFUND APPROVED',
         'Return No. RET-1 · Order No. RLY-9',
         '',
         'Hello Jamie,',

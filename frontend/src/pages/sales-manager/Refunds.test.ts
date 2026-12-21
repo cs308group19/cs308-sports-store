@@ -157,4 +157,27 @@ describe("Refunds", () => {
     expect(firstLater).not.toContain("Sending email…");
     expect(secondLater).toContain("Sending email…");
   });
+
+  const rowHtml = (props: Partial<Parameters<typeof RefundRow>[0]>) =>
+    renderToStaticMarkup(
+      createElement(
+        "table",
+        null,
+        createElement("tbody", null, createElement(RefundRow, { row: request(), actions: null, ...props })),
+      ),
+    );
+
+  it("shows Sending email… for a request just approved", () => {
+    const html = rowHtml({ row: request({ status: "refunded", emailSentAt: null }), justDecided: true });
+    expect(html).toContain("Refunded");
+    expect(html).toContain("Sending email…");
+  });
+
+  it("keeps a failed action's message in the row as an alert", () => {
+    const html = rowHtml({ error: "This return was rejected, so it can no longer change." });
+    expect(html).toContain(
+      '<p role="alert" class="return-form-error">This return was rejected, so it can no longer change.</p>',
+    );
+    expect(rowHtml({})).not.toContain('role="alert"');
+  });
 });

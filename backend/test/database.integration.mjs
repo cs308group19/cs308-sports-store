@@ -226,7 +226,7 @@ before(async () => {
         }
         if (
           /^Your RALLY order RLY-[0-9A-F]+ has been cancelled$/.test(message.subject) ||
-          /^Your refund for return RET-[0-9A-F]+ has been processed$/.test(message.subject) ||
+          /^Your refund for return RET-[0-9A-F]+ has been approved$/.test(message.subject) ||
           /^Update on your return request RET-[0-9A-F]+$/.test(message.subject)
         ) {
           const to = message.to.address;
@@ -5130,7 +5130,7 @@ void test('a product bought at a discount is refunded at the price paid after th
   await waitForRefundEmail(refund.id);
   const sent = orderEmails.filter(({ to }) => to === buyer.email);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].subject, `Your refund for return ${created.returnNumber} has been processed`);
+  assert.equal(sent[0].subject, `Your refund for return ${created.returnNumber} has been approved`);
   assert.ok(sent[0].text.includes('Total: $86.40'));
   assert.ok(sent[0].text.includes('Tax: $6.40'));
   assert.ok(sent[0].html.includes('$86.40'));

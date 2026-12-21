@@ -13,6 +13,7 @@ import {
   quietReloadAllowed,
   refundActions,
   sendingEmailIds,
+  tabAfterAction,
 } from "./refunds";
 
 const row = (overrides: Partial<StaffReturn> = {}): StaffReturn => ({
@@ -153,5 +154,19 @@ describe("refund page rules", () => {
       // Approve is not possible on a request that is only requested.
       expect(confirmStillOpen(open, [row({ id: "5", status: "requested" })], "all")).toBeNull();
     });
+  });
+
+  it("moves to the tab of the new status after an approve or reject, except on All", () => {
+    expect(tabAfterAction("received", "refunded")).toBe("refunded");
+    expect(tabAfterAction("requested", "rejected")).toBe("rejected");
+    expect(tabAfterAction("received", "rejected")).toBe("rejected");
+    expect(tabAfterAction("all", "refunded")).toBe("all");
+  });
+
+  it("keeps a request with a failed action's message in view, even in another tab", () => {
+    const rows = [row({ id: "5", status: "rejected" }), row({ id: "6", status: "received" })];
+    expect(filterReturns(rows, "received").map(({ id }) => id)).toEqual(["6"]);
+    expect(filterReturns(rows, "received", "5").map(({ id }) => id)).toEqual(["5", "6"]);
+    expect(filterReturns(rows, "all", "5").map(({ id }) => id)).toEqual(["5", "6"]);
   });
 });

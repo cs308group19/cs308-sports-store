@@ -38,8 +38,20 @@ export function returnStatusClass(status: ReturnStatus): string {
   return "orange-status";
 }
 
-export function filterReturns(rows: StaffReturn[], tab: RefundTab): StaffReturn[] {
-  return tab === "all" ? rows : rows.filter((row) => row.status === tab);
+/**
+ * The requests of the selected tab. `keepId` is a request whose failed action's message is showing:
+ * it stays in view even if a reload moved it to another tab, so the manager can read why.
+ */
+export function filterReturns(rows: StaffReturn[], tab: RefundTab, keepId?: string): StaffReturn[] {
+  return tab === "all" ? rows : rows.filter((row) => row.status === tab || row.id === keepId);
+}
+
+/**
+ * The tab to show after an approve or reject: the one of the request's new status, so it stays in
+ * view with its "Sending email…" line. The All tab already shows it.
+ */
+export function tabAfterAction(tab: RefundTab, savedStatus: StaffReturn["status"]): RefundTab {
+  return tab === "all" ? tab : savedStatus;
 }
 
 export function countByTab(rows: StaffReturn[]): Record<RefundTab, number> {

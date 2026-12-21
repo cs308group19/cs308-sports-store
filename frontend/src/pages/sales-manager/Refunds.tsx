@@ -36,6 +36,7 @@ import {
   RETURN_STATUS_LABEL,
   returnStatusClass,
   sendingEmailIds,
+  tabAfterAction,
   WAITING_FOR_DELIVERY,
 } from "../../utils/refunds";
 import { createNewestLoader } from "../../utils/newestLoad";
@@ -125,10 +126,13 @@ export function RefundRow({
   row,
   actions,
   justDecided = false,
+  error = null,
 }: {
   row: StaffReturn;
   actions: React.ReactNode;
   justDecided?: boolean;
+  /** Why the last action on this request failed; shown until the next action on it. */
+  error?: string | null;
 }) {
   const decision = decisionLine(row);
   const email = emailLine(row, justDecided);
@@ -175,7 +179,14 @@ export function RefundRow({
         {row.rejectionReason && <small className="refund-meta">“{row.rejectionReason}”</small>}
         {email && <small className="refund-meta">{email}</small>}
       </td>
-      <td>{actions}</td>
+      <td>
+        {actions}
+        {error && (
+          <p role="alert" className="return-form-error">
+            {error}
+          </p>
+        )}
+      </td>
     </tr>
   );
 }
@@ -196,6 +207,8 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
   } | null>(null);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
+  /** The request whose last action failed, and why. Cleared by the next action on it or a tab click. */
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   /** Requests just approved or rejected whose email had not gone out yet: id → decision time. */
   const [decidedAt, setDecidedAt] = useState<Record<string, number>>({});
   /** The pending email checks of each of those requests. */
@@ -316,10 +329,20 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
       if (mounted.current) {
         notify(doneMessage(saved));
         checkEmailSoon(saved);
+        if (action !== "receive") {
+          // The row keeps its place on screen: show the saved row at once, in the tab of its new
+          // status. "Mark received" keeps the tab, so the Requested list can be worked through.
+          setRows((current) => current.map((one) => (one.id === saved.id ? saved : one)));
+          setTab((current) => tabAfterAction(current, saved.status));
+        }
       }
     } catch (error) {
-      // A 409 says why (for example someone else has just approved it).
-      if (mounted.current) notify(refundErrorMessage(error, "Could not save the change. Please try again."));
+      // A 409 says why (for example someone else has just approved it). It also stays in the row.
+      const message = refundErrorMessage(error, "Could not save the change. Please try again.");
+      if (mounted.current) {
+        setRowError({ id: row.id, message });
+        notify(message);
+      }
     } finally {
       if (mounted.current) {
         setSaving(null);
@@ -331,7 +354,7 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
   }
 
   const counts = countByTab(rows);
-  const visible = filterReturns(rows, tab);
+  const visible = filterReturns(rows, tab, rowError?.id);
   const sendingIds = sendingEmailIds(decidedAt, Date.now());
 
   return (
@@ -352,7 +375,10 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
                   role="tab"
                   aria-selected={tab === key}
                   className={tab === key ? "active" : ""}
-                  onClick={() => setTab(key)}
+                  onClick={() => {
+                    setRowError(null);
+                    setTab(key);
+                  }}
                 >
                   {label} ({counts[key]})
                 </button>
@@ -397,6 +423,7 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
                       key={row.id}
                       row={row}
                       justDecided={sendingIds.includes(row.id)}
+                      error={rowError?.id === row.id ? rowError.message : null}
                       actions={
                         <RefundActions
                           row={row}
@@ -404,6 +431,7 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
                           reason={reason}
                           busy={saving === row.id}
                           onAsk={(action) => {
+                            if (rowError?.id === row.id) setRowError(null);
                             setReason("");
                             setConfirming({ id: row.id, action });
                           }}

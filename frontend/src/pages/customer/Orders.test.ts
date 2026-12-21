@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { OrderHistoryLine } from "../../types/orderHistory";
 import { canCancel, canReview } from "../../utils/orderActions";
 import { canReturn } from "../../utils/returns";
-import { CancelOrderControl, LineReturns } from "./Orders";
+import { CancelOrderControl, LineDeliveredLabel, LineReturns, OrderActionError, OrderActionNote } from "./Orders";
 import { ReturnForm } from "./ReturnForm";
 
 /** SCRUM-44. The Orders page offers a cancel only for a cancellable order, and asks first. */
@@ -202,5 +202,46 @@ describe("returns on the Orders page", () => {
     expect(html).toContain(
       "once the store receives the items and the whole order is delivered, and the sales manager approves the refund.",
     );
+  });
+});
+
+/** SCRUM-44. A failed cancel keeps its reason on screen, and a partly shipped order says why it cannot be cancelled. */
+describe("the order's action note", () => {
+  const note = (order: { status: "processing" | "in_transit" | "delivered" | "cancelled"; cancellable: boolean }, error: string | null) =>
+    renderToStaticMarkup(createElement(OrderActionNote, { order, error }));
+  const shipped = "This order can no longer be cancelled because an item has already shipped.";
+
+  it("shows a failed action's reason as an alert", () => {
+    expect(renderToStaticMarkup(createElement(OrderActionError, { message: "An item has just shipped." }))).toBe(
+      '<p role="alert" class="return-form-error">An item has just shipped.</p>',
+    );
+  });
+
+  it("says why a processing order has no Cancel order", () => {
+    expect(note({ status: "processing", cancellable: false }, null)).toBe(
+      `<small class="order-cancel-blocked">${shipped}</small>`,
+    );
+  });
+
+  it("shows only the error when a cancel just failed on that order", () => {
+    const html = note({ status: "processing", cancellable: false }, "An item has just shipped.");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("An item has just shipped.");
+    expect(html).not.toContain(shipped);
+  });
+
+  it("says nothing for a cancellable order, or one that is no longer processing", () => {
+    expect(note({ status: "processing", cancellable: true }, null)).toBe("");
+    expect(note({ status: "in_transit", cancellable: false }, null)).toBe("");
+    expect(note({ status: "delivered", cancellable: false }, null)).toBe("");
+  });
+
+  it("labels a line Delivered only while the rest of the order is on its way", () => {
+    const label = (status: "processing" | "in_transit" | "delivered" | "cancelled", delivered: boolean) =>
+      renderToStaticMarkup(createElement(LineDeliveredLabel, { order: { status }, line: { delivered } }));
+    expect(label("processing", true)).toBe('<span class="status green line-delivered">Delivered</span>');
+    expect(label("in_transit", true)).toContain(">Delivered<");
+    expect(label("delivered", true)).toBe("");
+    expect(label("processing", false)).toBe("");
   });
 });

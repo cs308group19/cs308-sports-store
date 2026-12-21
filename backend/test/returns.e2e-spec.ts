@@ -471,7 +471,7 @@ describe('Returns and refunds (e2e)', () => {
         address: 'owner@example.invalid',
       });
       expect(message.subject).toMatch(
-        /^Your refund for return RET-[0-9A-F]+ has been processed$/,
+        /^Your refund for return RET-[0-9A-F]+ has been approved$/,
       );
       expect(message.text).toContain('Ball × 1: $20.00');
       expect(message.text).toContain('Tax: $1.60');

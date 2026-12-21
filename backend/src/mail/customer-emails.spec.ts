@@ -155,13 +155,13 @@ describe('customer emails', () => {
   it('writes the refund email with the same amounts as the refund', () => {
     const email = refundEmail(refund);
     expect(email).toMatchObject({
-      subject: 'Your refund for return RET-BA3C has been processed',
+      subject: 'Your refund for return RET-BA3C has been approved',
       preheader: '$59.40 is refunded for return RET-BA3C.',
-      heading: 'REFUNDED',
+      heading: 'REFUND APPROVED',
       reference: 'Return No. RET-BA3C · Order No. RLY-7F3A',
       greeting: 'Hello Jamie,',
       paragraphs: [
-        'We have received the items you returned and refunded $59.40 on your order RLY-7F3A. You can see the details below.',
+        'Your refund has been approved. We have received the items you returned and refunded $59.40 to the card you paid with for order RLY-7F3A.',
       ],
       note: 'The amount goes back to the card you paid with. Banks can take up to 14 days to show it.',
     });
@@ -218,7 +218,7 @@ describe('customer emails', () => {
 
   it('builds the email for each kind of data', () => {
     expect(customerEmail(cancel).heading).toBe('ORDER CANCELLED');
-    expect(customerEmail(refund).heading).toBe('REFUNDED');
+    expect(customerEmail(refund).heading).toBe('REFUND APPROVED');
   });
 
   it('dates the refund in Istanbul, whatever the server time zone', () => {

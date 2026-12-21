@@ -248,7 +248,7 @@ it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and re
    order's payment for the email.
 
 After the commit, `CustomerNoticeMailer` builds and sends the refund email ("Your refund for
-return RET-... has been processed") with the same amounts, then sets `Refund.notifiedAt`.
+return RET-... has been approved") with the same amounts, then sets `Refund.notifiedAt`.
 
 #### Why only paid orders are refunded, and why reject stays possible
 
@@ -332,7 +332,7 @@ message, and the list is loaded again after every action.
 
 The cancel, refund and rejection emails look like a large store's order emails: black on white,
 plenty of white space, no colours, images or buttons. Top to bottom: the RALLY wordmark, a small
-heading in capitals (ORDER CANCELLED, REFUNDED, RETURN REJECTED), the order or return number,
+heading in capitals (ORDER CANCELLED, REFUND APPROVED, RETURN REJECTED), the order or return number,
 "Hello Jamie," with one or two sentences, a muted note, a REFUND block (card, date, total), a
 BREAKDOWN block (each product, delivery, tax, total) or a REASON block, "Thank you, RALLY", and a
 small footer with links to My orders, My returns and Help.

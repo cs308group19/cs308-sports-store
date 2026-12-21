@@ -201,13 +201,13 @@ export function refundEmail(data: RefundEmailData): EmailParts {
   );
   const total = formatCents(totalCents);
   return {
-    subject: `Your refund for return ${data.returnNumber} has been processed`,
+    subject: `Your refund for return ${data.returnNumber} has been approved`,
     preheader: `${total} is refunded for return ${data.returnNumber}.`,
-    heading: 'REFUNDED',
+    heading: 'REFUND APPROVED',
     reference: `Return No. ${data.returnNumber} · Order No. ${data.orderNumber}`,
     greeting: greeting(data.fullName),
     paragraphs: [
-      `We have received the items you returned and refunded ${total} on your order ${data.orderNumber}. You can see the details below.`,
+      `Your refund has been approved. We have received the items you returned and refunded ${total} to the card you paid with for order ${data.orderNumber}.`,
     ],
     note: REFUND_NOTE,
     blocks: [

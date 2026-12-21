@@ -36,3 +36,21 @@ export function canReview(
   if (order.status === "cancelled" || !line.delivered) return false;
   return !(line.review?.hasComment ?? Boolean(line.review?.commentStatus));
 }
+
+export const CANCEL_BLOCKED_TEXT = "This order can no longer be cancelled because an item has already shipped.";
+
+/**
+ * Why a "Processing" order shows no "Cancel order": one of its items has already shipped (the order
+ * shows its least advanced delivery, so it can still say processing). Null otherwise.
+ */
+export function cancelBlockedText(order: Pick<OrderHistoryItem, "status" | "cancellable">): string | null {
+  return order.status === "processing" && !order.cancellable ? CANCEL_BLOCKED_TEXT : null;
+}
+
+/** A line that has arrived while the rest of the order is still on its way. */
+export function deliveredBeforeOrder(
+  order: Pick<OrderHistoryItem, "status">,
+  line: Pick<OrderHistoryLine, "delivered">,
+): boolean {
+  return order.status !== "delivered" && order.status !== "cancelled" && line.delivered;
+}

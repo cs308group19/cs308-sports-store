@@ -16,7 +16,14 @@ import {
 } from "../../services/orderApi";
 import { formatInvoiceDate } from "../../utils/invoiceFormat";
 import { requestReturn } from "../../services/returnApi";
-import { cancelledMessage, cancelQuestion, canCancel, canReview } from "../../utils/orderActions";
+import {
+  cancelBlockedText,
+  cancelledMessage,
+  cancelQuestion,
+  canCancel,
+  canReview,
+  deliveredBeforeOrder,
+} from "../../utils/orderActions";
 import {
   buildReturnRequest,
   canReturn,
@@ -82,6 +89,46 @@ export function CancelOrderControl({
 }
 
 /**
+ * The reason a cancel of this order failed (for example "an item has just shipped"). It stays on
+ * the page, outside CancelOrderControl, which disappears once the order cannot be cancelled.
+ */
+export function OrderActionError({ message }: { message: string }) {
+  return (
+    <p role="alert" className="return-form-error">
+      {message}
+    </p>
+  );
+}
+
+/**
+ * Under the order's buttons: a failed cancel's reason, or else why a "Processing" order has no
+ * "Cancel order" (an item has already shipped). Only one of them, the error first.
+ */
+export function OrderActionNote({
+  order,
+  error,
+}: {
+  order: Pick<OrderHistoryItem, "status" | "cancellable">;
+  error: string | null;
+}) {
+  if (error) return <OrderActionError message={error} />;
+  const blocked = cancelBlockedText(order);
+  return blocked ? <small className="order-cancel-blocked">{blocked}</small> : null;
+}
+
+/** "Delivered" on a line that has arrived while the rest of the order is still on its way. */
+export function LineDeliveredLabel({
+  order,
+  line,
+}: {
+  order: Pick<OrderHistoryItem, "status">;
+  line: Pick<OrderHistoryLine, "delivered">;
+}) {
+  if (!deliveredBeforeOrder(order, line)) return null;
+  return <span className="status green line-delivered">Delivered</span>;
+}
+
+/**
  * SCRUM-45. Under a product: one block per return (badge, what happens next, this item's refund
  * and a small reference), or that returns are closed. The amounts are this line's part of the return.
  */
@@ -136,6 +183,10 @@ export function Orders({
   /** The order waiting for "Yes, cancel order", and the one being cancelled. */
   const [confirming, setConfirming] = useState<OrderHistoryItem["id"] | null>(null);
   const [cancelling, setCancelling] = useState<OrderHistoryItem["id"] | null>(null);
+  /** The order whose cancel failed, and why. Cleared by the next Cancel order or Return click. */
+  const [actionError, setActionError] = useState<{ orderId: OrderHistoryItem["id"]; message: string } | null>(
+    null,
+  );
   /** SCRUM-45. The order whose return form is open, what is typed in it, and whether it is being sent. */
   const [returning, setReturning] = useState<{
     orderId: OrderHistoryItem["id"];
@@ -187,8 +238,12 @@ export function Orders({
       );
       notify(cancelledMessage(result));
     } catch (caught) {
-      // A 409 explains why (for example an item has just shipped).
-      if (mounted.current) notify(orderErrorMessage(caught));
+      // A 409 explains why (for example an item has just shipped). It stays on the order too.
+      const message = orderErrorMessage(caught);
+      if (mounted.current) {
+        setActionError({ orderId: order.id, message });
+        notify(message);
+      }
     } finally {
       if (mounted.current) {
         setConfirming(null);
@@ -199,6 +254,7 @@ export function Orders({
   }
 
   function openReturn(order: OrderHistoryItem, line: OrderHistoryLine) {
+    setActionError(null);
     setReturning((current) =>
       current?.orderId === order.id
         ? { ...current, draft: { ...current.draft, chosen: { ...current.draft.chosen, [String(line.id)]: "1" } } }
@@ -323,6 +379,7 @@ export function Orders({
                           {money(line.lineTotal)}
                         </small>
                         <DiscountDetails listPrice={line.unitListPrice} discountRate={line.discountRate} />
+                        <LineDeliveredLabel order={order} line={line} />
                         {line.review && (
                           <small>
                             Your rating: {line.review.rating}/5
@@ -379,9 +436,16 @@ export function Orders({
                   order={order}
                   confirming={confirming === order.id}
                   busy={cancelling === order.id}
-                  onAsk={() => setConfirming(order.id)}
+                  onAsk={() => {
+                    setActionError(null);
+                    setConfirming(order.id);
+                  }}
                   onConfirm={() => void cancel(order)}
                   onKeep={() => setConfirming(null)}
+                />
+                <OrderActionNote
+                  order={order}
+                  error={actionError?.orderId === order.id ? actionError.message : null}
                 />
               </div>
             </article>

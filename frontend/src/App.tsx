@@ -373,7 +373,8 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), duration);
   };
 
-  const notify = (message: string) => showToast({ message });
+  // Long messages (a reason from the server) stay longer: about 60 ms per character, at least 2.5 s.
+  const notify = (message: string) => showToast({ message }, Math.max(2500, message.length * 60));
 
   // Load the cart on page load and after login, after any pending guest writes.
   useEffect(() => {
