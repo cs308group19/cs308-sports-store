@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { StaffReturn } from "../../types/returns";
+import { sendingEmailIds } from "../../utils/refunds";
 import { RefundActions, RefundRow } from "./Refunds";
 
 const request = (overrides: Partial<StaffReturn> = {}): StaffReturn => ({
@@ -132,18 +133,28 @@ describe("Refunds", () => {
     expect(html).toContain("Email sent 5 Dec 2026, 10:01");
   });
 
-  it("says the email is being sent right after the decision, and not sent later", () => {
-    const decided = request({ status: "refunded", resolvedBy: "Sam Sales", emailSentAt: null });
-    const row = (justDecided: boolean) =>
-      renderToStaticMarkup(
-        createElement(
-          "table",
-          null,
-          createElement("tbody", null, createElement(RefundRow, { row: decided, actions: null, justDecided })),
+  it("says the email is being sent for 30 s after each decision, for two rows decided 1 s apart", () => {
+    const first = request({ id: "5", status: "refunded", resolvedBy: "Sam Sales", emailSentAt: null });
+    const second = request({ id: "6", status: "rejected", resolvedBy: "Sam Sales", emailSentAt: null });
+    const decidedAt = { "5": 100_000, "6": 101_000 };
+    const table = (now: number) => {
+      const ids = sendingEmailIds(decidedAt, now);
+      return [first, second].map((row) =>
+        renderToStaticMarkup(
+          createElement(
+            "table",
+            null,
+            createElement("tbody", null, createElement(RefundRow, { row, actions: null, justDecided: ids.includes(row.id) })),
+          ),
         ),
       );
-    expect(row(true)).toContain("Sending email…");
-    expect(row(false)).toContain("Email not sent");
-    expect(row(false)).not.toContain("Sending email…");
+    };
+    const [firstSoon, secondSoon] = table(129_000);
+    expect(firstSoon).toContain("Sending email…");
+    expect(secondSoon).toContain("Sending email…");
+    const [firstLater, secondLater] = table(130_500);
+    expect(firstLater).toContain("Email not sent");
+    expect(firstLater).not.toContain("Sending email…");
+    expect(secondLater).toContain("Sending email…");
   });
 });

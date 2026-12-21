@@ -3,6 +3,7 @@ import type { StaffReturn } from "../types/returns";
 import {
   approveBlocked,
   confirmQuestion,
+  confirmStillOpen,
   countByTab,
   decisionLine,
   doneMessage,
@@ -11,6 +12,7 @@ import {
   filterReturns,
   quietReloadAllowed,
   refundActions,
+  sendingEmailIds,
 } from "./refunds";
 
 const row = (overrides: Partial<StaffReturn> = {}): StaffReturn => ({
@@ -114,5 +116,42 @@ describe("refund page rules", () => {
     expect(quietReloadAllowed({ hidden: true, confirming: false, saving: false })).toBe(false);
     expect(quietReloadAllowed({ hidden: false, confirming: true, saving: false })).toBe(false);
     expect(quietReloadAllowed({ hidden: false, confirming: false, saving: true })).toBe(false);
+  });
+
+  it("keeps Sending email… for each decided request for 30 seconds, rows decided 1 second apart included", () => {
+    const decidedAt = { "5": 100_000, "6": 101_000 };
+    expect(sendingEmailIds(decidedAt, 100_000)).toEqual(["5", "6"]);
+    expect(sendingEmailIds(decidedAt, 102_000)).toEqual(["5", "6"]);
+    // Deciding the second row does not drop the first one.
+    expect(sendingEmailIds(decidedAt, 129_999)).toEqual(["5", "6"]);
+    expect(sendingEmailIds(decidedAt, 130_000)).toEqual(["6"]);
+    expect(sendingEmailIds(decidedAt, 131_000)).toEqual([]);
+    expect(sendingEmailIds({}, 100_000)).toEqual([]);
+  });
+
+  describe("confirmStillOpen", () => {
+    const open = { id: "5", action: "approve" as const };
+    const received = row({ id: "5", status: "received" });
+
+    it("keeps a box whose request is still in the tab and still allows the action", () => {
+      expect(confirmStillOpen(open, [received], "received")).toBe(open);
+      expect(confirmStillOpen(open, [received], "all")).toBe(open);
+      expect(confirmStillOpen(null, [received], "received")).toBeNull();
+    });
+
+    it("closes the box when the request is gone", () => {
+      expect(confirmStillOpen(open, [row({ id: "6", status: "received" })], "received")).toBeNull();
+    });
+
+    it("closes the box when the request is not in the selected tab", () => {
+      expect(confirmStillOpen(open, [received], "requested")).toBeNull();
+    });
+
+    it("closes the box when the status no longer allows the action", () => {
+      // Someone else approved it while the box was open: refunded allows no action.
+      expect(confirmStillOpen(open, [row({ id: "5", status: "refunded" })], "all")).toBeNull();
+      // Approve is not possible on a request that is only requested.
+      expect(confirmStillOpen(open, [row({ id: "5", status: "requested" })], "all")).toBeNull();
+    });
   });
 });

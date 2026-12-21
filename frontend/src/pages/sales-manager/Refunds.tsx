@@ -17,10 +17,12 @@ import {
   approveBlocked,
   CONFIRM_LABEL,
   confirmQuestion,
+  confirmStillOpen,
   countByTab,
   decisionLine,
   doneMessage,
-  EMAIL_CHECK_MS,
+  EMAIL_CHECKS_MS,
+  EMAIL_SENDING_MS,
   emailLine,
   emailStillSending,
   filterReturns,
@@ -33,6 +35,7 @@ import {
   quietReloadAllowed,
   RETURN_STATUS_LABEL,
   returnStatusClass,
+  sendingEmailIds,
   WAITING_FOR_DELIVERY,
 } from "../../utils/refunds";
 import { createNewestLoader } from "../../utils/newestLoad";
@@ -115,7 +118,8 @@ export function RefundActions({
 
 /**
  * One request: customer, order, the returned items with the price paid, amounts and status.
- * `justDecided` is true for the request the manager has just approved or rejected.
+ * `justDecided` is true while the request's email may still be on its way (up to 30 s after the
+ * manager approved or rejected it).
  */
 export function RefundRow({
   row,
@@ -192,16 +196,19 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
   } | null>(null);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
-  /** The request just approved or rejected whose email had not gone out when the server answered. */
-  const [justDecided, setJustDecided] = useState<string | null>(null);
-  const emailCheck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Requests just approved or rejected whose email had not gone out yet: id → decision time. */
+  const [decidedAt, setDecidedAt] = useState<Record<string, number>>({});
+  /** The pending email checks of each of those requests. */
+  const emailChecks = useRef(new Map<string, ReturnType<typeof setTimeout>[]>());
   const mounted = useRef(false);
 
   useLayoutEffect(() => {
     mounted.current = true;
+    const checks = emailChecks.current;
     return () => {
       mounted.current = false;
-      clearTimeout(emailCheck.current);
+      for (const timers of checks.values()) timers.forEach(clearTimeout);
+      checks.clear();
     };
   }, []);
 
@@ -262,15 +269,39 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
     return () => clearInterval(timer);
   }, [isConfirming, isSaving, load]);
 
-  /** The email goes out just after the answer: show "Sending email…", then look again in 2 s. */
+  // A confirm box whose request moved (another tab, or someone else decided it) closes, so the quiet
+  // reload starts again and the row shows the buttons of its new status.
+  useEffect(() => {
+    if (confirming && !confirmStillOpen(confirming, rows, tab)) {
+      setConfirming(null);
+      setReason("");
+    }
+  }, [rows, tab, confirming]);
+
+  /**
+   * The email goes out just after the answer and the mail server can be slow: show "Sending email…"
+   * and check again quietly at 2, 5, 10 and 20 s. These checks run even while a confirm box is open
+   * on another row. The last check at 30 s also ends "Sending email…" for this request.
+   */
   function checkEmailSoon(saved: StaffReturn) {
     if (!emailStillSending(saved)) return;
-    setJustDecided(saved.id);
-    clearTimeout(emailCheck.current);
-    emailCheck.current = setTimeout(async () => {
-      await load({ quiet: true });
-      if (mounted.current) setJustDecided(null);
-    }, EMAIL_CHECK_MS);
+    const id = saved.id;
+    setDecidedAt((previous) => ({ ...previous, [id]: Date.now() }));
+    emailChecks.current.get(id)?.forEach(clearTimeout);
+    const timers = EMAIL_CHECKS_MS.map((ms) => setTimeout(() => void load({ quiet: true }), ms));
+    timers.push(
+      setTimeout(async () => {
+        try {
+          await load({ quiet: true });
+        } finally {
+          emailChecks.current.delete(id);
+          if (mounted.current) {
+            setDecidedAt(({ [id]: _done, ...others }) => others);
+          }
+        }
+      }, EMAIL_SENDING_MS),
+    );
+    emailChecks.current.set(id, timers);
   }
 
   async function run(row: StaffReturn, action: RefundAction) {
@@ -301,6 +332,7 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
 
   const counts = countByTab(rows);
   const visible = filterReturns(rows, tab);
+  const sendingIds = sendingEmailIds(decidedAt, Date.now());
 
   return (
     <DashboardShell eyebrow="Returns & refunds" title="Refund requests">
@@ -364,7 +396,7 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
                     <RefundRow
                       key={row.id}
                       row={row}
-                      justDecided={justDecided === row.id}
+                      justDecided={sendingIds.includes(row.id)}
                       actions={
                         <RefundActions
                           row={row}

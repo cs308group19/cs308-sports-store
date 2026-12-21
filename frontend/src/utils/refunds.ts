@@ -139,9 +139,23 @@ export function emailStillSending(saved: Pick<StaffReturn, "status" | "emailSent
   return (saved.status === "refunded" || saved.status === "rejected") && saved.emailSentAt === null;
 }
 
-/** How often the Refund requests page reloads quietly, and when it checks a new email again. */
+/** How often the Refund requests page reloads quietly. */
 export const REFUNDS_REFRESH_MS = 10_000;
-export const EMAIL_CHECK_MS = 2_000;
+
+/**
+ * After an approve or reject, the page checks again quietly at these times (ms after the decision)
+ * whether the email went out. The mail server can be slow, so it keeps showing "Sending email…"
+ * until the email is recorded or EMAIL_SENDING_MS have passed; only then "Email not sent".
+ */
+export const EMAIL_CHECKS_MS = [2_000, 5_000, 10_000, 20_000];
+export const EMAIL_SENDING_MS = 30_000;
+
+/** The requests decided less than EMAIL_SENDING_MS ago (`decidedAt`: id → decision time in ms). */
+export function sendingEmailIds(decidedAt: Record<string, number>, now: number): string[] {
+  return Object.entries(decidedAt)
+    .filter(([, at]) => now - at < EMAIL_SENDING_MS)
+    .map(([id]) => id);
+}
 
 /**
  * The page reloads quietly only while the tab is visible and the manager is not in the middle of
@@ -149,4 +163,22 @@ export const EMAIL_CHECK_MS = 2_000;
  */
 export function quietReloadAllowed(page: { hidden: boolean; confirming: boolean; saving: boolean }): boolean {
   return !page.hidden && !page.confirming && !page.saving;
+}
+
+/**
+ * The open confirm box, if it still makes sense, otherwise null: when its request is gone, is not in
+ * the selected tab any more, or its status no longer allows the action (someone else decided it).
+ * The page then closes the box, so the quiet reload runs again and the row shows its new buttons.
+ */
+export function confirmStillOpen<T extends { id: string; action: RefundAction }>(
+  confirming: T | null,
+  rows: Pick<StaffReturn, "id" | "status">[],
+  tab: RefundTab,
+): T | null {
+  if (!confirming) return null;
+  const row = rows.find(({ id }) => id === confirming.id);
+  if (!row) return null;
+  if (tab !== "all" && row.status !== tab) return null;
+  if (!refundActions(row.status).includes(confirming.action)) return null;
+  return confirming;
 }
