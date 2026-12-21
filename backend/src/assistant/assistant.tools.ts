@@ -265,6 +265,8 @@ export class AssistantTools {
           // The store's dates are Istanbul dates, like the pages and the invoices.
           orderedOn: istanbulDate(new Date(order.placedAt)),
           deliveryStatus: order.status,
+          // SCRUM-44. The same rule as the Cancel order button on My orders.
+          cancellable: order.cancellable,
           total: order.total,
           items: order.items.map((item) => ({
             productId: item.productId,
@@ -272,9 +274,14 @@ export class AssistantTools {
             quantity: item.quantity,
             unitPricePaid: item.unitPricePaid,
             // returnDeadline is midnight at the start of day 31, so the last day is the one before.
-            lastReturnDay: istanbulDate(
-              new Date(new Date(order.returnDeadline).getTime() - 1),
-            ),
+            // A cancelled order cannot be returned, so it has no last return day.
+            ...(order.status === 'cancelled'
+              ? {}
+              : {
+                  lastReturnDay: istanbulDate(
+                    new Date(new Date(order.returnDeadline).getTime() - 1),
+                  ),
+                }),
             // How many units can still be returned now, the same number My orders uses.
             returnableQuantity: item.returnableQuantity,
             // SCRUM-45. Each return of this product: its status and refund, nothing else.

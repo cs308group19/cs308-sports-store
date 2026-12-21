@@ -84,6 +84,15 @@ describe('answerWriteConflictWith409', () => {
       new ConflictException('This return was rejected.'),
     ],
     ['a value that is not an object', 'disk full'],
+    // The digits alone are not a conflict: only the forms PostgreSQL and Prisma write.
+    [
+      'a duplicate key whose value is 40001',
+      new Error('Key (id)=(40001) already exists.'),
+    ],
+    [
+      'an error about order 140001',
+      new Error('Order 140001 could not be read'),
+    ],
   ])('passes %s through unchanged', async (_case, error) => {
     expect(isWriteConflict(error)).toBe(false);
     await expect(answerWriteConflictWith409(fails(error))).rejects.toBe(error);

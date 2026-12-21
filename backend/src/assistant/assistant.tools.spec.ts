@@ -308,7 +308,14 @@ describe('AssistantTools', () => {
       const [order] = response.recentOrders as Array<Record<string, unknown>>;
 
       expect(Object.keys(order).sort()).toEqual(
-        ['deliveryStatus', 'items', 'orderNumber', 'orderedOn', 'total'].sort(),
+        [
+          'cancellable',
+          'deliveryStatus',
+          'items',
+          'orderNumber',
+          'orderedOn',
+          'total',
+        ].sort(),
       );
       expect(order.items).toEqual([
         {
@@ -406,6 +413,37 @@ describe('AssistantTools', () => {
         { status: 'requested', refundAmount: 97.2 },
       ]);
       expect(JSON.stringify(response)).not.toContain('RET-61');
+    });
+
+    it('says which orders can be cancelled: only one still processing', async () => {
+      const processing = {
+        ...orderRow(7, 'jamie', 'Processing ball'),
+        status: 'processing',
+      };
+      const inTransit = orderRow(6, 'jamie', 'Shipped ball');
+      const { tools } = setup([], [processing, inTransit]);
+      const { response } = await tools.run('my_orders', {}, jamie);
+
+      expect(response.recentOrders).toMatchObject([
+        { orderNumber: 'RLY-2026-000007', cancellable: true },
+        { orderNumber: 'RLY-2026-000006', cancellable: false },
+      ]);
+    });
+
+    it('gives a cancelled order no last return day, and says it cannot be cancelled', async () => {
+      const cancelled = {
+        ...orderRow(8, 'jamie', 'Cancelled ball'),
+        status: 'cancelled',
+      };
+      const { tools } = setup([], [cancelled]);
+      const { response } = await tools.run('my_orders', {}, jamie);
+      const [order] = response.recentOrders as Array<{
+        cancellable: boolean;
+        items: Array<Record<string, unknown>>;
+      }>;
+
+      expect(order.cancellable).toBe(false);
+      expect(order.items[0]).not.toHaveProperty('lastReturnDay');
     });
 
     it(`sends the ${MAX_ORDERS} most recent orders`, async () => {

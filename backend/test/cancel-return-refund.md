@@ -414,12 +414,15 @@ small footer with links to My orders, My returns and Help.
 - Rally, the shopping assistant (`backend/src/assistant/assistant.tools.ts`), now gets each
   ordered product's returns as `returns: [{ status, refundAmount }]` from the same order history,
   so it can answer "where is my refund?". Each product also has `lastReturnDay` (the Istanbul date
-  before `returnDeadline`) and `returnableQuantity`, and `orderedOn` is the Istanbul date. Its
-  store information has `cancellation` (only while processing and nothing has shipped; a paid
-  order is refunded in full) and `returns.refund` (price paid with the discount plus its tax share,
-  to the card; no delivery fee). The system prompt tells it to use the shop's status words
-  (Return pending, Return received, Refunded, Return rejected) and to give the contact details only
-  for a refund problem the tools cannot explain.
+  before `returnDeadline`; left out for a cancelled order, which cannot be returned) and
+  `returnableQuantity`, and `orderedOn` is the Istanbul date. Each order has `cancellable`, the
+  same rule as the Cancel order button on My orders (processing and nothing shipped). Its store
+  information has `cancellation` (only while processing and nothing has shipped; a paid order is
+  refunded in full) and `returns.refund` (price paid with the discount plus its tax share, to the
+  card; no delivery fee). The system prompt tells it to use the shop's status words (Return
+  pending, Return received, Refunded, Return rejected), to say an order can be cancelled only when
+  `my_orders` says `cancellable: true` and that the shopper does it from My orders, and to give the
+  contact details only for a refund problem the tools cannot explain.
 
 ### Revenue report
 

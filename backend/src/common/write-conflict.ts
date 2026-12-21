@@ -6,6 +6,17 @@ export const WRITE_CONFLICT_MESSAGE =
 /** PostgreSQL's codes for a deadlock (40P01) and a serialization failure (40001). */
 const CONFLICT_DATABASE_CODES = ['40P01', '40001'];
 
+/**
+ * How PostgreSQL and Prisma write a conflict in an error message. Only these exact forms count, so
+ * an unrelated error that mentions order 140001 is not taken for a conflict.
+ */
+const CONFLICT_MESSAGE_PARTS = [
+  'Code: `40P01`',
+  'Code: `40001`',
+  'deadlock detected',
+  'could not serialize access',
+];
+
 /** The parts of a Prisma or driver error where the codes can be found. */
 interface ErrorLike {
   code?: unknown;
@@ -43,9 +54,7 @@ export function isWriteConflict(error: unknown): boolean {
   }
   return (
     typeof message === 'string' &&
-    CONFLICT_DATABASE_CODES.some((databaseCode) =>
-      message.includes(databaseCode),
-    )
+    CONFLICT_MESSAGE_PARTS.some((part) => message.includes(part))
   );
 }
 
