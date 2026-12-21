@@ -177,6 +177,13 @@ describe('Returns and refunds (e2e)', () => {
         'reason must be 1 to 1000 characters.',
       ],
       [
+        {
+          items: [{ orderItemId: '1', quantity: 1 }],
+          reason: 'Too\u0000small',
+        },
+        'reason must not contain null bytes',
+      ],
+      [
         { items: [{ orderItemId: '1', quantity: 1 }], reason: 'x', refund: 5 },
         'property refund should not exist',
       ],
@@ -523,6 +530,7 @@ describe('Returns and refunds (e2e)', () => {
     it.each([
       [{}, 'reason must be 1 to 1000 characters.'],
       [{ reason: '  ' }, 'reason must be 1 to 1000 characters.'],
+      [{ reason: 'Used\u0000' }, 'reason must not contain null bytes'],
       [{ reason: 'Used', refund: 0 }, 'property refund should not exist'],
     ])('answers 400 to the rejection %o', async (body, message) => {
       const id = await requested();

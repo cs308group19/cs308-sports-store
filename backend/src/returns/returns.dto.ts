@@ -8,6 +8,7 @@ import {
   IsString,
   Length,
   Min,
+  NotContains,
   ValidateNested,
 } from 'class-validator';
 
@@ -49,6 +50,8 @@ export class CreateReturnDto {
   @trimmed
   @IsString({ message: REASON_RULE })
   @Length(1, MAX_REASON_LENGTH, { message: REASON_RULE })
+  // PostgreSQL refuses text with a null character: a 400 here instead of a 500 there.
+  @NotContains('\u0000', { message: 'reason must not contain null bytes' })
   reason!: string;
 }
 
@@ -57,5 +60,7 @@ export class RejectReturnDto {
   @trimmed
   @IsString({ message: REASON_RULE })
   @Length(1, MAX_REASON_LENGTH, { message: REASON_RULE })
+  // PostgreSQL refuses text with a null character: a 400 here instead of a 500 there.
+  @NotContains('\u0000', { message: 'reason must not contain null bytes' })
   reason!: string;
 }
