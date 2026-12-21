@@ -55,20 +55,19 @@ import { linkGuestRequests, type SupportId } from "./services/supportApi";
 import { openCount } from "./utils/supportList";
 import { guidePath } from "./utils/guideRoutes";
 import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
+import { invoiceHistoryEntry, invoiceIdForCustomer, readInvoiceHistory, type InvoiceReference } from "./app/invoiceHistory";
 
 const EMPTY_CART: CartView = { items: [], total: 0 };
 
 type CartOwner = { userId: string | null; cart: CartView };
 
-interface CheckoutInvoice {
-  id: string;
-  customerId: string;
-}
-
 export default function App() {
   const { user, loading, signOut } = useAuth();
   const role: Role = user?.role ?? "Customer";
-  const [view, setView] = useState<View>(() => pageOf(window.location).view);
+  const [invoiceReference, setInvoiceReference] = useState(
+    () => readInvoiceHistory(window.location.pathname, window.history.state),
+  );
+  const [view, setView] = useState<View>(() => invoiceReference ? "invoice" : pageOf(window.location).view);
   const viewRef = useRef<View>(view);
   viewRef.current = view;
   const flightIdRef = useRef(0);
@@ -143,7 +142,6 @@ export default function App() {
   const [cartLoad, setCartLoad] = useState<{ owner: CartOwner; status: "ready" | "failed" } | null>(null);
   const [cartRetry, setCartRetry] = useState(0);
   const [reviewTarget, setReviewTarget] = useState<{ customerId: string; line: OrderHistoryLine } | null>(null);
-  const [checkoutInvoice, setCheckoutInvoice] = useState<CheckoutInvoice | null>(null);
   const [catalogueVersion, setCatalogueVersion] = useState(0);
   const customerId = !loading && user?.role === "Customer" ? user.id : null;
   const wishlist = useWishlist(customerId);
@@ -176,15 +174,18 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
-      setCheckoutInvoice(null);
+      const invoice = readInvoiceHistory(window.location.pathname, event.state);
+      setInvoiceReference(invoice);
       setReviewTarget(null);
       const page = pageOf(window.location);
       if (page.support) setSupportRoute(page.support);
       if (page.guide) setGuideSlug(page.guide);
       setSupportNotice(null);
-      // Only restore public catalogue pages. Account and support navigation stay separate.
+      // Catalogue pages and invoices share the home address and use their own history state.
       const entry = window.location.pathname === "/" ? event.state : null;
-      if (entry?.shop) {
+      if (invoice) {
+        switchView("invoice");
+      } else if (entry?.shop) {
         setShopEntry((key) => key + 1);
         setShopCategory(entry.shop.category);
         setShopSearch(entry.shop.search);
@@ -226,17 +227,17 @@ export default function App() {
   }, [loading, user, view, switchView]);
 
   useEffect(() => {
-    setCheckoutInvoice((invoice) => invoice?.customerId === user?.id ? invoice : null);
     setReviewTarget((target) => target?.customerId === user?.id ? target : null);
   }, [user?.id]);
 
   // SCRUM-118. A new page starts at the top at once. Scrolling up slowly while the new page draws
   // showed the bottom of a short page for a moment, and the footer jumped about.
-  const navigate = (next: View, invoice: CheckoutInvoice | null = null, _smooth = true) => {
+  const navigate = (next: View, invoice: InvoiceReference | null = null, _smooth = true) => {
     // SCRUM-118. "Added to your cart" belongs to the page it was said on: on a phone it would sit
     // over the Log in button of the next page. "View cart" itself comes through here too.
     setToast((current) => (current && "added" in current ? null : current));
-    setCheckoutInvoice(invoice);
+    const invoiceEntry = next === "invoice" ? invoiceHistoryEntry(invoice, customerId) : null;
+    setInvoiceReference(invoiceEntry?.invoice ?? null);
     setHomeSection(null);
     selectSection(null);
     if (next !== "review") setReviewTarget(null);
@@ -274,7 +275,7 @@ export default function App() {
     // The list has its own address, so it can be reloaded.
     if (next === "support-requests") setSupportRoute({ requestId: null, linkToken: null });
     window.history.pushState(
-      {},
+      invoiceEntry ?? {},
       "",
       next === "login"
         ? "/auth"
@@ -347,6 +348,7 @@ export default function App() {
   const logout = async () => {
     setMobileOpen(false);
     await signOut();
+    setInvoiceReference(null);
     setReviewTarget(null);
     switchView("home");
     window.history.pushState({}, "", "/");
@@ -450,7 +452,7 @@ export default function App() {
   const openGuide = (slug: string) => {
     if (!guideBySlug(slug)) return;
     setToast((current) => (current && "added" in current ? null : current));
-    setCheckoutInvoice(null);
+    setInvoiceReference(null);
     setReviewTarget(null);
     setHomeSection(null);
     selectSection(null);
@@ -605,9 +607,7 @@ export default function App() {
       );
     }
     if (view === "invoice") {
-      const invoiceId = customerId !== null && checkoutInvoice?.customerId === customerId
-        ? checkoutInvoice.id
-        : null;
+      const invoiceId = invoiceIdForCustomer(invoiceReference, customerId);
       return (
         <Invoice
           key={`${customerId ?? "guest"}:${invoiceId ?? "missing"}`}
