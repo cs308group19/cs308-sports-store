@@ -8,6 +8,7 @@ import {
 import { randomBytes } from 'node:crypto';
 import { parseId } from '../common/id.js';
 import { toCents } from '../common/money.js';
+import { answerWriteConflictWith409 } from '../common/write-conflict.js';
 import type { OrderStatus } from '../generated/prisma/enums.js';
 import { formatInvoiceDate } from '../invoices/invoice.format.js';
 import {
@@ -86,121 +87,126 @@ export class ReturnRequestsService {
     }));
     const returnNumber = `RET-${randomBytes(8).toString('hex').toUpperCase()}`;
 
-    const id = await this.prisma.$transaction(
-      async (tx) => {
-        const [lockedOrder] = await tx.$queryRaw<{ status: OrderStatus }[]>`
+    const id = await answerWriteConflictWith409(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          const [lockedOrder] = await tx.$queryRaw<{ status: OrderStatus }[]>`
         SELECT status FROM public.orders WHERE id = ${orderId}::bigint FOR UPDATE`;
-        if (!lockedOrder) throw new NotFoundException(ORDER_NOT_FOUND);
+          if (!lockedOrder) throw new NotFoundException(ORDER_NOT_FOUND);
 
-        const order = await tx.order.findUnique({
-          where: { id: orderId },
-          select: { userId: true, createdAt: true, taxAmount: true },
-        });
-        if (!order || order.userId !== userId) {
-          throw new NotFoundException(ORDER_NOT_FOUND);
-        }
-
-        const lines = await tx.orderItem.findMany({
-          where: { orderId },
-          orderBy: { id: 'asc' },
-          select: {
-            id: true,
-            productId: true,
-            productName: true,
-            quantity: true,
-            unitPricePaid: true,
-          },
-        });
-        const lineById = new Map(lines.map((line) => [line.id, line]));
-        for (const { orderItemId } of wanted) {
-          if (!lineById.has(orderItemId)) {
-            throw new BadRequestException(
-              `Item ${orderItemId} is not part of this order.`,
-            );
+          const order = await tx.order.findUnique({
+            where: { id: orderId },
+            select: { userId: true, createdAt: true, taxAmount: true },
+          });
+          if (!order || order.userId !== userId) {
+            throw new NotFoundException(ORDER_NOT_FOUND);
           }
-        }
 
-        // The window is checked when the customer asks, not when the manager approves.
-        if (!isWithinReturnWindow(order.createdAt, now)) {
-          throw new ConflictException(
-            `Returns for this order closed on ${formatInvoiceDate(
-              returnDeadline(order.createdAt).toISOString(),
-            )}.`,
-          );
-        }
+          const lines = await tx.orderItem.findMany({
+            where: { orderId },
+            orderBy: { id: 'asc' },
+            select: {
+              id: true,
+              productId: true,
+              productName: true,
+              quantity: true,
+              unitPricePaid: true,
+            },
+          });
+          const lineById = new Map(lines.map((line) => [line.id, line]));
+          for (const { orderItemId } of wanted) {
+            if (!lineById.has(orderItemId)) {
+              throw new BadRequestException(
+                `Item ${orderItemId} is not part of this order.`,
+              );
+            }
+          }
 
-        const deliveries = await tx.delivery.findMany({
-          where: { orderId },
-          select: { orderItemId: true, status: true },
-        });
-        const earlier = await this.earlierReturns(tx, orderId);
-
-        const refundLines: RefundLine[] = lines.map((line) => ({
-          id: line.id,
-          quantity: line.quantity,
-          unitPricePaidCents: toCents(line.unitPricePaid),
-        }));
-        const taxShares = lineTaxShares(refundLines, toCents(order.taxAmount));
-
-        const items = wanted.map(({ orderItemId, quantity }) => {
-          const line = lineById.get(orderItemId)!;
-          const delivered = deliveries.some(
-            (delivery) =>
-              delivery.orderItemId === orderItemId &&
-              delivery.status === 'delivered',
-          );
-          if (!delivered) {
+          // The window is checked when the customer asks, not when the manager approves.
+          if (!isWithinReturnWindow(order.createdAt, now)) {
             throw new ConflictException(
-              `${line.productName} has not been delivered yet, so it cannot be returned.`,
+              `Returns for this order closed on ${formatInvoiceDate(
+                returnDeadline(order.createdAt).toISOString(),
+              )}.`,
             );
           }
-          const before = earlier.filter(
-            (item) => item.orderItemId === orderItemId,
+
+          const deliveries = await tx.delivery.findMany({
+            where: { orderId },
+            select: { orderItemId: true, status: true },
+          });
+          const earlier = await this.earlierReturns(tx, orderId);
+
+          const refundLines: RefundLine[] = lines.map((line) => ({
+            id: line.id,
+            quantity: line.quantity,
+            unitPricePaidCents: toCents(line.unitPricePaid),
+          }));
+          const taxShares = lineTaxShares(
+            refundLines,
+            toCents(order.taxAmount),
           );
-          const left = unitsLeftToReturn(line.quantity, before);
-          if (quantity > left) {
-            throw new ConflictException(
-              left === 0
-                ? `Every unit of ${line.productName} is already in a return request.`
-                : `You can return at most ${left} more of ${line.productName}.`,
+
+          const items = wanted.map(({ orderItemId, quantity }) => {
+            const line = lineById.get(orderItemId)!;
+            const delivered = deliveries.some(
+              (delivery) =>
+                delivery.orderItemId === orderItemId &&
+                delivery.status === 'delivered',
             );
+            if (!delivered) {
+              throw new ConflictException(
+                `${line.productName} has not been delivered yet, so it cannot be returned.`,
+              );
+            }
+            const before = earlier.filter(
+              (item) => item.orderItemId === orderItemId,
+            );
+            const left = unitsLeftToReturn(line.quantity, before);
+            if (quantity > left) {
+              throw new ConflictException(
+                left === 0
+                  ? `Every unit of ${line.productName} is already in a return request.`
+                  : `You can return at most ${left} more of ${line.productName}.`,
+              );
+            }
+            const refund = refundCents(
+              refundLines.find((row) => row.id === orderItemId)!,
+              taxShares.get(orderItemId) ?? 0,
+              quantity,
+              line.quantity - left,
+              before.reduce((sum, item) => sum + item.refundCents, 0),
+            );
+            return {
+              orderItemId,
+              productId: line.productId,
+              quantity,
+              unitPricePaid: line.unitPricePaid,
+              refundAmount: refund / 100,
+            };
+          });
+
+          // Checked last: a refund is only possible if money was actually taken.
+          if (!(await findSuccessfulPayment(tx, orderId))) {
+            throw new ConflictException(NO_PAYMENT_TO_RETURN);
           }
-          const refund = refundCents(
-            refundLines.find((row) => row.id === orderItemId)!,
-            taxShares.get(orderItemId) ?? 0,
-            quantity,
-            line.quantity - left,
-            before.reduce((sum, item) => sum + item.refundCents, 0),
-          );
-          return {
-            orderItemId,
-            productId: line.productId,
-            quantity,
-            unitPricePaid: line.unitPricePaid,
-            refundAmount: refund / 100,
-          };
-        });
 
-        // Checked last: a refund is only possible if money was actually taken.
-        if (!(await findSuccessfulPayment(tx, orderId))) {
-          throw new ConflictException(NO_PAYMENT_TO_RETURN);
-        }
-
-        const created = await tx.returnRequest.create({
-          data: {
-            returnNumber,
-            orderId,
-            userId,
-            status: 'requested',
-            reason: input.reason,
-            requestedAt: now,
-            items: { create: items },
-          },
-          select: { id: true },
-        });
-        return created.id;
-      },
-      { maxWait: 10_000, timeout: 15_000 },
+          const created = await tx.returnRequest.create({
+            data: {
+              returnNumber,
+              orderId,
+              userId,
+              status: 'requested',
+              reason: input.reason,
+              requestedAt: now,
+              items: { create: items },
+            },
+            select: { id: true },
+          });
+          return created.id;
+        },
+        { maxWait: 10_000, timeout: 15_000 },
+      ),
     );
 
     const [saved] = await this.listWhere({ id });

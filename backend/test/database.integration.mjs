@@ -5342,3 +5342,46 @@ for (const [breakage, breakPayment] of [
     assert.deepEqual(after.stock, before.stock);
   });
 }
+
+void test('two managers approve and reject the same received return at the same moment: one wins, the other gets 409, never 500', async () => {
+  const approver = await supportUser('sales_manager');
+  const rejecter = await supportUser('sales_manager');
+  for (const round of [1, 2, 3, 4, 5]) {
+    const { buyer, productId, order, orderItemId } = await deliveredPurchase(
+      `Approve reject race ${round}`,
+      1,
+    );
+    const { body: created } = await askReturn(buyer, order.orderId, [[orderItemId, 1]]).expect(201);
+    await staffReturn(approver, created.id, 'received').expect(200);
+    assert.deepEqual(await productStock(productId), { stock_quantity: 9, popularity: 1 });
+
+    // `then` sends each request now, so both meet at the order lock.
+    const [approved, rejected] = await whileRowIsLocked('orders', order.orderId, () => [
+      staffReturn(approver, created.id, 'approve').then((response) => response),
+      staffReturn(rejecter, created.id, 'reject', { reason: 'Item was damaged' }).then(
+        (response) => response,
+      ),
+    ]);
+    assert.deepEqual(
+      statuses([approved, rejected]),
+      [200, 409],
+      `round ${round}: approve ${approved.status}, reject ${rejected.status}`,
+    );
+
+    const request = await one('SELECT status FROM public.return_requests WHERE id = $1', [
+      created.id,
+    ]);
+    const { refunds } = await one(
+      'SELECT count(*)::int AS refunds FROM public.refunds WHERE return_request_id = $1',
+      [created.id],
+    );
+    const stock = await productStock(productId);
+    if (approved.status === 200) {
+      assert.match(rejected.body.message, /already refunded/);
+      assert.deepEqual([request.status, refunds, stock.stock_quantity], ['refunded', 1, 10]);
+    } else {
+      assert.match(approved.body.message, /rejected/);
+      assert.deepEqual([request.status, refunds, stock.stock_quantity], ['rejected', 0, 9]);
+    }
+  }
+});

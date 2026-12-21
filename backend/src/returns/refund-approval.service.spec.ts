@@ -353,6 +353,20 @@ describe('RefundApprovalService', () => {
     expect(db.locks).toEqual([order.id]);
   });
 
+  it('locks the order row before rejecting', async () => {
+    const { db, refunds, ask, ball, order } = await setup();
+    const id = await ask([[ball.id, 1]]);
+    await refunds.markReceived(id, now);
+    db.locks.length = 0;
+    db.prisma.returnRequest.updateMany.mockClear();
+    await refunds.reject(id, SALES, 'The ball was used.', now);
+    expect(db.locks).toEqual([order.id]);
+    // The lock comes before the first write, like in approve.
+    expect(db.prisma.$queryRaw.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      db.prisma.returnRequest.updateMany.mock.invocationCallOrder[0],
+    );
+  });
+
   it('moves requested → received once', async () => {
     const { refunds, ask, ball } = await setup();
     const id = await ask([[ball.id, 1]]);
