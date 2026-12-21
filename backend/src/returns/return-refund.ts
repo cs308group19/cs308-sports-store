@@ -66,9 +66,21 @@ export function entitledCents(
 
 /**
  * The refund of a new request for `units` of a line, when `alreadyUnits` of it are in earlier
- * requests that were not rejected and those requests refund `alreadyRefundedCents`. Taking the
- * difference of two `entitledCents` means the requests of one line always add up to exactly
- * `entitledCents(line, tax, quantity)` = the line total plus its tax share, however it is split.
+ * requests that were not rejected and those requests refund `alreadyRefundedCents`.
+ *
+ * The price part is always `units × unitPricePaidCents`. The tax part is the difference between
+ * the tax `alreadyUnits + units` are entitled to and the tax the earlier requests already hold:
+ *
+ *   taxHeld = alreadyRefundedCents − alreadyUnits × unitPricePaidCents
+ *   tax     = min( max( round(lineTax × (alreadyUnits + units) / quantity) − taxHeld, 0 ),
+ *                  lineTax − taxHeld )
+ *
+ * Without rejections this is exactly the difference of two `entitledCents`, so the requests of one
+ * line add up to the line total plus its tax share, however it is split. A rejection can leave the
+ * remaining requests holding a cent more than their units are entitled to; the clamp then gives
+ * the next request 0 tax instead of a negative tax, and never more than the tax still left. So the
+ * tax part is never negative, the line never refunds more than its total plus its tax, and once
+ * every unit is in a request that was not rejected, the line refunds exactly that.
  */
 export function refundCents(
   line: RefundLine,
@@ -77,8 +89,13 @@ export function refundCents(
   alreadyUnits: number,
   alreadyRefundedCents: number,
 ): number {
-  return (
-    entitledCents(line, lineTaxCents, alreadyUnits + units) -
-    alreadyRefundedCents
+  const taxHeld = alreadyRefundedCents - alreadyUnits * line.unitPricePaidCents;
+  const taxEntitled = Math.round(
+    (lineTaxCents * (alreadyUnits + units)) / line.quantity,
   );
+  const tax = Math.min(
+    Math.max(taxEntitled - taxHeld, 0),
+    lineTaxCents - taxHeld,
+  );
+  return units * line.unitPricePaidCents + tax;
 }

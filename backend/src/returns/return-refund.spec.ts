@@ -91,6 +91,77 @@ describe('refund amounts', () => {
     expect(entitledCents(line, lineTax, 3)).toBe(999 + 80);
   });
 
+  it('never gives a negative tax share after a rejection', () => {
+    // 7 units at $2.17 with 1 cent of line tax.
+    const line: RefundLine = { id: 1n, quantity: 7, unitPricePaidCents: 217 };
+    const lineTax = 1;
+    const taxPart = (refund: number, units: number) =>
+      refund - units * line.unitPricePaidCents;
+
+    // Request 2 units, then 2 more.
+    const first = refundCents(line, lineTax, 2, 0, 0);
+    const second = refundCents(line, lineTax, 2, 2, first);
+    // The first request is rejected, so only the second one counts; then 1 more unit is asked.
+    const third = refundCents(line, lineTax, 1, 2, second);
+
+    expect([taxPart(first, 2), taxPart(second, 2), taxPart(third, 1)]).toEqual([
+      0, 1, 0,
+    ]);
+  });
+
+  it('keeps every tax part at 0 or more and each line exact, over thousands of random requests and rejections', () => {
+    // A small seeded random generator (mulberry32), so every run checks the same cases.
+    let seed = 20261221;
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const between = (low: number, high: number) =>
+      low + Math.floor(random() * (high - low + 1));
+
+    let everyUnitChecks = 0;
+    for (let round = 0; round < 5000; round++) {
+      const quantity = between(1, 12);
+      const line: RefundLine = {
+        id: 1n,
+        quantity,
+        unitPricePaidCents: between(1, 2500),
+      };
+      // From 0 to `quantity` cents, so shares under a cent per unit are common.
+      const lineTax = between(0, quantity);
+      const lineMax = quantity * line.unitPricePaidCents + lineTax;
+      const requests: Array<{ units: number; refund: number }> = [];
+
+      for (let step = 0; step < 12; step++) {
+        const unitsHeld = requests.reduce((sum, row) => sum + row.units, 0);
+        const refundHeld = requests.reduce((sum, row) => sum + row.refund, 0);
+        const left = quantity - unitsHeld;
+        if (requests.length > 0 && (left === 0 || random() < 0.35)) {
+          // Reject one request that still counts.
+          requests.splice(between(0, requests.length - 1), 1);
+          continue;
+        }
+        const units = between(1, left);
+        const refund = refundCents(line, lineTax, units, unitsHeld, refundHeld);
+        expect(refund - units * line.unitPricePaidCents).toBeGreaterThanOrEqual(
+          0,
+        );
+        requests.push({ units, refund });
+
+        const total = requests.reduce((sum, row) => sum + row.refund, 0);
+        expect(total).toBeLessThanOrEqual(lineMax);
+        if (unitsHeld + units === quantity) {
+          expect(total).toBe(lineMax);
+          everyUnitChecks += 1;
+        }
+      }
+    }
+    // The "every unit returned" case really happened, many times.
+    expect(everyUnitChecks).toBeGreaterThan(1000);
+  });
+
   it('never refunds more than subtotal + tax, however the units are split into requests', () => {
     const { lines, taxCents, subtotalCents, totalCents, deliveryCents } = order(
       [
