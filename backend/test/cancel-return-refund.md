@@ -82,12 +82,15 @@ Body: `{ "items": [{ "orderItemId": "40", "quantity": 1 }], "reason": "Too small
 1. `CustomerReturnsController.request` (`backend/src/returns/customer-returns.controller.ts`):
    customers only. `CreateReturnDto` (`backend/src/returns/returns.dto.ts`) answers 400 to: no
    item, the same `orderItemId` twice, a quantity that is not a whole number of at least 1, a
-   reason that is empty or longer than 1000 characters after trimming, and any unknown field.
+   reason that is empty or longer than 1000 characters after trimming, a reason with a hidden null
+   character (PostgreSQL refuses it, so it would otherwise be a 500), and any unknown field.
 2. `ReturnRequestsService.requestReturn` (`backend/src/returns/return-requests.service.ts`), one
    transaction:
    1. Locks the order row (the same query as above), so two requests for the same order take turns
       and the second one sees the units the first one took.
-   2. 404 unless the order is the customer's; 400 for an item that is not on this order.
+   2. 404 unless the order is the customer's. Then 409 "This order was cancelled, so it cannot be
+      returned." for a cancelled order, read from the order lock, before any other check (it used
+      to say "has not been delivered yet"). Then 400 for an item that is not on this order.
    3. 409 when the window has closed: `isWithinReturnWindow` (`backend/src/orders/return-window.ts`).
       Returns are open until 00:00 Istanbul of (purchase date in Istanbul + 31 days): day 30 is
       allowed, day 31 is refused. It is checked here, when the customer asks, not at approval.
@@ -124,8 +127,21 @@ paid for the products and their tax (`totalAmount − deliveryFee`).
 2. Returning `n` units of a line is worth
    `entitled(n) = n × unitPricePaidCents + round(lineTax × n / quantity)` (`entitledCents`).
 3. A new request for `q` units, when `r` units of the line are already in requests that were not
-   rejected: `refundAmount = entitled(r + q) − (the refundAmount of those requests)`
-   (`refundCents`). However the units are split, they add up to `entitled(quantity)`.
+   rejected and those requests refund `R` (`refundCents`):
+   `taxHeld = R − r × unitPricePaidCents` (the tax those requests already hold), then
+   `tax = min(max(round(lineTax × (r + q) / quantity) − taxHeld, 0), lineTax − taxHeld)` and
+   `refundAmount = q × unitPricePaidCents + tax`.
+   Without rejections this is exactly `entitled(r + q) − R`, so the units add up to
+   `entitled(quantity)` however they are split.
+
+   **Why the clamp.** A rejection can leave the remaining requests holding a cent more tax than
+   their units are entitled to. Example: 7 units at $2.17 with 1 cent of line tax. Request 2 units
+   (tax 0), request 2 more (tax 1 cent), reject the first, then request 1 unit: without the clamp
+   its tax would be −1 cent and the pages would print "tax −$0.01". With it, the tax part is never
+   below 0 and never more than the tax still left (`lineTax − taxHeld`). So a line never refunds
+   more than its total plus its tax, and once every unit is in a request that was not rejected,
+   the line refunds exactly that. A seeded random test in `return-refund.spec.ts` checks these
+   three rules over thousands of mixes of requests and rejections.
 4. The price is `OrderItem.unitPricePaid`, the price paid with the discount of that day. A discount
    that ended later does not change it. The delivery fee is never refunded on a return.
 
@@ -273,7 +289,8 @@ refund will be approved once the rest of your order is delivered." (`returnLineT
 
 Body: `{ "reason": "The ball was used." }` (trimmed, 1 to 1000 characters, `RejectReturnDto`).
 
-`RefundApprovalService.reject`, one transaction: 404 if unknown, 409 unless `requested` or
+`RefundApprovalService.reject`, one transaction: 404 if unknown, then the same order lock as
+approve, then the request's status is read again under that lock. 409 unless `requested` or
 `received`, then `rejected` with `resolvedBy` and `resolvedAt`, and a `refund` notification titled
 "Return RET-... rejected" whose body is the reason. There is no column for the reason, so this
 notification is where it is kept; the customer's pages and the staff list read it from there. After
@@ -385,6 +402,36 @@ about a cancel, a refund or a rejection by email, and sees the status on My orde
 which refresh by themselves. The cancel and refund notifications are still saved in the database:
 the staff page reads the email time and the rejection reason from them.
 
+## Lock order: the order row first, everywhere
+
+Every write on an order or a return locks the `orders` row first, then `products` rows in ascending
+id: cancel, return request, refund approve, refund reject and review submit. Two transactions that
+take locks in the same order can only wait for each other, never in a circle, so PostgreSQL never
+has to stop one with "deadlock detected" (a 500 for the user).
+
+Two deadlocks were found and fixed this way:
+
+- **Approve and reject of the same return at the same moment.** Approve locked the order row, then
+  changed the return. Reject changed the return first, then saved its notification, whose
+  `order_id` needs a share lock on the same order row. Each waited for the other. Now reject takes
+  the same order lock first and reads the status again under it, so the second one sees the first
+  one's change and answers 409.
+- **Approve and a customer's first review of the same product at the same moment.** Posting a
+  review locked the product, then saved the review, whose `order_id` needs a share lock on the
+  order row. Approve locks the order, then the product (to put the stock back). Now
+  `ReviewsService.submit` takes `FOR KEY SHARE` on the order row before the product lock. That
+  lock still lets other reviews and reads go on; it only waits while a cancel, a return, a refund
+  or a delivery update of the same order holds its `FOR UPDATE` lock.
+
+As a safety net, the transactions of cancel, return request, approve and reject run through
+`answerWriteConflictWith409` (`backend/src/common/write-conflict.ts`). If PostgreSQL still stops one
+with a deadlock or a serialization failure (Prisma `P2034`, database code `40P01` or `40001`), the
+user gets 409 "This was changed by someone else at the same moment. Refresh and try again." instead
+of a 500. A timeout (`P2028`), a database that is down and every other error pass through
+unchanged. The database tests "two managers approve and reject the same received return at the
+same moment" and "approving a return and the first review of the same product at the same moment"
+run each race 5 times.
+
 ## Status diagram
 
 ```
@@ -471,3 +518,9 @@ return request:
    newer one?** Its answer is dropped: `createNewestLoader` in `frontend/src/utils/newestLoad.ts`
    keeps only the newest load's answer, for the account that is still signed in
    (`newestLoad.test.ts` resolves two loads in the wrong order).
+14. **What if two managers approve and reject the same return at once?** Both lock the order row
+   first, so they take turns. The first one wins; the second reads the new status under the lock
+   and gets 409 ("This return was already refunded..." or "This return was rejected..."). The data
+   always match the winner: refunded with one `Refund` row and the stock back once, or rejected
+   with no `Refund` row and no stock change. See "Lock order" above and the database test "two
+   managers approve and reject the same received return at the same moment".
