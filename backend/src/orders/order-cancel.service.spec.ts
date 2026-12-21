@@ -118,6 +118,29 @@ describe('OrderCancelService', () => {
     },
   );
 
+  it('answers refunded when a failed attempt comes before the succeeded payment', async () => {
+    const { db, service, orderId } = setup();
+    const [paid] = db.tables.payments;
+    paid.status = 'failed';
+    db.tables.payments.push({
+      id: paid.id + 100n,
+      orderId,
+      status: 'succeeded',
+      amount: paid.amount,
+    });
+
+    const result = await service.cancel(OWNER, orderId, now);
+
+    expect(result).toMatchObject({
+      refundedAmount: 67.94,
+      paymentStatus: 'refunded',
+    });
+    expect(db.tables.payments.map(({ status }) => status)).toEqual([
+      'failed',
+      'refunded',
+    ]);
+  });
+
   it('locks the order row before reading it', async () => {
     const { db, service, orderId } = setup();
     await service.cancel(OWNER, orderId, now);

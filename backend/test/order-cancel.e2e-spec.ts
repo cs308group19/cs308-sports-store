@@ -179,6 +179,32 @@ describe('Order cancel (e2e)', () => {
     },
   );
 
+  it('answers refunded when a failed attempt comes before the succeeded payment', async () => {
+    const [paid] = db.tables.payments;
+    paid.status = 'failed';
+    db.tables.payments.push({
+      id: paid.id + 100n,
+      orderId,
+      status: 'succeeded',
+      amount: paid.amount,
+    });
+
+    const res = await cancel(orderId).set('Authorization', await as(OWNER));
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      status: 'cancelled',
+      refundedAmount: 51.2,
+      paymentStatus: 'refunded',
+    });
+    expect(db.tables.payments.map(({ status }) => status)).toEqual([
+      'failed',
+      'refunded',
+    ]);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+    expect(sendMail.mock.calls[0][0].text).toContain('Refunded amount: $51.20');
+  });
+
   it('keeps the cancel when the email fails', async () => {
     sendMail.mockRejectedValueOnce(new Error('SMTP down'));
     const res = await cancel(orderId).set('Authorization', await as(OWNER));

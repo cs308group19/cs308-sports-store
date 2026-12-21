@@ -4853,6 +4853,37 @@ void test('a cancel and a product manager\'s in-transit update at the same momen
   }
 });
 
+void test('a failed attempt before the succeeded payment: the cancel refunds the succeeded one and answers refunded', async () => {
+  const buyer = await checkoutCustomer();
+  const product = await checkoutProduct('Retried payment cancel', { stock_quantity: 5 });
+  const { order } = await purchaseReviewItems(buyer, [product]);
+  // The checkout payment becomes a failed first attempt with another card, and a second,
+  // succeeded attempt follows it (transaction_ref is unique, so the copy leaves it empty).
+  await sql(
+    `UPDATE public.payments SET status = 'failed', card_brand = 'Visa', card_last4 = '0002'
+     WHERE order_id = $1`,
+    [order.orderId],
+  );
+  await sql(
+    `INSERT INTO public.payments
+       (order_id, status, amount, currency, card_brand, card_last4, transaction_ref, processed_at)
+     SELECT order_id, 'succeeded', amount, currency, 'Mastercard', '4444', NULL, processed_at
+     FROM public.payments WHERE order_id = $1`,
+    [order.orderId],
+  );
+
+  const { body } = await cancelOrder(buyer, order.orderId).expect(200);
+  const saved = await one('SELECT total_amount FROM public.orders WHERE id = $1', [order.orderId]);
+  assert.equal(body.refundedAmount, Number(saved.total_amount));
+  assert.equal(body.paymentStatus, 'refunded');
+  const payments = await sql(
+    'SELECT status FROM public.payments WHERE order_id = $1 ORDER BY id',
+    [order.orderId],
+  );
+  assert.deepEqual(payments.rows.map(({ status }) => status), ['failed', 'refunded']);
+  assert.deepEqual(await productStock(product), { stock_quantity: 5, popularity: 0 });
+});
+
 for (const [breakage, breakPayment] of [
   ['failed', "UPDATE public.payments SET status = 'failed' WHERE order_id = $1"],
   ['missing', 'DELETE FROM public.payments WHERE order_id = $1'],

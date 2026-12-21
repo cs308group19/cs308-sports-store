@@ -111,11 +111,18 @@ export class OrderCancelService {
           where: { orderId, status: 'succeeded' },
           data: { status: 'refunded' },
         });
-        const payment = await tx.payment.findFirst({
-          where: { orderId },
-          orderBy: { id: 'asc' },
-          select: { status: true },
-        });
+        // The answer reports the payment this cancel refunded. An older failed attempt of the same
+        // order must not hide it. When nothing was refunded, it reports the order's first payment
+        // row as it is (failed, pending or already refunded), or null when there is none.
+        let paymentStatus: PaymentStatus | null = 'refunded';
+        if (refundedPayments.count === 0) {
+          const payment = await tx.payment.findFirst({
+            where: { orderId },
+            orderBy: { id: 'asc' },
+            select: { status: true },
+          });
+          paymentStatus = payment?.status ?? null;
+        }
 
         const { refundedCents, text } = cancelRefund(
           order.orderNumber,
@@ -149,7 +156,7 @@ export class OrderCancelService {
           status: 'cancelled',
           cancelledAt: now.toISOString(),
           refundedAmount: refundedCents / 100,
-          paymentStatus: payment?.status ?? null,
+          paymentStatus,
         };
         return { response, email };
       },
