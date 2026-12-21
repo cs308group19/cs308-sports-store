@@ -103,7 +103,9 @@ export function OrderActionError({ message }: { message: string }) {
 
 /**
  * Under the order's buttons: a failed cancel's reason, or else why a "Processing" order has no
- * "Cancel order" (an item has already shipped). Only one of them, the error first.
+ * "Cancel order" (an item has already shipped). Only one of them, the error first. A cancelled
+ * order shows neither: a cancel that failed because another tab had already cancelled it says so
+ * in the toast, and the card already says Cancelled.
  */
 export function OrderActionNote({
   order,
@@ -112,6 +114,7 @@ export function OrderActionNote({
   order: Pick<OrderHistoryItem, "status" | "cancellable">;
   error: string | null;
 }) {
+  if (order.status === "cancelled") return null;
   if (error) return <OrderActionError message={error} />;
   const blocked = cancelBlockedText(order);
   return blocked ? <small className="order-cancel-blocked">{blocked}</small> : null;
@@ -249,9 +252,10 @@ export function Orders({
         notify(message);
       }
     } finally {
+      // Only this order's box and "Cancelling..." end: a box open on another order stays.
       if (mounted.current) {
-        setConfirming(null);
-        setCancelling(null);
+        setConfirming((current) => (current === order.id ? null : current));
+        setCancelling((current) => (current === order.id ? null : current));
       }
       reload();
     }

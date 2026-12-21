@@ -15,6 +15,7 @@ import { money } from "../../utils/format";
 import {
   ACTION_LABEL,
   approveBlocked,
+  closeBoxOf,
   CONFIRM_LABEL,
   confirmQuestion,
   confirmStillOpen,
@@ -201,12 +202,20 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
   const [rows, setRows] = useState<StaffReturn[]>([]);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [tab, setTab] = useState<RefundTab>("requested");
-  /** The request waiting for its "Yes", what is being confirmed, and the rejection reason typed. */
+  /**
+   * The request waiting for its "Yes", what is being confirmed, and the rejection reason typed in
+   * its box. The reason lives in the box, so finishing another request's action cannot wipe it.
+   */
   const [confirming, setConfirming] = useState<{
     id: string;
     action: RefundAction;
+    reason: string;
   } | null>(null);
-  const [reason, setReason] = useState("");
+  /** The newest `confirming`, for `run`: its own copy is old by the time the server answers. */
+  const confirmingNow = useRef(confirming);
+  useLayoutEffect(() => {
+    confirmingNow.current = confirming;
+  }, [confirming]);
   const [saving, setSaving] = useState<string | null>(null);
   /** The request whose last action failed, and why. Cleared by the next action on it or a tab click. */
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
@@ -288,7 +297,6 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
   useEffect(() => {
     if (confirming && !confirmStillOpen(confirming, rows, tab)) {
       setConfirming(null);
-      setReason("");
     }
   }, [rows, tab, confirming]);
 
@@ -318,7 +326,8 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
     emailChecks.current.set(id, timers);
   }
 
-  async function run(row: StaffReturn, action: RefundAction) {
+  /** `reason` is the text in the box when "Yes, reject" was clicked; only a reject sends it. */
+  async function run(row: StaffReturn, action: RefundAction, reason: string) {
     setSaving(row.id);
     try {
       const saved =
@@ -333,8 +342,11 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
         if (action !== "receive") {
           // The row keeps its place on screen: show the saved row at once, in the tab of its new
           // status. "Mark received" keeps the tab, so the Requested list can be worked through.
+          // A box the manager opened on another request meanwhile keeps the tab as it is.
+          const openBox = confirmingNow.current;
+          const otherBoxOpen = openBox !== null && openBox.id !== row.id;
           setRows((current) => current.map((one) => (one.id === saved.id ? saved : one)));
-          setTab((current) => tabAfterAction(current, saved.status));
+          setTab((current) => tabAfterAction(current, saved.status, otherBoxOpen));
         }
       }
     } catch (error) {
@@ -345,10 +357,10 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
         notify(message);
       }
     } finally {
+      // Only this request's box and "Saving..." end: a box open on another request stays.
       if (mounted.current) {
-        setSaving(null);
-        setConfirming(null);
-        setReason("");
+        setSaving((current) => (current === row.id ? null : current));
+        setConfirming((current) => closeBoxOf(current, row.id));
       }
       void load({ quiet: true });
     }
@@ -429,15 +441,18 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
                         <RefundActions
                           row={row}
                           confirming={confirming?.id === row.id ? confirming.action : null}
-                          reason={reason}
+                          reason={confirming?.id === row.id ? confirming.reason : ""}
                           busy={saving === row.id}
                           onAsk={(action) => {
                             if (rowError?.id === row.id) setRowError(null);
-                            setReason("");
-                            setConfirming({ id: row.id, action });
+                            setConfirming({ id: row.id, action, reason: "" });
                           }}
-                          onReason={setReason}
-                          onConfirm={(action) => void run(row, action)}
+                          onReason={(reason) =>
+                            setConfirming((current) => (current?.id === row.id ? { ...current, reason } : current))
+                          }
+                          onConfirm={(action) =>
+                            void run(row, action, confirming?.id === row.id ? confirming.reason : "")
+                          }
                           onKeep={() => setConfirming(null)}
                         />
                       }

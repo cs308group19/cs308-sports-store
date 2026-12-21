@@ -8,10 +8,13 @@ export type ListWatcher = (() => void) & { refresh: () => void };
  * something on it can still change, and only while the tab is visible. My orders and My returns
  * both use it, so the customer never has to reload the page to see a new status.
  *
- * - `refresh()` is for the page's own actions (a cancel, a return request): it loads at once and
- *   starts refreshing again if the new list needs it. One request runs at a time: a load that was
- *   already running when `refresh()` was called started before the action, so its answer is old
- *   and is dropped, and a new load starts as soon as it settles.
+ * - `refresh()` is for the page's own actions (a cancel, a return request): it loads at once, even
+ *   in a hidden tab, and starts refreshing again if the new list needs it. One request runs at a
+ *   time: a load that was already running when `refresh()` was called started before the action,
+ *   so its answer is old and is dropped, and a new load starts as soon as it settles.
+ * - Until a fresh answer arrives after `refresh()`, the reload is owed: if it fails, the list keeps
+ *   trying every 10 seconds while the tab is visible, and at once when it becomes visible again,
+ *   even on a list that had stopped refreshing.
  * - A failed background load keeps the last list on screen; only a failed first load is shown.
  * - Calling the returned function clears the timer and the visibility listener.
  */
@@ -29,6 +32,8 @@ export function watchList<T>({
   let active = true;
   let refreshing = false;
   let listening = false;
+  /** refresh() was called and no fresh answer has arrived since: a failed load must be tried again. */
+  let owed = false;
   /** The load in flight. refresh() marks it `stale`: its answer is dropped and a new load follows. */
   let running: { initial: boolean; stale: boolean } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -54,12 +59,19 @@ export function watchList<T>({
       const list = await fetchList();
       // A stale answer started before the page's own action: it must not bring old data back.
       if (!active || current.stale) return;
+      owed = false;
       refreshing = keepRefreshing(list);
       listenToVisibility(refreshing);
       update(list);
     } catch (error) {
       // Keep the last successful list on screen if a background request fails.
       if (active && initial && !current.stale) showInitialError(error);
+      // The page's own reload failed: keep trying (the timer below, or when the tab shows again),
+      // even if the list had stopped refreshing, until one load works.
+      if (active && !initial && owed) {
+        refreshing = true;
+        listenToVisibility(true);
+      }
     } finally {
       running = null;
       if (active && current.stale) {
@@ -83,8 +95,9 @@ export function watchList<T>({
   };
   return Object.assign(stop, {
     refresh() {
+      owed = true;
       if (running) running.stale = true;
-      else void load();
+      else void load(false, true);
     },
   });
 }

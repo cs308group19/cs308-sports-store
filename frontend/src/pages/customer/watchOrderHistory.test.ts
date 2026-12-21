@@ -379,6 +379,67 @@ describe("live order history", () => {
     expect(update).toHaveBeenLastCalledWith([deliveredOrder]);
   });
 
+  it("loads at once when the page refreshes a stopped list in a hidden tab", async () => {
+    loadOrders.mockResolvedValueOnce([deliveredOrder]).mockResolvedValueOnce([withReturn("requested")]);
+    const watcher = watchOrderHistory("buyer", update, initialError);
+    stop = watcher;
+    await tick(refreshMs * 3);
+    expect(loadOrders).toHaveBeenCalledTimes(1);
+
+    tab.hidden = true;
+    watcher.refresh();
+    await tick();
+    expect(loadOrders).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenLastCalledWith([withReturn("requested")]);
+  });
+
+  it("tries a failed refresh of a stopped list again after 10 seconds, then stops", async () => {
+    loadOrders
+      .mockResolvedValueOnce([deliveredOrder])
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([withReturn("refunded")]);
+    const watcher = watchOrderHistory("buyer", update, initialError);
+    stop = watcher;
+    await tick(refreshMs * 3);
+
+    watcher.refresh();
+    await tick();
+    expect(loadOrders).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledExactlyOnceWith([deliveredOrder]);
+
+    await tick(refreshMs - 1);
+    expect(loadOrders).toHaveBeenCalledTimes(2);
+    await tick(1);
+    expect(loadOrders).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenLastCalledWith([withReturn("refunded")]);
+
+    // Nothing on the new list can change: it stops again.
+    await tick(refreshMs * 3);
+    expect(loadOrders).toHaveBeenCalledTimes(3);
+    expect(initialError).not.toHaveBeenCalled();
+  });
+
+  it("loads again as soon as the tab is visible after a refresh failed while hidden", async () => {
+    loadOrders
+      .mockResolvedValueOnce([deliveredOrder])
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([withReturn("requested")]);
+    const watcher = watchOrderHistory("buyer", update, initialError);
+    stop = watcher;
+    await tick(refreshMs * 3);
+
+    tab.hidden = true;
+    watcher.refresh();
+    await tick(refreshMs * 3);
+    expect(loadOrders).toHaveBeenCalledTimes(2);
+
+    tab.setHidden(false);
+    await tick();
+    expect(loadOrders).toHaveBeenCalledTimes(3);
+    expect(update).toHaveBeenLastCalledWith([withReturn("requested")]);
+    expect(initialError).not.toHaveBeenCalled();
+  });
+
   it("coalesces an immediate setup and cleanup before the initial request starts", async () => {
     loadOrders.mockResolvedValue([]);
     watch();

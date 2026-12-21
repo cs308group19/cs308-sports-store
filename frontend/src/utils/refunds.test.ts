@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StaffReturn } from "../types/returns";
 import {
   approveBlocked,
+  closeBoxOf,
   confirmQuestion,
   confirmStillOpen,
   countByTab,
@@ -157,10 +158,32 @@ describe("refund page rules", () => {
   });
 
   it("moves to the tab of the new status after an approve or reject, except on All", () => {
-    expect(tabAfterAction("received", "refunded")).toBe("refunded");
-    expect(tabAfterAction("requested", "rejected")).toBe("rejected");
-    expect(tabAfterAction("received", "rejected")).toBe("rejected");
-    expect(tabAfterAction("all", "refunded")).toBe("all");
+    expect(tabAfterAction("received", "refunded", false)).toBe("refunded");
+    expect(tabAfterAction("requested", "rejected", false)).toBe("rejected");
+    expect(tabAfterAction("received", "rejected", false)).toBe("rejected");
+    expect(tabAfterAction("all", "refunded", false)).toBe("all");
+  });
+
+  it("keeps the tab after an action while a confirm box is open on another request", () => {
+    expect(tabAfterAction("received", "refunded", true)).toBe("received");
+    expect(tabAfterAction("requested", "rejected", true)).toBe("requested");
+    expect(tabAfterAction("all", "refunded", true)).toBe("all");
+  });
+
+  describe("closeBoxOf", () => {
+    const box = { id: "5", action: "reject" as const, reason: "Worn" };
+
+    it("closes the box of the request whose action finished", () => {
+      expect(closeBoxOf(box, "5")).toBeNull();
+    });
+
+    it("keeps a box open on another request, as the same object", () => {
+      expect(closeBoxOf(box, "6")).toBe(box);
+    });
+
+    it("keeps no box as no box", () => {
+      expect(closeBoxOf(null, "5")).toBeNull();
+    });
   });
 
   it("keeps a request with a failed action's message in view, even in another tab", () => {

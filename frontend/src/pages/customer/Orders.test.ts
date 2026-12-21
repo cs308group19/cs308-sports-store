@@ -237,6 +237,14 @@ describe("the order's action note", () => {
     expect(html).not.toContain(shipped);
   });
 
+  it("shows no error under an order that is already cancelled", () => {
+    // Cancelled in another tab: the second "Yes, cancel order" answers 409, but the card says Cancelled.
+    expect(note({ status: "cancelled", cancellable: false }, "This order is already cancelled.")).toBe("");
+    const html = note({ status: "in_transit", cancellable: false }, "This order has already shipped.");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("This order has already shipped.");
+  });
+
   it("says nothing for a cancellable order, or one that is no longer processing", () => {
     expect(note({ status: "processing", cancellable: true }, null)).toBe("");
     expect(note({ status: "in_transit", cancellable: false }, null)).toBe("");

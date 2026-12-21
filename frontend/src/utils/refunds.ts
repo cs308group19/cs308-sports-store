@@ -48,10 +48,24 @@ export function filterReturns(rows: StaffReturn[], tab: RefundTab, keepId?: stri
 
 /**
  * The tab to show after an approve or reject: the one of the request's new status, so it stays in
- * view with its "Sending email…" line. The All tab already shows it.
+ * view with its "Sending email…" line. The All tab already shows it. When the manager has meanwhile
+ * opened a confirm box on another request, the tab stays, so that box and its typed reason stay too.
  */
-export function tabAfterAction(tab: RefundTab, savedStatus: StaffReturn["status"]): RefundTab {
+export function tabAfterAction(
+  tab: RefundTab,
+  savedStatus: StaffReturn["status"],
+  otherBoxOpen: boolean,
+): RefundTab {
+  if (otherBoxOpen) return tab;
   return tab === "all" ? tab : savedStatus;
+}
+
+/**
+ * What stays open once the action on request `rowId` has finished: its own box closes, a box open on
+ * another request stays exactly as it is (the same object, with its typed reason).
+ */
+export function closeBoxOf<T extends { id: string }>(open: T | null, rowId: string): T | null {
+  return open?.id === rowId ? null : open;
 }
 
 export function countByTab(rows: StaffReturn[]): Record<RefundTab, number> {
