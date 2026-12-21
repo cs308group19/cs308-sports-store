@@ -15,19 +15,25 @@ export class InvoiceMailer {
   ) {}
 
   async send(invoice: InvoiceResponse, pdf: Buffer): Promise<void> {
-    const total = formatAmount(invoice.total, invoice.currency);
-    const name = invoice.billedTo.name;
+    const cancelled = invoice.status === 'cancelled';
+    const subject = `Your RALLY invoice ${invoice.invoiceNumber}`;
+    const attachmentNote = `Your invoice ${invoice.invoiceNumber} is attached as a PDF.`;
+    const orderDetails = cancelled
+      ? [`Order ${invoice.orderNumber} was cancelled.`, attachmentNote]
+      : [
+          `Thank you for your order ${invoice.orderNumber}. We received your payment of ${formatAmount(invoice.total, invoice.currency)}.`,
+          attachmentNote,
+          '',
+          'Returns are accepted within 30 days of purchase.',
+        ];
     await this.transport.sendMail({
       from: this.config.get('MAIL_FROM', { infer: true }),
       to: invoice.billedTo.email,
-      subject: `Your RALLY invoice ${invoice.invoiceNumber}`,
+      subject: cancelled ? `${subject} (order cancelled)` : subject,
       text: [
-        `Hi ${name},`,
+        `Hi ${invoice.billedTo.name},`,
         '',
-        `Thank you for your order ${invoice.orderNumber}. We received your payment of ${total}.`,
-        `Your invoice ${invoice.invoiceNumber} is attached as a PDF.`,
-        '',
-        'Returns are accepted within 30 days of purchase.',
+        ...orderDetails,
         '',
         invoice.seller.name,
       ].join('\n'),
