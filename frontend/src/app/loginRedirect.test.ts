@@ -20,9 +20,10 @@ vi.mock("../components/support/useSupportList", () => ({
 }));
 vi.mock("../lib/supabase", () => ({ supabase: {} }));
 
-function openPage(pathname = "/auth") {
+function openPage(pathname = "/auth", state?: unknown) {
   const location = { pathname, search: "" };
   const history = {
+    state,
     replaceState: vi.fn((_state: unknown, _title: string, path: string) => {
       location.pathname = path;
     }),
@@ -104,13 +105,26 @@ it.each<Role>(["Product Manager", "Sales Manager", "Support Agent"])(
 
 it.each<[Role, View, View]>([
   ["Customer", "checkout", "checkout"],
+  ["Customer", "invoice", "orders"],
   ["Customer", "pm-reviews", roleDefaults.Customer],
   ["Product Manager", "pm-reviews", "pm-reviews"],
   ["Product Manager", "checkout", roleDefaults["Product Manager"]],
+  ["Product Manager", "invoice", roleDefaults["Product Manager"]],
   ["Sales Manager", "pm-reviews", roleDefaults["Sales Manager"]],
 ])("resolves %s returning to %s as %s", (role, from, to) => {
   openPage();
   expect(replaceSignedInLogin(role, from, null)).toBe(to);
+});
+
+it("sends staff on a customer invoice history entry to their dashboard", () => {
+  openPage("/", { invoice: { id: "27", customerId: "95ced988-65b3-4fef-a431-04ba3b3992cc" } });
+  signInAs("Product Manager");
+
+  const initial = renderToStaticMarkup(createElement(App));
+  const mounted = renderAppAfterMount();
+
+  expect(initial).not.toContain("find that invoice");
+  expect(mounted).toContain('aria-current="page">Deliveries</button>');
 });
 
 it("keeps the address of a customer's support request", () => {
