@@ -508,6 +508,11 @@ export function createReturnsDb(
       ),
     },
     refund: {
+      findMany: vi.fn(({ where }: { where?: Where } = {}) =>
+        Promise.resolve(
+          tables.refunds.filter((row) => matches(row, where)).sort(byId),
+        ),
+      ),
       create: vi.fn(
         ({
           data,

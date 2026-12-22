@@ -593,6 +593,50 @@ describe('Returns and refunds (e2e)', () => {
       },
     );
 
+    it.each([
+      [
+        'smaller than the refund',
+        () => {
+          db.tables.payments[0].amount = '5.00';
+        },
+        'This refund would give back more than was paid for this order, so it cannot be approved. Check its payment first.',
+      ],
+      [
+        'taken twice',
+        () => {
+          const [paid] = db.tables.payments;
+          db.tables.payments.push({ ...paid, id: paid.id + 100n });
+        },
+        'This order has more than one successful payment, so it cannot be refunded here. Check its payments first.',
+      ],
+    ])(
+      'answers 409 to approve when the payment was %s, and still allows reject',
+      async (_case, changePayments, message) => {
+        const auth = await as(SALES);
+        const id = await requested();
+        await staff('post', `/${id}/received`)
+          .set('Authorization', auth)
+          .expect(200);
+        changePayments();
+        const before = structuredClone(db.tables);
+
+        const approve = await staff('post', `/${id}/approve`).set(
+          'Authorization',
+          auth,
+        );
+        expect(approve.status).toBe(409);
+        expect(approve.body.message).toBe(message);
+        expect(db.tables).toEqual(before);
+        expect(sendMail).not.toHaveBeenCalled();
+
+        const reject = await staff('post', `/${id}/reject`)
+          .set('Authorization', auth)
+          .send({ reason: 'The payment has to be checked.' });
+        expect(reject.status).toBe(200);
+        expect(db.tables.refunds).toEqual([]);
+      },
+    );
+
     it('rejects with a reason the customer then sees, and emails it once', async () => {
       const id = await requested();
       const res = await staff('post', `/${id}/reject`)

@@ -280,6 +280,76 @@ describe('RefundApprovalService', () => {
     ]);
   });
 
+  it('never refunds more than the payment took, counting the earlier refunds too', async () => {
+    const { db, refunds, enqueue, ask, ball, cap } = await setup();
+    // Made by hand: normal checkout writes one payment of the full total. $43.20 is two balls.
+    db.tables.payments[0].amount = '43.20';
+    const balls = [await ask([[ball.id, 1]]), await ask([[ball.id, 1]])];
+    const last = await ask([[cap.id, 1]]);
+    for (const id of [...balls, last]) await refunds.markReceived(id, now);
+
+    // Two refunds of $21.60 are exactly what was paid. The cap would go over it.
+    for (const id of balls) {
+      await expect(refunds.approve(id, SALES, now)).resolves.toMatchObject({
+        status: 'refunded',
+      });
+    }
+    enqueue.mockClear();
+    const before = structuredClone(db.tables);
+    await expect(refunds.approve(last, SALES, now)).rejects.toThrow(
+      new ConflictException(
+        'This refund would give back more than was paid for this order, so it cannot be approved. Check its payment first.',
+      ),
+    );
+    // The return, the stock, the refunds, the payment and the notifications are unchanged.
+    expect(db.tables).toEqual(before);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'smaller than the refund',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        db.tables.payments[0].amount = '5.00';
+      },
+      'This refund would give back more than was paid for this order, so it cannot be approved. Check its payment first.',
+    ],
+    [
+      'taken twice',
+      (db: ReturnType<typeof createReturnsDb>) => {
+        const [paid] = db.tables.payments;
+        db.tables.payments.push({ ...paid, id: paid.id + 100n });
+      },
+      'This order has more than one successful payment, so it cannot be refunded here. Check its payments first.',
+    ],
+  ])(
+    'does not approve a refund when the payment was %s; reject still closes the return',
+    async (_case, changePayments, reason) => {
+      const { db, refunds, enqueue, ask, ball, cap } = await setup();
+      changePayments(db);
+      // Everything comes back, so without the check every payment would become refunded.
+      const id = await ask([
+        [ball.id, 2],
+        [cap.id, 1],
+      ]);
+      await refunds.markReceived(id, now);
+      const before = structuredClone(db.tables);
+
+      await expect(refunds.approve(id, SALES, now)).rejects.toThrow(
+        new ConflictException(reason),
+      );
+      expect(db.tables).toEqual(before);
+      expect(enqueue).not.toHaveBeenCalled();
+
+      await expect(
+        refunds.reject(id, SALES, 'The payment has to be checked.', now),
+      ).resolves.toMatchObject({ status: 'rejected' });
+      expect(db.tables.refunds).toEqual([]);
+      expect(db.tables.products).toEqual(before.products);
+      expect(db.tables.payments).toEqual(before.payments);
+    },
+  );
+
   it.each([
     [
       'failed',

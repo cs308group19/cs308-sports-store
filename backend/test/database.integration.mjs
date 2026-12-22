@@ -5417,6 +5417,102 @@ for (const [breakage, breakPayment] of [
   });
 }
 
+for (const [mismatch, changePayment, correctPayment, reason] of [
+  [
+    'smaller than the refund',
+    'UPDATE public.payments SET amount = 5 WHERE order_id = $1',
+    `UPDATE public.payments SET amount =
+       (SELECT total_amount FROM public.orders WHERE id = $1) WHERE order_id = $1`,
+    'This refund would give back more than was paid for this order, so it cannot be approved. Check its payment first.',
+  ],
+  [
+    'taken twice',
+    // transaction_ref is unique, so the second payment leaves it empty.
+    `INSERT INTO public.payments
+       (order_id, status, amount, currency, card_brand, card_last4, transaction_ref, processed_at)
+     SELECT order_id, status, amount, currency, card_brand, card_last4, NULL, processed_at
+     FROM public.payments WHERE order_id = $1`,
+    'DELETE FROM public.payments WHERE order_id = $1 AND transaction_ref IS NULL',
+    'This order has more than one successful payment, so it cannot be refunded here. Check its payments first.',
+  ],
+]) {
+  void test(`a received return whose payment was ${mismatch} is not refunded until the payment is corrected`, async () => {
+    const salesManager = await supportUser('sales_manager');
+    const { buyer, productId, order, orderItemId } = await deliveredPurchase(
+      `Mismatched refund ${mismatch}`,
+      1,
+    );
+    const { body: asked } = await askReturn(buyer, order.orderId, [[orderItemId, 1]]).expect(201);
+    await staffReturn(salesManager, asked.id, 'received').expect(200);
+    await sql(changePayment, [order.orderId]);
+
+    const snapshot = async () => ({
+      request: await one(
+        'SELECT status, resolved_by, resolved_at FROM public.return_requests WHERE id = $1',
+        [asked.id],
+      ),
+      stock: await productStock(productId),
+      refunds: (await one('SELECT count(*)::int AS n FROM public.refunds WHERE order_id = $1', [order.orderId])).n,
+      payments: (
+        await sql('SELECT status, amount FROM public.payments WHERE order_id = $1 ORDER BY id', [order.orderId])
+      ).rows,
+      notifications: (
+        await one('SELECT count(*)::int AS n FROM public.notifications WHERE order_id = $1', [order.orderId])
+      ).n,
+    });
+    const before = await snapshot();
+    assert.equal(before.request.status, 'received');
+    assert.equal(before.refunds, 0);
+
+    const refused = await staffReturn(salesManager, asked.id, 'approve').expect(409);
+    assert.equal(refused.body.message, reason);
+    assert.deepEqual(await snapshot(), before);
+
+    // Once the payment is corrected the same return is refunded, once.
+    await sql(correctPayment, [order.orderId]);
+    await staffReturn(salesManager, asked.id, 'approve').expect(200);
+    const after = await snapshot();
+    assert.equal(after.request.status, 'refunded');
+    assert.equal(after.refunds, 1);
+    assert.equal(after.stock.stock_quantity, before.stock.stock_quantity + 1);
+    assert.deepEqual(after.payments.map(({ status }) => status), ['refunded']);
+  });
+}
+
+void test('two returns of one order approved at the same moment never refund more than the payment took', async () => {
+  const salesManager = await supportUser('sales_manager');
+  for (const round of [1, 2, 3]) {
+    const { buyer, productId, order, orderItemId } = await deliveredPurchase(`Refund limit race ${round}`, 2);
+    const returnIds = [];
+    for (const quantity of [1, 1]) {
+      const { body } = await askReturn(buyer, order.orderId, [[orderItemId, quantity]]).expect(201);
+      await staffReturn(salesManager, body.id, 'received').expect(200);
+      returnIds.push(body.id);
+    }
+    // Each refund is $21.60, so $30.00 covers one of them, not both.
+    await sql('UPDATE public.payments SET amount = 30 WHERE order_id = $1', [order.orderId]);
+
+    // `then` sends each request now, so both meet at the order lock.
+    const responses = await whileRowIsLocked('orders', order.orderId, () =>
+      returnIds.map((id) => staffReturn(salesManager, id, 'approve').then((response) => response)),
+    );
+    assert.deepEqual(statuses(responses), [200, 409]);
+
+    const refunds = await sql('SELECT amount::text FROM public.refunds WHERE order_id = $1', [order.orderId]);
+    assert.deepEqual(refunds.rows, [{ amount: '21.60' }]);
+    const requests = await sql(
+      'SELECT status::text FROM public.return_requests WHERE order_id = $1 ORDER BY status::text',
+      [order.orderId],
+    );
+    assert.deepEqual(requests.rows, [{ status: 'received' }, { status: 'refunded' }]);
+    assert.equal((await productStock(productId)).stock_quantity, 9);
+    assert.equal(
+      (await one('SELECT status FROM public.payments WHERE order_id = $1', [order.orderId])).status,
+      'succeeded',
+    );
+  }
+});
+
 void test('two managers approve and reject the same received return at the same moment: one wins, the other gets 409, never 500', async () => {
   const approver = await supportUser('sales_manager');
   const rejecter = await supportUser('sales_manager');

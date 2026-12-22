@@ -28,6 +28,7 @@ import {
 } from './returns.mapper.js';
 import type { ReturnStatusShown, StaffReturn } from './returns.types.js';
 import {
+  checkRefundFitsPayment,
   findSuccessfulPayment,
   NO_PAYMENT_TO_REFUND,
 } from './successful-payment.js';
@@ -132,6 +133,9 @@ export class RefundApprovalService {
           // Refund row points to, and its card is shown in the email.
           const payment = await findSuccessfulPayment(tx, orderId);
           if (!payment) throw new ConflictException(NO_PAYMENT_TO_REFUND);
+          // It must be the only one, and all refunds of the order together must fit in it.
+          const fits = await checkRefundFitsPayment(tx, orderId, id);
+          if (!fits.allowed) throw new ConflictException(fits.reason);
 
           // Conditional on `received`, so a rejection at the same moment cannot also go through.
           const moved = await tx.returnRequest.updateMany({
