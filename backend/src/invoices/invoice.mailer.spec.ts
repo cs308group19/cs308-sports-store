@@ -19,8 +19,18 @@ describe('InvoiceMailer', () => {
     expect(message.from).toBe('RALLY <no-reply@rally.store>');
     expect(message.to).toBe('jamie@rally.store');
     expect(message.subject).toBe('Your RALLY invoice INV-2026-000007');
-    expect(message.text).toContain('RLY-2026-000042');
-    expect(message.text).toContain('$236.52');
+    expect(message.text).toBe(
+      [
+        'Hi Jamie Taylor,',
+        '',
+        'Thank you for your order RLY-2026-000042. We received your payment of $236.52.',
+        'Your invoice INV-2026-000007 is attached as a PDF.',
+        '',
+        'Returns are accepted within 30 days of purchase.',
+        '',
+        invoice.seller.name,
+      ].join('\n'),
+    );
     expect(message.attachments).toEqual([
       {
         filename: 'INV-2026-000007.pdf',
@@ -29,6 +39,44 @@ describe('InvoiceMailer', () => {
       },
     ]);
   });
+
+  it.each([true, false])(
+    'sends a cancellation notice and PDF without a payment claim for paid=%s',
+    async (paid) => {
+      const payments = paid ? makeInvoiceRecord().order.payments : [];
+      const cancelledInvoice = toInvoiceResponse(
+        makeInvoiceRecord({}, { status: 'cancelled', payments }),
+      );
+      expect(cancelledInvoice.paid).toBe(paid);
+      const transport = { sendMail: vi.fn().mockResolvedValue({}) };
+
+      await new InvoiceMailer(transport as never, config).send(
+        cancelledInvoice,
+        pdf,
+      );
+
+      expect(transport.sendMail).toHaveBeenCalledExactlyOnceWith({
+        from: 'RALLY <no-reply@rally.store>',
+        to: 'jamie@rally.store',
+        subject: 'Your RALLY invoice INV-2026-000007 (order cancelled)',
+        text: [
+          'Hi Jamie Taylor,',
+          '',
+          'Order RLY-2026-000042 was cancelled.',
+          'Your invoice INV-2026-000007 is attached as a PDF.',
+          '',
+          cancelledInvoice.seller.name,
+        ].join('\n'),
+        attachments: [
+          {
+            filename: 'INV-2026-000007.pdf',
+            content: pdf,
+            contentType: 'application/pdf',
+          },
+        ],
+      });
+    },
+  );
 
   it('lets the error of the mail server through, for the service to record', async () => {
     const transport = {
