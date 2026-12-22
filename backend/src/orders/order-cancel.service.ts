@@ -34,6 +34,10 @@ export interface CancelOrderResponse {
 /** The same answer for an unknown order and for someone else's order. */
 const ORDER_NOT_FOUND = 'Order not found.';
 
+/** The 409 when what was taken is not exactly the order total, once. */
+const PAYMENT_NEEDS_A_CHECK =
+  'This order cannot be cancelled online because its payment needs to be checked first. Please contact support.';
+
 /**
  * SCRUM-44. A customer cancels their own order while it is still processing. The order, its
  * deliveries, the stock, the payment and the notification change together in one transaction;
@@ -88,6 +92,21 @@ export class OrderCancelService {
             deliveries.map(({ status }) => status),
           );
           if (!check.allowed) throw new ConflictException(check.reason);
+
+          // A cancel gives back the whole order total, so exactly that must have been taken, in one
+          // payment. Two successful payments, or another amount, are refused before anything
+          // changes. No successful payment at all is fine: then nothing is refunded (see below).
+          const taken = await tx.payment.findMany({
+            where: { orderId, status: 'succeeded' },
+            select: { amount: true },
+          });
+          const totalCents = toCents(order.totalAmount);
+          if (
+            taken.length > 1 ||
+            taken.some(({ amount }) => toCents(amount) !== totalCents)
+          ) {
+            throw new ConflictException(PAYMENT_NEEDS_A_CHECK);
+          }
 
           await tx.order.update({
             where: { id: orderId },
@@ -150,7 +169,7 @@ export class OrderCancelService {
           const { refundedCents, text } = cancelRefund(
             order.orderNumber,
             refundedPayments.count,
-            toCents(order.totalAmount),
+            totalCents,
           );
           const notification = await tx.notification.create({
             data: {

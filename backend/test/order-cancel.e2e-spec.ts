@@ -225,6 +225,37 @@ describe('Order cancel (e2e)', () => {
     }
   });
 
+  it.each([
+    [
+      'smaller than the total',
+      () => {
+        db.tables.payments[0].amount = '5.00';
+      },
+    ],
+    [
+      'taken twice',
+      () => {
+        const [paid] = db.tables.payments;
+        db.tables.payments.push({ ...paid, id: paid.id + 100n });
+      },
+    ],
+  ])(
+    'answers 409 and changes nothing when the payment is %s',
+    async (_case, changePayments) => {
+      changePayments();
+      const before = structuredClone(db.tables);
+
+      const res = await cancel(orderId).set('Authorization', await as(OWNER));
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe(
+        'This order cannot be cancelled online because its payment needs to be checked first. Please contact support.',
+      );
+      expect(db.tables).toEqual(before);
+      expect(sendMail).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps the cancel when the email fails', async () => {
     sendMail.mockRejectedValueOnce(new Error('SMTP down'));
     const res = await cancel(orderId).set('Authorization', await as(OWNER));
