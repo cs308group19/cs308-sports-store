@@ -133,8 +133,9 @@ has `Cache-Control: private, no-store`.
 
 ### How the refund is worked out
 
-Everything is in whole cents, so the refunds of one order can never add up to more than what was
-paid for the products and their tax (`totalAmount − deliveryFee`).
+Everything is in whole cents, so the refunds of one order can never add up to more than what the
+products and their tax cost on that order (`totalAmount − deliveryFee`). Whether that money was
+really taken is checked when the refund is approved (step 3 of the approval below).
 
 1. Each line gets a share of `Order.taxAmount` with a running total over the lines sorted by id
    (`lineTaxShares`):
@@ -262,6 +263,10 @@ it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and re
    Then 409 "This order has no successful payment, so it cannot be refunded." when the order has
    no `succeeded` payment. That succeeded payment is the one the `Refund` row points to, and its
    card is shown in the email.
+   Last, `checkRefundFitsPayment` (`backend/src/returns/successful-payment.ts`) answers 409 when
+   the order has more than one `succeeded` payment, or when all refunds of the order together, this
+   one included, would be more than that payment took. It runs under the order lock and before the
+   first write, so two approvals at the same moment cannot go over the limit together.
 4. Moves it to `refunded` (only if it is still `received`, so a rejection at the same moment cannot
    also go through) and sets `resolvedBy` and `resolvedAt`.
 5. Puts every returned unit back in stock (`StockService.putBack` with `lowerPopularity: false`)
@@ -292,6 +297,11 @@ a `succeeded` row (`findSuccessfulPayment`), never the first row of any status.
 - Rejecting stays allowed whatever the payment is. It never puts stock back and never creates a
   `Refund` row, and it is the only way to close a request whose payment later turned out to be
   missing or failed. Without it such a request would stay open for ever.
+- The one payment must also cover the refunds. Our checkout writes one payment of the full order
+  total, so a second successful payment, or one that is smaller than the refunds, means something
+  went wrong with the payment itself. The store cannot know which payment to give back, or would
+  give back money it never got. So approving answers 409 and nothing changes until somebody has
+  checked the payment.
 - Partial refunds keep working: the payment becomes `refunded` only inside the approval of the
   last unit of the order, so the second and third returns of the same order still find their
   `succeeded` payment.
@@ -516,6 +526,7 @@ return request:
 | 409 for a move that is not allowed | The request is valid, but the order's or the return's current state does not allow it. The message says why. |
 | 404 for someone else's order | The same answer as for an unknown id, so order ids of other customers stay private. |
 | Return and refund only a paid order, but allow reject | A refund gives back money that was taken (requirement 16), so a request, a receipt and an approval need a `succeeded` payment. Reject never restocks or refunds and is the only way to close such a request, so it stays allowed. |
+| Refuse when the payment does not match the order | A cancel gives back the whole total, so if money was taken it must be one `succeeded` payment of exactly that amount. A refund gives back a part, so all refunds of the order together must fit in the one `succeeded` payment. Otherwise it is 409 and nothing changes: the store would give back money it never took, or mark two payments refunded for one refund. |
 | Refund only a delivered order | Requirement 14 says an order can only be refunded once it is delivered. Requirement 16 still lets the customer ask to return a delivered item while another item of the same order is on its way, so the request and the receipt are allowed and only the approval waits. |
 | Tax split with a running total | Each line's share of the order's tax is rounded on the running total, so the shares add up to the tax exactly and all refunds of an order are at most `totalAmount − deliveryFee`, to the cent. |
 | Price paid, not today's price | `OrderItem.unitPricePaid` already has the discount of the day of purchase; requirement 16 says the refund is the price at the time of purchase. |
@@ -581,3 +592,13 @@ return request:
    always match the winner: refunded with one `Refund` row and the stock back once, or rejected
    with no `Refund` row and no stock change. See "Lock order" above and the database test "two
    managers approve and reject the same received return at the same moment".
+15. **What if the card was charged another amount than the order total, or twice?** Our checkout
+   never does that: it writes one payment of the full total together with the order. If such rows
+   exist anyway, the customer's cancel answers 409, because a cancel gives back the whole total.
+   The manager's approval answers 409 when there are two successful payments, or when the refunds
+   of the order together would be more than the one payment took. After a 409 the order, the
+   return, the stock, the payments and the notifications are as they were, and the manager can
+   still reject the return. The database tests "a processing order whose payment was ... is not
+   cancelled until the payment is corrected", "a received return whose payment was ... is not
+   refunded until the payment is corrected" and "two returns of one order approved at the same
+   moment never refund more than the payment took" check this.
