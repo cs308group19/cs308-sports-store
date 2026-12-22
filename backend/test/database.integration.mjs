@@ -4884,6 +4884,65 @@ void test('a failed attempt before the succeeded payment: the cancel refunds the
   assert.deepEqual(await productStock(product), { stock_quantity: 5, popularity: 0 });
 });
 
+for (const [mismatch, changePayment, correctPayment] of [
+  [
+    'smaller than the order total',
+    'UPDATE public.payments SET amount = 5 WHERE order_id = $1',
+    `UPDATE public.payments SET amount =
+       (SELECT total_amount FROM public.orders WHERE id = $1) WHERE order_id = $1`,
+  ],
+  [
+    'taken twice',
+    // transaction_ref is unique, so the second payment leaves it empty.
+    `INSERT INTO public.payments
+       (order_id, status, amount, currency, card_brand, card_last4, transaction_ref, processed_at)
+     SELECT order_id, status, amount, currency, card_brand, card_last4, NULL, processed_at
+     FROM public.payments WHERE order_id = $1`,
+    'DELETE FROM public.payments WHERE order_id = $1 AND transaction_ref IS NULL',
+  ],
+]) {
+  void test(`a processing order whose payment was ${mismatch} is not cancelled until the payment is corrected`, async () => {
+    const buyer = await checkoutCustomer();
+    const product = await checkoutProduct(`Mismatched cancel ${mismatch}`, { stock_quantity: 5 });
+    const { order } = await purchaseReviewItems(buyer, [product]);
+    await sql(changePayment, [order.orderId]);
+
+    const snapshot = async () => ({
+      order: await one('SELECT status, cancelled_at FROM public.orders WHERE id = $1', [order.orderId]),
+      deliveries: (await sql('SELECT status FROM public.deliveries WHERE order_id = $1', [order.orderId])).rows,
+      payments: (
+        await sql('SELECT status, amount FROM public.payments WHERE order_id = $1 ORDER BY id', [order.orderId])
+      ).rows,
+      stock: await productStock(product),
+      notifications: (
+        await one('SELECT count(*)::int AS n FROM public.notifications WHERE order_id = $1', [order.orderId])
+      ).n,
+    });
+    const before = await snapshot();
+    assert.equal(before.order.status, 'processing');
+    assert.deepEqual(before.stock, { stock_quantity: 4, popularity: 1 });
+    assert.ok(before.payments.every(({ status }) => status === 'succeeded'));
+
+    const refused = await cancelOrder(buyer, order.orderId).expect(409);
+    assert.equal(
+      refused.body.message,
+      'This order cannot be cancelled online because its payment needs to be checked first. Please contact support.',
+    );
+    assert.deepEqual(await snapshot(), before);
+    assert.equal(orderEmails.filter(({ to }) => to === buyer.email).length, 0);
+
+    // Once the payment is corrected the same order is cancelled and refunded in full.
+    await sql(correctPayment, [order.orderId]);
+    const { body } = await cancelOrder(buyer, order.orderId).expect(200);
+    const { total_amount: total } = await one('SELECT total_amount FROM public.orders WHERE id = $1', [
+      order.orderId,
+    ]);
+    assert.equal(body.refundedAmount, Number(total));
+    assert.equal(body.paymentStatus, 'refunded');
+    assert.deepEqual(await productStock(product), { stock_quantity: 5, popularity: 0 });
+  });
+}
+
 for (const [breakage, breakPayment] of [
   ['failed', "UPDATE public.payments SET status = 'failed' WHERE order_id = $1"],
   ['missing', 'DELETE FROM public.payments WHERE order_id = $1'],

@@ -289,6 +289,11 @@ export function createReturnsDb(
       ),
     },
     payment: {
+      findMany: vi.fn(({ where }: { where?: Where } = {}) =>
+        Promise.resolve(
+          tables.payments.filter((row) => matches(row, where)).sort(byId),
+        ),
+      ),
       findFirst: vi.fn(({ where }: { where?: Where } = {}) =>
         Promise.resolve(
           tables.payments.filter((row) => matches(row, where)).sort(byId)[0] ??

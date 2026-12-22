@@ -143,6 +143,61 @@ describe('OrderCancelService', () => {
     ]);
   });
 
+  // Normal checkout always writes one payment of the full total. These rows are made by hand.
+  const paymentsThatDoNotMatch: Array<
+    [string, (db: ReturnType<typeof createReturnsDb>) => void]
+  > = [
+    [
+      'one payment smaller than the total',
+      (db) => {
+        db.tables.payments[0].amount = '5.00';
+      },
+    ],
+    [
+      'one payment bigger than the total',
+      (db) => {
+        db.tables.payments[0].amount = '67.95';
+      },
+    ],
+    [
+      'two full payments',
+      (db) => {
+        const [paid] = db.tables.payments;
+        db.tables.payments.push({ ...paid, id: paid.id + 100n });
+      },
+    ],
+  ];
+
+  it.each(paymentsThatDoNotMatch)(
+    'answers 409 to a cancel with %s and changes nothing',
+    async (_case, changePayments) => {
+      const { db, service, enqueue, orderId } = setup();
+      changePayments(db);
+      const before = structuredClone(db.tables);
+
+      await expect(service.cancel(OWNER, orderId, now)).rejects.toThrow(
+        new ConflictException(
+          'This order cannot be cancelled online because its payment needs to be checked first. Please contact support.',
+        ),
+      );
+      // The order, its deliveries, the stock, the payments and the notifications are unchanged.
+      expect(db.tables).toEqual(before);
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not count a payment that was already refunded as a second one', async () => {
+    const { db, service, orderId } = setup();
+    const [paid] = db.tables.payments;
+    db.tables.payments.push({ ...paid, id: paid.id + 100n });
+    paid.status = 'refunded';
+
+    await expect(service.cancel(OWNER, orderId, now)).resolves.toMatchObject({
+      refundedAmount: 67.94,
+      paymentStatus: 'refunded',
+    });
+  });
+
   it('locks the order row before reading it', async () => {
     const { db, service, orderId } = setup();
     await service.cancel(OWNER, orderId, now);

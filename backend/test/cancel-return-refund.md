@@ -28,6 +28,11 @@ Course document, requirement 14: a customer can cancel an existing order only wh
       `processing`; otherwise 409 with a message. An order shows its least advanced delivery
       (`orderStatusFromDeliveries` in `delivery.rules.ts`), so it can still say processing while
       one item is in transit: that is why the deliveries are checked too.
+      Then it reads the order's `succeeded` payments. A cancel gives back the whole order total, so
+      if money was taken, it must be exactly that amount, in one payment. With two successful
+      payments, or one of another amount, it answers 409 "This order cannot be cancelled online
+      because its payment needs to be checked first. Please contact support." and nothing changes.
+      No successful payment at all is fine (see 6).
    4. Sets the order to `cancelled` with `cancelledAt`, and every delivery to `cancelled`.
    5. `StockService.putBack` (`backend/src/stock/stock.service.ts`) adds each quantity back to its
       product and lowers popularity by the same amount, never below 0 (popularity counts the units
@@ -35,7 +40,7 @@ Course document, requirement 14: a customer can cancel an existing order only wh
       locks them.
    6. Sets the payment from `succeeded` to `refunded` (the payment is simulated). No second payment
       row and no `Refund` row are created; a `Refund` row always belongs to a return request.
-      `cancelRefund` uses how many rows that update changed: one or more means the order total is
+      `cancelRefund` uses how many rows that update changed: one means the order total is
       refunded; none (the payment failed, is pending, was already refunded or is missing) means no
       money was taken, so the order is still cancelled but `refundedAmount` is 0 and the message
       says "Nothing was refunded because this order has no payment to refund."
