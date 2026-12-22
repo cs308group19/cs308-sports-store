@@ -56,6 +56,7 @@ import { openCount } from "./utils/supportList";
 import { guidePath } from "./utils/guideRoutes";
 import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
 import { invoiceHistoryEntry, invoiceIdForCustomer, readInvoiceHistory, type InvoiceReference } from "./app/invoiceHistory";
+import { customerLoginDestination } from "./app/navigation";
 
 const EMPTY_CART: CartView = { items: [], total: 0 };
 
@@ -202,10 +203,10 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [switchView]);
 
-  // After a page reload, send a signed-in staff member straight to their dashboard.
+  // Send staff to their dashboard after a reload or when browser history opens a customer invoice.
   const restoredSession = useRef(false);
   useEffect(() => {
-    if (loading || restoredSession.current) return;
+    if (loading || (restoredSession.current && view !== "invoice")) return;
     restoredSession.current = true;
     // An emailed support link opens its page for anyone.
     if (user && user.role !== "Customer" && view !== "login" && view !== "support-request") {
@@ -325,8 +326,7 @@ export default function App() {
   }, []);
 
   const finishAuthentication = (account: SessionUser) => {
-    const destination = account.role === "Customer" ? returnTo : roleDefaults[account.role];
-    const next = staffViews.has(destination) && account.role === "Customer" ? "home" : destination;
+    const next = account.role === "Customer" ? customerLoginDestination(returnTo) : roleDefaults[account.role];
     switchView(next);
     window.history.replaceState(
       {},
@@ -551,7 +551,7 @@ export default function App() {
       return (
         <AuthPage
           onAuthenticated={finishAuthentication}
-          onCancel={() => navigate(authOrigin === "login" ? "home" : authOrigin)}
+          onCancel={() => navigate(authOrigin === "login" || authOrigin === "invoice" ? "home" : authOrigin)}
           logoHidden={logoFlight?.target === "auth"}
         />
       );
@@ -607,6 +607,7 @@ export default function App() {
       );
     }
     if (view === "invoice") {
+      if (role !== "Customer") return null;
       const invoiceId = invoiceIdForCustomer(invoiceReference, customerId);
       return (
         <Invoice
