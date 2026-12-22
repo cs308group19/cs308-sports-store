@@ -425,7 +425,9 @@ small footer with links to My orders, My returns and Help.
   invoice email) does the same for a cancelled order: PAID stays when it was paid, a red CANCELLED
   badge is drawn to its left with the same sentence under them, the total says TOTAL when nothing
   was paid, and the returns line is left out. A paid order that was not cancelled looks exactly as
-  before. The invoice email's own text is not changed.
+  before. The invoice email's own text changes too (SCRUM-158): for a cancelled order the subject
+  ends with "(order cancelled)" and the text says the order was cancelled, without the payment and
+  returns lines. The email of an order that was not cancelled stays the same.
 - Rally, the shopping assistant (`backend/src/assistant/assistant.tools.ts`), now gets each
   ordered product's returns as `returns: [{ status, refundAmount }]` from the same order history,
   so it can answer "where is my refund?". Each product also has `lastReturnDay` (the Istanbul date
