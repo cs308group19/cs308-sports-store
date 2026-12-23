@@ -51,6 +51,9 @@ export interface PaymentRow {
   orderId: bigint;
   status: 'pending' | 'succeeded' | 'failed' | 'refunded';
   amount: string;
+  /** Left out (undefined) unless the test gives a card; the services treat that like null. */
+  cardBrand?: string | null;
+  cardLast4?: string | null;
 }
 
 export interface ProductRow {
@@ -70,6 +73,46 @@ export interface NotificationRow {
   createdAt: Date;
 }
 
+export type ReturnStatusValue =
+  'requested' | 'received' | 'approved' | 'rejected' | 'refunded';
+
+export interface ReturnRequestRow {
+  id: bigint;
+  returnNumber: string;
+  orderId: bigint;
+  userId: string;
+  status: ReturnStatusValue;
+  reason: string;
+  requestedAt: Date;
+  resolvedBy: string | null;
+  resolvedAt: Date | null;
+  updatedAt: Date;
+}
+
+export interface ReturnItemRow {
+  id: bigint;
+  returnRequestId: bigint;
+  orderItemId: bigint;
+  productId: bigint;
+  quantity: number;
+  unitPricePaid: string;
+  refundAmount: string;
+  stockRestored: boolean;
+  stockRestoredAt: Date | null;
+}
+
+export interface RefundRow {
+  id: bigint;
+  returnRequestId: bigint;
+  orderId: bigint;
+  paymentId: bigint | null;
+  approvedBy: string;
+  amount: string;
+  status: 'pending' | 'succeeded' | 'failed' | 'refunded';
+  notifiedAt: Date | null;
+  refundedAt: Date;
+}
+
 export interface Tables {
   profiles: Profile[];
   orders: OrderRow[];
@@ -78,6 +121,9 @@ export interface Tables {
   payments: PaymentRow[];
   products: ProductRow[];
   notifications: NotificationRow[];
+  returnRequests: ReturnRequestRow[];
+  returnItems: ReturnItemRow[];
+  refunds: RefundRow[];
 }
 
 type Where = Record<string, unknown>;
@@ -108,6 +154,9 @@ export function createReturnsDb(
     payments: [],
     products: [],
     notifications: [],
+    returnRequests: [],
+    returnItems: [],
+    refunds: [],
   };
   let nextId = 1n;
   const newId = () => nextId++;
@@ -132,6 +181,9 @@ export function createReturnsDb(
     }>;
     taxAmount?: string;
     deliveryFee?: string;
+    /** The card on the payment, for the emails. */
+    cardBrand?: string | null;
+    cardLast4?: string | null;
   }) {
     const id = newId();
     const subtotalCents = options.items.reduce(
@@ -200,9 +252,54 @@ export function createReturnsDb(
       orderId: id,
       status: 'succeeded',
       amount: order.totalAmount,
+      ...(options.cardBrand === undefined
+        ? {}
+        : { cardBrand: options.cardBrand }),
+      ...(options.cardLast4 === undefined
+        ? {}
+        : { cardLast4: options.cardLast4 }),
     });
     return { order, items };
   }
+
+  const money = (value: unknown) => Number(value).toFixed(2);
+
+  /** A return request with the related rows the list routes select (the select itself is ignored). */
+  function withRelations(row: ReturnRequestRow) {
+    const order = tables.orders.find(({ id }) => id === row.orderId)!;
+    const refund = tables.refunds.find(
+      ({ returnRequestId }) => returnRequestId === row.id,
+    );
+    const profile = (id: string | null) =>
+      tables.profiles.find((person) => person.id === id) ?? null;
+    return {
+      ...row,
+      order: {
+        orderNumber: order.orderNumber,
+        createdAt: order.createdAt,
+        status: order.status,
+      },
+      user: profile(row.userId),
+      resolver: profile(row.resolvedBy),
+      items: tables.returnItems
+        .filter(({ returnRequestId }) => returnRequestId === row.id)
+        .sort(byId)
+        .map((item) => ({
+          ...item,
+          orderItem: {
+            productName: tables.orderItems.find(
+              ({ id }) => id === item.orderItemId,
+            )!.productName,
+          },
+        })),
+      refund: refund
+        ? { ...refund, approver: profile(refund.approvedBy) }
+        : null,
+    };
+  }
+
+  const newestFirst = (a: ReturnRequestRow, b: ReturnRequestRow) =>
+    b.requestedAt.getTime() - a.requestedAt.getTime() || -byId(a, b);
 
   const tx = {
     $queryRaw: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -308,7 +405,154 @@ export function createReturnsDb(
         },
       ),
     },
+    returnRequest: {
+      create: vi.fn(
+        ({
+          data,
+        }: {
+          data: Omit<
+            ReturnRequestRow,
+            'id' | 'resolvedBy' | 'resolvedAt' | 'updatedAt'
+          > & {
+            items: {
+              create: Array<
+                Omit<
+                  ReturnItemRow,
+                  'id' | 'returnRequestId' | 'stockRestored' | 'stockRestoredAt'
+                > & { unitPricePaid: unknown; refundAmount: unknown }
+              >;
+            };
+          };
+        }) => {
+          const { items, ...request } = data;
+          if (
+            tables.returnRequests.some(
+              (row) => row.returnNumber === request.returnNumber,
+            )
+          ) {
+            return Promise.reject(new Error('Unique return number'));
+          }
+          const row: ReturnRequestRow = {
+            ...request,
+            id: newId(),
+            resolvedBy: null,
+            resolvedAt: null,
+            updatedAt: request.requestedAt,
+          };
+          tables.returnRequests.push(row);
+          for (const item of items.create) {
+            tables.returnItems.push({
+              ...item,
+              id: newId(),
+              returnRequestId: row.id,
+              unitPricePaid: money(item.unitPricePaid),
+              refundAmount: money(item.refundAmount),
+              stockRestored: false,
+              stockRestoredAt: null,
+            });
+          }
+          return Promise.resolve(row);
+        },
+      ),
+      findUnique: vi.fn(({ where }: { where: { id: bigint } }) => {
+        const row = tables.returnRequests.find(({ id }) => id === where.id);
+        return Promise.resolve(row ? withRelations(row) : null);
+      }),
+      findMany: vi.fn(({ where }: { where?: Where } = {}) =>
+        Promise.resolve(
+          tables.returnRequests
+            .filter((row) => matches(row, where))
+            .sort(newestFirst)
+            .map(withRelations),
+        ),
+      ),
+      updateMany: vi.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: Where;
+          data: Partial<ReturnRequestRow>;
+        }) => {
+          const hit = tables.returnRequests.filter((row) =>
+            matches(row, where),
+          );
+          for (const row of hit) Object.assign(row, data);
+          return Promise.resolve({ count: hit.length });
+        },
+      ),
+    },
+    returnItem: {
+      findMany: vi.fn(({ where }: { where?: Where } = {}) =>
+        Promise.resolve(
+          tables.returnItems
+            .filter((row) => matches(row, where))
+            .sort(byId)
+            // The order line's size, which approve() passes on to the stock step.
+            .map((item) => ({
+              ...item,
+              orderItem: {
+                variantId:
+                  tables.orderItems.find(({ id }) => id === item.orderItemId)
+                    ?.variantId ?? null,
+              },
+            })),
+        ),
+      ),
+      updateMany: vi.fn(
+        ({ where, data }: { where: Where; data: Partial<ReturnItemRow> }) => {
+          const hit = tables.returnItems.filter((row) => matches(row, where));
+          for (const row of hit) Object.assign(row, data);
+          return Promise.resolve({ count: hit.length });
+        },
+      ),
+    },
+    refund: {
+      findMany: vi.fn(({ where }: { where?: Where } = {}) =>
+        Promise.resolve(
+          tables.refunds.filter((row) => matches(row, where)).sort(byId),
+        ),
+      ),
+      create: vi.fn(
+        ({
+          data,
+        }: {
+          data: Omit<RefundRow, 'id' | 'status' | 'notifiedAt' | 'amount'> & {
+            amount: unknown;
+          };
+        }) => {
+          if (
+            tables.refunds.some(
+              (row) => row.returnRequestId === data.returnRequestId,
+            )
+          ) {
+            return Promise.reject(new Error('Unique refund per return'));
+          }
+          const row: RefundRow = {
+            ...data,
+            amount: money(data.amount),
+            id: newId(),
+            status: 'succeeded',
+            notifiedAt: null,
+          };
+          tables.refunds.push(row);
+          return Promise.resolve(row);
+        },
+      ),
+      updateMany: vi.fn(
+        ({ where, data }: { where: Where; data: Partial<RefundRow> }) => {
+          const hit = tables.refunds.filter((row) => matches(row, where));
+          for (const row of hit) Object.assign(row, data);
+          return Promise.resolve({ count: hit.length });
+        },
+      ),
+    },
     notification: {
+      findMany: vi.fn(({ where }: { where?: Where } = {}) =>
+        Promise.resolve(
+          tables.notifications.filter((row) => matches(row, where)).sort(byId),
+        ),
+      ),
       create: vi.fn(
         ({
           data,

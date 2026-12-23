@@ -319,7 +319,7 @@ export function ProductDetail({
             <Icon name="truck" />
             <span>
               <b>Free delivery over $75</b>
-              <small>Easy returns within 30 days</small>
+              <small>Easy returns within 30 days of purchase</small>
             </span>
           </div>
         </div>

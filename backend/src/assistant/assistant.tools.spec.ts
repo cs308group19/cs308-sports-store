@@ -308,11 +308,142 @@ describe('AssistantTools', () => {
       const [order] = response.recentOrders as Array<Record<string, unknown>>;
 
       expect(Object.keys(order).sort()).toEqual(
-        ['deliveryStatus', 'items', 'orderNumber', 'orderedOn', 'total'].sort(),
+        [
+          'cancellable',
+          'deliveryStatus',
+          'items',
+          'orderNumber',
+          'orderedOn',
+          'total',
+        ].sort(),
       );
       expect(order.items).toEqual([
-        { productId: 1, name: 'Jamie ball', quantity: 1, unitPricePaid: 90 },
+        {
+          productId: 1,
+          name: 'Jamie ball',
+          quantity: 1,
+          unitPricePaid: 90,
+          // Ordered 3 November 2026 (03:00 in Istanbul): returns allowed up to 3 December.
+          lastReturnDay: '2026-12-03',
+          // In transit, nothing delivered yet.
+          returnableQuantity: 0,
+          returns: [],
+        },
       ]);
+    });
+
+    it('writes dates in Istanbul time: an order placed after 21:00 UTC is on the next day', async () => {
+      const late = {
+        ...orderRow(5, 'jamie', 'Late ball'),
+        createdAt: new Date('2026-11-03T21:30:00.000Z'),
+      };
+      const { tools } = setup([], [late]);
+      const { response } = await tools.run('my_orders', {}, jamie);
+      const [order] = response.recentOrders as Array<{
+        orderedOn: string;
+        items: Array<{ lastReturnDay: string }>;
+      }>;
+
+      // 00:30 on 4 November in Istanbul; day 30 after it is 4 December.
+      expect(order.orderedOn).toBe('2026-11-04');
+      expect(order.items[0].lastReturnDay).toBe('2026-12-04');
+    });
+
+    it('says how many units of a delivered product can still be returned', async () => {
+      vi.useFakeTimers({
+        now: new Date('2026-11-10T09:00:00.000Z'),
+        toFake: ['Date'],
+      });
+      try {
+        const row = orderRow(6, 'jamie', 'Delivered ball');
+        const delivered = {
+          ...row,
+          status: 'delivered',
+          items: [
+            {
+              ...row.items[0],
+              quantity: 3,
+              // The helper's rows have no deliveries; this line has one, delivered.
+              deliveries: [{ status: 'delivered' }] as never[],
+            },
+          ],
+        };
+        const { tools } = setup([], [delivered]);
+        const { response } = await tools.run('my_orders', {}, jamie);
+        const [order] = response.recentOrders as Array<{
+          items: Array<{ returnableQuantity: number }>;
+        }>;
+        expect(order.items[0].returnableQuantity).toBe(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives each product its returns with only their status and refund', async () => {
+      const row = orderRow(4, 'jamie', 'Jamie racket');
+      const returned = {
+        ...row,
+        status: 'delivered',
+        items: [
+          {
+            ...row.items[0],
+            returnItems: [
+              {
+                quantity: 1,
+                unitPricePaid: '90.00',
+                refundAmount: '97.20',
+                returnRequest: {
+                  id: 61n,
+                  returnNumber: 'RET-61',
+                  status: 'requested',
+                  refund: null,
+                },
+              },
+            ],
+          },
+        ],
+      };
+      const { tools } = setup([], [returned]);
+      const { response } = await tools.run('my_orders', {}, jamie);
+      const [order] = response.recentOrders as Array<{
+        items: Array<{ returns: unknown }>;
+      }>;
+
+      expect(order.items[0].returns).toEqual([
+        { status: 'requested', refundAmount: 97.2 },
+      ]);
+      expect(JSON.stringify(response)).not.toContain('RET-61');
+    });
+
+    it('says which orders can be cancelled: only one still processing', async () => {
+      const processing = {
+        ...orderRow(7, 'jamie', 'Processing ball'),
+        status: 'processing',
+      };
+      const inTransit = orderRow(6, 'jamie', 'Shipped ball');
+      const { tools } = setup([], [processing, inTransit]);
+      const { response } = await tools.run('my_orders', {}, jamie);
+
+      expect(response.recentOrders).toMatchObject([
+        { orderNumber: 'RLY-2026-000007', cancellable: true },
+        { orderNumber: 'RLY-2026-000006', cancellable: false },
+      ]);
+    });
+
+    it('gives a cancelled order no last return day, and says it cannot be cancelled', async () => {
+      const cancelled = {
+        ...orderRow(8, 'jamie', 'Cancelled ball'),
+        status: 'cancelled',
+      };
+      const { tools } = setup([], [cancelled]);
+      const { response } = await tools.run('my_orders', {}, jamie);
+      const [order] = response.recentOrders as Array<{
+        cancellable: boolean;
+        items: Array<Record<string, unknown>>;
+      }>;
+
+      expect(order.cancellable).toBe(false);
+      expect(order.items[0]).not.toHaveProperty('lastReturnDay');
     });
 
     it(`sends the ${MAX_ORDERS} most recent orders`, async () => {
@@ -336,7 +467,16 @@ describe('AssistantTools', () => {
         freeDeliveryForSubtotalFrom: 75,
         taxPercent: 8,
       },
-      returns: { window: '30 days after purchase' },
+      cancellation:
+        'An order can be cancelled from My orders only while it is still processing and nothing has shipped. A paid order is refunded in full.',
+      returns: {
+        window: 'within 30 days of purchase',
+        how: expect.stringMatching(
+          /My orders.*My returns\. The sales manager decides on the refund once the store has the product back and the whole order is delivered\.$/,
+        ),
+        refund:
+          'The price you paid, discount included, plus its share of the tax goes back to the card you paid with. The delivery fee is not refunded on returns.',
+      },
       payment: expect.stringContaining('simulated'),
       contact: {
         phone: '+90 212 111 22 33',

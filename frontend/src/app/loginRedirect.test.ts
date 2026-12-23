@@ -51,7 +51,8 @@ function signInAs(role: Role) {
   };
 }
 
-function renderAppAfterMount() {
+/** `strict` runs the mount effects, their cleanups, then the same effects again, like StrictMode. */
+function renderAppAfterMount(strict = false) {
   function AppWithMountEffects() {
     const mounted = useRef(false);
     const effects: EffectCallback[] = [];
@@ -65,8 +66,11 @@ function renderAppAfterMount() {
     // Run the App's initial effects in the server test renderer so React applies their state updates.
     if (!mounted.current) {
       mounted.current = true;
-      const cleanups = effects.map((effect) => effect());
-      cleanups.forEach((cleanup) => cleanup?.());
+      const rounds = strict ? 2 : 1;
+      for (let round = 0; round < rounds; round += 1) {
+        const cleanups = effects.map((effect) => effect());
+        cleanups.forEach((cleanup) => cleanup?.());
+      }
     }
     return app;
   }
@@ -132,6 +136,44 @@ it("keeps the address of a customer's support request", () => {
 
   expect(replaceSignedInLogin("Customer", "support-request", 42)).toBe("support-request");
   expect(location.pathname).toBe("/support/requests/42");
+});
+
+it.each<[View, string]>([
+  ["orders", "/orders"],
+  ["returns", "/returns"],
+])("brings a customer who signed in back to %s at %s", (view, path) => {
+  const { location } = openPage();
+
+  expect(replaceSignedInLogin("Customer", view, null)).toBe(view);
+  expect(location.pathname).toBe(path);
+});
+
+it.each([
+  ["/orders", "My orders"],
+  ["/returns", "My returns"],
+])("keeps a signed-in customer on %s after a reload", (pathname, heading) => {
+  const { location, history } = openPage(pathname);
+  signInAs("Customer");
+
+  expect(renderAppAfterMount()).toContain(`<h1>${heading}</h1>`);
+  expect(location.pathname).toBe(pathname);
+  expect(history.replaceState).not.toHaveBeenCalled();
+  expect(history.pushState).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["/orders", false],
+  ["/returns", false],
+  ["/orders", true],
+  ["/returns", true],
+])("asks a guest who opens %s to sign in first (effects run twice: %s)", (pathname, strict) => {
+  const { location, history } = openPage(pathname);
+  auth.user = null;
+
+  expect(renderAppAfterMount(strict)).toContain("Welcome back");
+  expect(location.pathname).toBe("/auth");
+  expect(history.replaceState).toHaveBeenCalledOnce();
+  expect(history.pushState).not.toHaveBeenCalled();
 });
 
 it("leaves an address already replaced by fresh login alone", () => {

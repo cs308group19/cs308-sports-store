@@ -41,9 +41,15 @@ export interface OrderHistoryLine {
 
 /** One return request of an order line, as the customer sees it. Money is in dollars. */
 export interface OrderHistoryReturn {
+  /** The return request's id. */
+  id: string;
   returnNumber: string;
   status: 'requested' | 'received' | 'refunded' | 'rejected';
   quantity: number;
+  /** Price paid × quantity. */
+  priceTotal: number;
+  /** This line's share of the order tax for these units. */
+  taxShare: number;
   /** What this request refunds for the line: price paid × quantity plus its share of the tax. */
   refundAmount: number;
   /** When the sales manager approved the refund, or null. */

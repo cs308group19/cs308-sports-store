@@ -19,8 +19,9 @@ describe('Order cancel (e2e)', () => {
   let sign: Awaited<ReturnType<typeof createTestJwt>>['sign'];
   const OWNER = 'customer-1';
   const OTHER = 'customer-2';
+  const OWNER_NAME = 'Ada Owner';
   const people = [
-    { id: OWNER, email: 'owner@example.invalid' },
+    { id: OWNER, email: 'owner@example.invalid', fullName: OWNER_NAME },
     { id: OTHER, email: 'other@example.invalid' },
     { id: 'product-manager', role: 'product_manager' as const },
     { id: 'sales-manager', role: 'sales_manager' as const },
@@ -131,11 +132,15 @@ describe('Order cancel (e2e)', () => {
     );
     expect(sendMail).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        to: { name: '', address: 'owner@example.invalid' },
-        subject: `Your order RLY-TEST${orderId} was cancelled`,
+        to: { name: OWNER_NAME, address: 'owner@example.invalid' },
+        subject: `Your RALLY order RLY-TEST${orderId} has been cancelled`,
       }),
     );
-    expect(sendMail.mock.calls[0][0].text).toContain('Refunded amount: $51.20');
+    const [{ text, html }] = sendMail.mock.calls[0];
+    expect(text).toContain('Total: $51.20');
+    expect(text).toContain('My orders: http://localhost:5173/orders');
+    expect(html).toContain('<title>Your RALLY order RLY-TEST');
+    expect(html).toContain('$51.20');
 
     const again = await cancel(orderId).set('Authorization', await as(OWNER));
     expect(again.status).toBe(409);
@@ -174,19 +179,28 @@ describe('Order cancel (e2e)', () => {
         'Nothing was refunded because this order has no payment to refund.';
       expect(db.tables.notifications[0].body).toContain(nothingRefunded);
       await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
-      expect(sendMail.mock.calls[0][0].text).toContain(nothingRefunded);
-      expect(sendMail.mock.calls[0][0].text).not.toContain('Refunded amount');
+      // The email has no REFUND block and does not mention a refund at all.
+      const [{ text, html }] = sendMail.mock.calls[0];
+      expect(text.replace(/\s+/g, ' ')).toContain('Nothing was shipped.');
+      expect(text).not.toMatch(/refund/i);
+      expect(html).not.toMatch(/refund/i);
     },
   );
 
-  it('answers refunded when a failed attempt comes before the succeeded payment', async () => {
+  it('answers refunded and emails only the refunded card when a failed attempt comes first', async () => {
     const [paid] = db.tables.payments;
-    paid.status = 'failed';
+    Object.assign(paid, {
+      status: 'failed',
+      cardBrand: 'Visa',
+      cardLast4: '0005',
+    });
     db.tables.payments.push({
       id: paid.id + 100n,
       orderId,
       status: 'succeeded',
       amount: paid.amount,
+      cardBrand: 'Mastercard',
+      cardLast4: '4444',
     });
 
     const res = await cancel(orderId).set('Authorization', await as(OWNER));
@@ -202,7 +216,13 @@ describe('Order cancel (e2e)', () => {
       'refunded',
     ]);
     await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
-    expect(sendMail.mock.calls[0][0].text).toContain('Refunded amount: $51.20');
+    const [{ text, html }] = sendMail.mock.calls[0];
+    expect(text).toContain('Total: $51.20');
+    for (const body of [text, html]) {
+      expect(body).toContain('Mastercard **** **** **** 4444');
+      expect(body).not.toContain('Visa');
+      expect(body).not.toContain('0005');
+    }
   });
 
   it.each([

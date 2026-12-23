@@ -19,6 +19,7 @@ import { OrderHistoryModule } from './orders/order-history.module.js';
 import { PricingModule } from './pricing/pricing.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProductDetailModule } from './products/product-detail.module.js';
+import { ReturnsModule } from './returns/returns.module.js';
 import { CatalogueAdminModule } from './catalogue-admin/catalogue-admin.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { SalesAnalyticsModule } from './sales-analytics/sales-analytics.module.js';
@@ -49,6 +50,7 @@ import { WishlistModule } from './wishlist/wishlist.module.js';
     CheckoutModule,
     DeliveriesModule,
     OrderHistoryModule,
+    ReturnsModule,
     WishlistModule,
     ReviewsModule,
     AssistantModule,

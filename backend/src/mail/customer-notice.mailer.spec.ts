@@ -2,19 +2,35 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { customerEmail } from './customer-emails.js';
 import {
   type CustomerNoticeEmail,
   CustomerNoticeMailer,
 } from './customer-notice.mailer.js';
+import { renderEmailHtml, renderEmailText } from './email-layout.js';
 import type { MailTransport } from './mail.transport.js';
 
 /** SCRUM-44 and SCRUM-46. Order emails go out after the commit and are recorded once. */
 describe('CustomerNoticeMailer', () => {
   const from = 'RALLY Test <test@example.invalid>';
+  const appUrl = 'https://shop.rally.test';
   const cancelled: CustomerNoticeEmail = {
     to: 'buyer@example.invalid',
-    subject: 'Your order RLY-1 was cancelled',
-    text: 'Refunded amount: $20.00',
+    name: 'Jamie Doe',
+    content: {
+      kind: 'cancel',
+      orderNumber: 'RLY-1',
+      fullName: 'Jamie Doe',
+      refunded: true,
+      paymentTaken: true,
+      card: { brand: 'Visa', last4: '4242' },
+      cancelledAt: '2026-12-19T10:00:00.000Z',
+      items: [{ productName: 'Ball', quantity: 1, lineTotal: '20.00' }],
+      subtotal: '20.00',
+      deliveryFee: '8.00',
+      taxAmount: '1.60',
+      totalAmount: '29.60',
+    },
     notificationId: 7n,
   };
 
@@ -28,7 +44,7 @@ describe('CustomerNoticeMailer', () => {
     const markRefund = vi.fn().mockResolvedValue({ count: 1 });
     const mailer = new CustomerNoticeMailer(
       { sendMail } as MailTransport,
-      new ConfigService<Env, true>({ MAIL_FROM: from }),
+      new ConfigService<Env, true>({ MAIL_FROM: from, APP_URL: appUrl }),
       {
         notification: { updateMany: markNotification },
         refund: { updateMany: markRefund },
@@ -37,17 +53,24 @@ describe('CustomerNoticeMailer', () => {
     return { mailer, sendMail, markNotification, markRefund };
   }
 
-  it('sends a plain-text email and records the sent time only if none is set yet', async () => {
+  it('sends a text and HTML email to the customer by name and records the sent time only if none is set yet', async () => {
     const { mailer, sendMail, markNotification, markRefund } = setup();
     mailer.enqueue(cancelled);
     await mailer.idle();
 
+    const parts = customerEmail(cancelled.content);
     expect(sendMail).toHaveBeenCalledExactlyOnceWith({
       from,
-      to: { name: '', address: cancelled.to },
-      subject: cancelled.subject,
-      text: cancelled.text,
+      to: { name: 'Jamie Doe', address: cancelled.to },
+      subject: 'Your RALLY order RLY-1 has been cancelled',
+      text: renderEmailText(parts, appUrl),
+      html: renderEmailHtml(parts, appUrl),
     });
+    const [{ text, html }] = sendMail.mock.calls[0];
+    expect(text).toContain('Total: $29.60');
+    expect(text).toContain('My orders: https://shop.rally.test/orders');
+    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('href="https://shop.rally.test/orders"');
     expect(markNotification).toHaveBeenCalledExactlyOnceWith({
       where: { id: 7n, emailedAt: null },
       data: { emailedAt: expect.any(Date) },
@@ -120,6 +143,33 @@ describe('CustomerNoticeMailer', () => {
       expect(warn.mock.calls.flat().join(' ')).not.toContain(
         '@example.invalid',
       );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('sends nothing when the email cannot be built, says so without personal data, and keeps going', async () => {
+    const { mailer, sendMail, markNotification } = setup();
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => {});
+    try {
+      // An amount that is not a number makes the builder throw.
+      mailer.enqueue({
+        ...cancelled,
+        content: { ...cancelled.content, totalAmount: 'Jamie Doe' },
+      } as CustomerNoticeEmail);
+      mailer.enqueue({ ...cancelled, notificationId: 8n });
+      await mailer.idle();
+
+      expect(sendMail).toHaveBeenCalledTimes(1);
+      expect(markNotification).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ where: { id: 8n, emailedAt: null } }),
+      );
+      expect(warn).toHaveBeenCalledWith('Could not build an order email.');
+      const logged = warn.mock.calls.flat().join(' ');
+      expect(logged).not.toContain('@example.invalid');
+      expect(logged).not.toContain('Jamie');
     } finally {
       warn.mockRestore();
     }

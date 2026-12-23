@@ -25,6 +25,7 @@ RALLY enforces concurrency safety in PostgreSQL rather than in-memory locks, so 
   - Checkout always locks `user_cart` → `products (id ASC)`.
   - Category archiving / product creation lock `categories` first and never invert against `products`.
   - Order lifecycle updates lock `orders` first (`FOR UPDATE`).
+  - Cancel, return request, refund approve/reject and review submit lock the `orders` row first, then `products` in ascending id.
 - **No slow I/O inside locks:** Card validation (`mockPaymentCardDetails`), image processing/uploads (`sharp`, storage), and SMTP emails (invoices, wishlist discounts, support replies) execute **outside** database transactions—never holding row locks over network calls.
 - **Explicit lock-wait budgets:** Contended transactions (`checkout`, `cart`, `pricing`, `wishlist`, `catalogue-admin`, `deliveries`, `reviews`, `support`) configure `{ maxWait: 10_000, timeout: 15_000 }` so queued requests wait cleanly instead of failing prematurely.
 

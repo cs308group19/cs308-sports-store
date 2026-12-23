@@ -2,13 +2,19 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { type CustomerEmailData, customerEmail } from './customer-emails.js';
+import { renderEmailHtml, renderEmailText } from './email-layout.js';
 import { MAIL_TRANSPORT, type MailTransport } from './mail.transport.js';
 
-/** One email about a customer's order: a cancel, a refund approval or a rejected return. */
+/**
+ * One email about a customer's order: a cancel, a refund approval or a rejected return. It holds
+ * plain data only; subject, text and HTML are built from `content` after the commit.
+ */
 export interface CustomerNoticeEmail {
   to: string;
-  subject: string;
-  text: string;
+  /** The customer's full name, shown next to the address. */
+  name: string;
+  content: CustomerEmailData;
   /** The notification saved with the change. Its emailedAt is set once the mail server accepts. */
   notificationId: bigint;
   /** For a refund approval: the refund whose notifiedAt is set at the same moment. */
@@ -20,6 +26,8 @@ export interface CustomerNoticeEmail {
  * as the wishlist discount emails):
  * - the caller enqueues the email only after its transaction returned, so a rolled back change is
  *   never emailed;
+ * - the email (subject, text and HTML) is built here, after the commit. If building fails, it is
+ *   logged and nothing is sent; the cancel or refund stays done;
  * - the sent time is written only when the mail server accepted the message, and only if no sent
  *   time is set yet, so it is never recorded twice;
  * - a failed email is logged and changes nothing else: the cancel or refund stays done. It is not
@@ -47,13 +55,29 @@ export class CustomerNoticeMailer {
   }
 
   private async sendOne(email: CustomerNoticeEmail): Promise<void> {
+    let message: { subject: string; text: string; html: string };
+    try {
+      const parts = customerEmail(email.content);
+      const appUrl = this.config.get('APP_URL', { infer: true });
+      message = {
+        subject: parts.subject,
+        text: renderEmailText(parts, appUrl),
+        html: renderEmailHtml(parts, appUrl),
+      };
+    } catch {
+      // Never log the data: it holds the customer's name and order.
+      this.logger.warn('Could not build an order email.');
+      return;
+    }
+
     try {
       const result: { accepted?: unknown } | undefined =
         await this.transport.sendMail({
           from: this.config.get('MAIL_FROM', { infer: true }),
-          to: { name: '', address: email.to },
-          subject: email.subject,
-          text: email.text,
+          to: { name: email.name, address: email.to },
+          subject: message.subject,
+          text: message.text,
+          html: message.html,
         });
       if (!Array.isArray(result?.accepted) || result.accepted.length !== 1) {
         this.logger.warn('The mail server did not accept an order email.');
