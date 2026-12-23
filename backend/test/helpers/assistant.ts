@@ -49,6 +49,7 @@ export const orderRow = (id: number, userId: string, productName: string) => ({
   totalAmount: '97.20',
   createdAt: new Date(Date.UTC(2026, 10, id)),
   invoice: { id: BigInt(id + 500) },
+  deliveries: [],
   items: [
     {
       id: BigInt(id + 900),

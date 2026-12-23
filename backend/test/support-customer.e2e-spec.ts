@@ -34,6 +34,7 @@ const order = (userId: string, n: number, status = 'delivered') => ({
   createdAt: date(n),
   deliveryAddress: '1 Secret Street',
   invoice: { id: BigInt(900 + n) },
+  deliveries: [],
   items: [
     {
       id: BigInt(n * 10),

@@ -1,6 +1,8 @@
-import type { ReviewStatus } from '../generated/prisma/enums.js';
+import type { OrderStatus, ReviewStatus } from '../generated/prisma/enums.js';
 import { catalogueId } from '../common/id.js';
 import { type DecimalLike, roundToCents, toNumber } from '../common/money.js';
+import { checkCancel } from './order-cancel.rules.js';
+import { returnDeadline } from './return-window.js';
 import {
   type OrderHistoryItem,
   type OrderHistoryLine,
@@ -16,6 +18,8 @@ export interface OrderHistoryRecord {
   totalAmount: DecimalLike;
   createdAt: Date;
   invoice: { id: bigint } | null;
+  /** Every delivery row of the order, whatever its status (one per order line). */
+  deliveries: Array<{ status: OrderStatus }>;
   items: Array<{
     id: bigint;
     productId: bigint;
@@ -57,6 +61,8 @@ function toLine(item: OrderHistoryRecord['items'][number]): OrderHistoryLine {
     unitPricePaid: roundToCents(toNumber(item.unitPricePaid)),
     lineTotal: roundToCents(toNumber(item.lineTotal)),
     delivered: item.deliveries.length > 0,
+    returnableQuantity: 0,
+    returns: [],
     review: review
       ? {
           rating: review.rating,
@@ -83,6 +89,11 @@ export function toOrderHistoryItem(
     placedAt: record.createdAt.toISOString(),
     status: record.status,
     total: roundToCents(toNumber(record.totalAmount)),
+    cancellable: checkCancel(
+      record.status,
+      record.deliveries.map(({ status }) => status),
+    ).allowed,
+    returnDeadline: returnDeadline(record.createdAt).toISOString(),
     invoiceId: record.invoice ? catalogueId(record.invoice.id) : null,
     items: record.items.map(toLine),
   };

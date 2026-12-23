@@ -14,6 +14,8 @@ const line: OrderHistoryLine = {
   unitPricePaid: 100,
   lineTotal: 100,
   delivered: true,
+  returnableQuantity: 0,
+  returns: [],
   review: null,
 };
 

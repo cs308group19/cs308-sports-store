@@ -14,7 +14,7 @@ vi.mock("./cataloguePhoto", () => ({
   cataloguePhoto: (model: string) => `/catalogue/${model}.webp`,
 }));
 
-const { fetchOrderHistory, orderErrorMessage, orderLineImage, trackerStep } = await import(
+const { cancelOrder, fetchOrderHistory, orderErrorMessage, orderLineImage, trackerStep } = await import(
   "./orderApi"
 );
 
@@ -23,6 +23,15 @@ describe("orderApi", () => {
     apiFetch.mockReset();
     getSession.mockReset();
     getSession.mockResolvedValue({ data: { session: { user: { id: "customer-1" } } } });
+  });
+
+  it("cancels an order with a POST for the signed-in customer", async () => {
+    apiFetch.mockResolvedValue({ status: "cancelled" });
+    await cancelOrder("31", "customer-1");
+    expect(apiFetch).toHaveBeenCalledWith("/me/orders/31/cancel", {
+      method: "POST",
+      expectedUserId: "customer-1",
+    });
   });
 
   it("asks the API for the signed-in customer's orders", async () => {

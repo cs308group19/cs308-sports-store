@@ -18,6 +18,8 @@ const line: OrderHistoryLine = {
   unitPricePaid: 60,
   lineTotal: 60,
   delivered: false,
+  returnableQuantity: 0,
+  returns: [],
   review: null,
 };
 const openOrder: OrderHistoryItem = {
@@ -26,6 +28,8 @@ const openOrder: OrderHistoryItem = {
   status: "processing",
   placedAt: "2026-12-10T12:00:00Z",
   total: 120,
+  cancellable: true,
+  returnDeadline: "2027-01-09T21:00:00.000Z",
   invoiceId: "81",
   items: [line, { ...line, id: "2", productId: "4", name: "Rack bag" }],
 };

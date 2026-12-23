@@ -4397,6 +4397,23 @@ html[data-tab-hidden="true"] *::after {
 .order-card > .btn {
   align-self: flex-start;
 }
+/* SCRUM-44. "View invoice", "Cancel order" and the inline cancel question. */
+.order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.order-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.order-confirm p {
+  margin: 0;
+  font-weight: 600;
+}
 .tracker {
   position: relative;
   display: grid;

@@ -27,3 +27,13 @@ export function applyDiscount(listPrice: number, discountRate: number): number {
   const paidCents = (listCents * retainedBasisPoints + 5_000n) / 10_000n;
   return Number(paidCents) / 100;
 }
+
+/** A NUMERIC amount (two decimals) in whole cents, so sums never pick up 0.1 + 0.2 errors. */
+export function toCents(value: DecimalLike): number {
+  return Math.round(toNumber(value) * 100);
+}
+
+/** "$12.50" from 1250 cents, the way the store's emails write amounts. */
+export function formatCents(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}

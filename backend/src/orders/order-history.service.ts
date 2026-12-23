@@ -11,6 +11,7 @@ const orderHistorySelect = (userId: string) => ({
   totalAmount: true,
   createdAt: true,
   invoice: { select: { id: true } },
+  deliveries: { select: { status: true } },
   items: {
     orderBy: { id: 'asc' as const },
     select: {
