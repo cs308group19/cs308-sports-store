@@ -16,6 +16,8 @@ const STATUS_ORDER: Status[] = [
 export interface OrderRecord {
   id: bigint;
   orderNumber: string;
+  deliveryRecipient: string;
+  invoice: { id: bigint; invoiceNumber: string } | null;
   userId: string;
   status: Status;
   deliveredAt: Date | null;
@@ -46,6 +48,13 @@ interface State {
 
 type CustomerDetails = { fullName: string; email: string };
 type DeliverySelect = {
+  order?: {
+    select: {
+      orderNumber?: boolean;
+      deliveryRecipient?: boolean;
+      invoice?: { select: { id?: boolean; invoiceNumber?: boolean } };
+    };
+  };
   customer?: { select: { fullName?: boolean; email?: boolean } };
 };
 
@@ -76,6 +85,8 @@ export function createDeliveriesDb(
     options: {
       userId?: string;
       orderNumber?: string;
+      recipient?: string;
+      invoice?: OrderRecord['invoice'];
       address?: string;
       statuses?: Status[];
     } = {},
@@ -84,6 +95,8 @@ export function createDeliveriesDb(
     const order: OrderRecord = {
       id,
       orderNumber: options.orderNumber ?? `RLY-${String(id).padStart(6, '0')}`,
+      deliveryRecipient: options.recipient ?? 'Test recipient',
+      invoice: options.invoice ?? null,
       userId: options.userId ?? 'customer-1',
       status: 'processing',
       deliveredAt: null,
@@ -119,9 +132,28 @@ export function createDeliveriesDb(
 
   const withRelations = (row: DeliveryRecord, select?: DeliverySelect) => {
     const customer = customers[row.customerId];
+    const order = orderOf(row.orderId);
+    const invoiceSelect = select?.order?.select.invoice?.select;
     return {
       ...row,
-      order: { orderNumber: orderOf(row.orderId).orderNumber },
+      ...(select?.order && {
+        order: {
+          orderNumber: select.order.select.orderNumber ? order.orderNumber : undefined,
+          deliveryRecipient: select.order.select.deliveryRecipient
+            ? order.deliveryRecipient
+            : undefined,
+          ...(invoiceSelect && {
+            invoice: order.invoice
+              ? {
+                  id: invoiceSelect.id ? order.invoice.id : undefined,
+                  invoiceNumber: invoiceSelect.invoiceNumber
+                    ? order.invoice.invoiceNumber
+                    : undefined,
+                }
+              : null,
+          }),
+        },
+      }),
       product: { name: productNames[String(row.productId)] ?? 'Test product' },
       ...(select?.customer && {
         customer: customer

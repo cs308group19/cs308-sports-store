@@ -1133,6 +1133,29 @@ td {
   color: var(--muted);
   font-size: 10px;
 }
+.delivery-shipping {
+  overflow-wrap: anywhere;
+}
+.delivery-shipping span {
+  display: block;
+  margin-bottom: 2px;
+}
+.delivery-order {
+  overflow-wrap: anywhere;
+}
+.delivery-order small {
+  display: block;
+  margin: 4px 0;
+}
+.delivery-invoice-actions {
+  flex-wrap: wrap;
+}
+.delivery-invoice-actions .btn {
+  padding-inline: 12px;
+}
+.delivery-order [role="alert"] {
+  color: #b73737;
+}
 .status.gray {
   background: #eef0f2;
   color: #5b6470;
