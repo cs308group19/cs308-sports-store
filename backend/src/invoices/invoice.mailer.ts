@@ -18,14 +18,23 @@ export class InvoiceMailer {
     const cancelled = invoice.status === 'cancelled';
     const subject = `Your RALLY invoice ${invoice.invoiceNumber}`;
     const attachmentNote = `Your invoice ${invoice.invoiceNumber} is attached as a PDF.`;
-    const orderDetails = cancelled
-      ? [`Order ${invoice.orderNumber} was cancelled.`, attachmentNote]
-      : [
-          `Thank you for your order ${invoice.orderNumber}. We received your payment of ${formatAmount(invoice.total, invoice.currency)}.`,
-          attachmentNote,
-          '',
-          'Returns are accepted within 30 days of purchase.',
-        ];
+    const orderThanks = `Thank you for your order ${invoice.orderNumber}.`;
+    let orderDetails: string[];
+    if (cancelled) {
+      orderDetails = [
+        `Order ${invoice.orderNumber} was cancelled.`,
+        attachmentNote,
+      ];
+    } else if (invoice.paid) {
+      orderDetails = [
+        `${orderThanks} We received your payment of ${formatAmount(invoice.total, invoice.currency)}.`,
+        attachmentNote,
+        '',
+        'Returns are accepted within 30 days of purchase.',
+      ];
+    } else {
+      orderDetails = [orderThanks, attachmentNote];
+    }
     await this.transport.sendMail({
       from: this.config.get('MAIL_FROM', { infer: true }),
       to: invoice.billedTo.email,
