@@ -5042,6 +5042,85 @@ void test('a customer cancels a processing order: stock, popularity, deliveries 
   assert.deepEqual(await productStock(first), { stock_quantity: 5, popularity: 0 });
 });
 
+/** Gives a product one row per size; the trigger keeps the product total equal to their sum. */
+async function addSizes(productId, stockBySize) {
+  const sizes = {};
+  for (const [size, stock] of Object.entries(stockBySize)) {
+    const { id } = await one(
+      `INSERT INTO public.product_variants (product_id, sku, size, stock_quantity)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [productId, `SIZE-${productId}-${size}`, size, stock],
+    );
+    sizes[size] = id;
+  }
+  return sizes;
+}
+
+/** The stock of every size, read through the same API as the product page, and the total. */
+async function sizeStock(productId) {
+  const { body } = await server().get(`/api/products/${productId}`).expect(200);
+  return {
+    total: body.stock,
+    ...Object.fromEntries(body.sizes.map(({ size, stock }) => [size, stock])),
+  };
+}
+
+// SCRUM-114. The pair goes back to the size that was bought, not only to the product total.
+void test('a cancelled order puts each pair back in the size that was bought', async () => {
+  const buyer = await checkoutCustomer();
+  const shoe = await checkoutProduct('Sized cancel shoe', { stock_quantity: 0 });
+  const sizes = await addSizes(shoe, { 41: 4, 42: 1 });
+  const ball = await checkoutProduct('One-size cancel ball', { stock_quantity: 5 });
+  await cartAdd(buyer, shoe, 2, sizes[41]);
+  await cartAdd(buyer, shoe, 1, sizes[42]);
+  const { order } = await purchaseReviewItems(buyer, [ball]);
+  assert.deepEqual(await sizeStock(shoe), { total: 2, 41: 2, 42: 0 });
+  assert.deepEqual(await productStock(shoe), { stock_quantity: 2, popularity: 3 });
+
+  await cancelOrder(buyer, order.orderId).expect(200);
+  assert.deepEqual(await sizeStock(shoe), { total: 5, 41: 4, 42: 1 });
+  assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 0 });
+  assert.deepEqual(await productStock(ball), { stock_quantity: 5, popularity: 0 });
+
+  // The last 42 can be bought again.
+  await cartAdd(buyer, shoe, 1, sizes[42]);
+  await purchaseReviewItems(buyer, []);
+  assert.deepEqual(await sizeStock(shoe), { total: 4, 41: 4, 42: 0 });
+});
+
+void test('cancelling an order from before the product had sizes puts the units in the middle size', async () => {
+  const buyer = await checkoutCustomer();
+  const shoe = await checkoutProduct('Shoe sized after the order', { stock_quantity: 5 });
+  await cartAdd(buyer, shoe, 2);
+  const { order } = await purchaseReviewItems(buyer, []);
+  await addSizes(shoe, { 40: 1, 41: 1, 42: 1 });
+
+  await cancelOrder(buyer, order.orderId).expect(200);
+  assert.deepEqual(await sizeStock(shoe), { total: 5, 40: 1, 41: 3, 42: 1 });
+  assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 0 });
+});
+
+void test('cancelling an order while another customer buys the same size loses no pair', async () => {
+  for (const round of [1, 2, 3]) {
+    const first = await checkoutCustomer();
+    const second = await checkoutCustomer();
+    const shoe = await checkoutProduct(`Sized cancel race ${round}`, { stock_quantity: 0 });
+    const sizes = await addSizes(shoe, { 41: 4, 42: 2 });
+    await cartAdd(first, shoe, 1, sizes[42]);
+    const { order } = await purchaseReviewItems(first, []);
+    await cartAdd(second, shoe, 1, sizes[42]);
+    const cart = await reviewedCartFor(second);
+
+    const [cancelled, bought] = await Promise.all([
+      cancelOrder(first, order.orderId),
+      checkout(second, cart),
+    ]);
+    assert.deepEqual([cancelled.status, bought.status], [200, 201]);
+    assert.deepEqual(await sizeStock(shoe), { total: 5, 41: 4, 42: 1 });
+    assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 1 });
+  }
+});
+
 void test('a cancel and a product manager\'s in-transit update at the same moment: exactly one wins and the data agree', async () => {
   const productManager = await insertStaff('product_manager', 'pm-cancel@example.invalid');
   const pmAuth = `Bearer ${await tokenFor(productManager)}`;
@@ -5445,6 +5524,27 @@ void test('a product bought at a discount is refunded at the price paid after th
   assert.equal(row.customer.email, buyer.email);
   assert.equal(row.daysSincePurchase, 0);
   assert.ok(row.emailSentAt);
+});
+
+void test('an approved return puts the pair back in the size that was bought', async () => {
+  const salesManager = await supportUser('sales_manager');
+  const productManager = await insertStaff('product_manager', `${randomUUID()}@example.invalid`);
+  const buyer = await checkoutCustomer();
+  const shoe = await checkoutProduct('Sized return shoe', { stock_quantity: 0 });
+  const sizes = await addSizes(shoe, { 41: 4, 42: 1 });
+  await cartAdd(buyer, shoe, 1, sizes[42]);
+  const { order, deliveries } = await purchaseReviewItems(buyer, []);
+  await deliverReviewItem(`Bearer ${await tokenFor(productManager)}`, deliveries[0].id);
+  const { body: created } = await askReturn(buyer, order.orderId, [
+    [deliveries[0].orderItemId, 1],
+  ]).expect(201);
+  await staffReturn(salesManager, created.id, 'received').expect(200);
+  assert.deepEqual(await sizeStock(shoe), { total: 4, 41: 4, 42: 0 });
+
+  await staffReturn(salesManager, created.id, 'approve').expect(200);
+  assert.deepEqual(await sizeStock(shoe), { total: 5, 41: 4, 42: 1 });
+  // The pair was still sold, so popularity stays.
+  assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 1 });
 });
 
 void test('returning every unit over several requests with a rejection in between refunds exactly subtotal + tax', async () => {

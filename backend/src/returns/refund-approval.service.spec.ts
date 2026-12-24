@@ -416,10 +416,14 @@ describe('RefundApprovalService', () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
-  it('passes each returned line’s size id to the stock step, and nothing else changes', async () => {
+  it('puts each returned line back in the size that was bought', async () => {
     const { db, refunds, ask, ball, cap } = await setup();
     // The ball was bought in a size; the cap has none.
     db.tables.orderItems.find(({ id }) => id === ball.id)!.variantId = 70n;
+    db.tables.productVariants.push(
+      { id: 70n, productId: 7n, size: 'S', stockQuantity: 0 },
+      { id: 71n, productId: 7n, size: 'M', stockQuantity: 3 },
+    );
     const putBack = vi.spyOn(StockService.prototype, 'putBack');
     const id = await ask([
       [ball.id, 2],
@@ -436,7 +440,9 @@ describe('RefundApprovalService', () => {
       ],
       { lowerPopularity: false },
     );
-    // The restock itself is per product, as before.
+    expect(
+      db.tables.productVariants.map(({ stockQuantity }) => stockQuantity),
+    ).toEqual([2, 3]);
     expect(product(db, 7n)).toMatchObject({ stockQuantity: 5 });
     expect(product(db, 4n)).toMatchObject({ stockQuantity: 1 });
     putBack.mockRestore();

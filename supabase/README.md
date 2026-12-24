@@ -45,7 +45,7 @@ keeps. At login the backend moves it into the customer's cart (`/api/me/cart/mer
 | `20261215154625_catalogue_variant_widths.sql` | Records measured WebP widths for responsive product and category photos |
 | `20261215165000_wishlist_discount_notices.sql` | Stores a private notice when a product on a customer's wishlist gains an effective discount or its sale price changes |
 | `20261218195000_archive_categories.sql` | Adds `categories.is_active` with a default of `true` so managers can archive empty categories while preserving product references and category photos |
-| `20261220193000_product_size_stock.sql` | Adds `order_items.product_size` snapshots, backfills sized `product_variants` for seeded footwear and apparel, and syncs `products.stock_quantity` from sized variants via trigger |
+| `20261224130000_product_size_stock.sql` | Adds `order_items.product_size` snapshots, backfills sized `product_variants` for seeded footwear and apparel, and syncs `products.stock_quantity` from sized variants via trigger |
 
 Apply pending files in this order with the team's Supabase migration workflow
 (`supabase db push`), or run them one by one in the dashboard's SQL editor. Do not
