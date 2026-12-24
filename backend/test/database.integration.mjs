@@ -16,6 +16,7 @@ import { Client } from 'pg';
 import sharp from 'sharp';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
+import { ThrottlerStorage } from '@nestjs/throttler';
 import { validateDatabaseTestTarget } from './database-target.mjs';
 
 const connectionString = validateDatabaseTestTarget(
@@ -161,6 +162,12 @@ before(async () => {
     alg: 'ES256',
   };
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    // All tests come from one address, so together they go over the API's limit of 100 requests a
+    // minute for one route. That limit is not what these tests are about.
+    .overrideProvider(ThrottlerStorage)
+    .useValue({
+      increment: async () => ({ totalHits: 1, timeToExpire: 60, isBlocked: false, timeToBlockExpire: 0 }),
+    })
     .overrideProvider(JWKS)
     .useValue(createLocalJWKSet({ keys: [jwk] }))
     .overrideProvider(SupabaseAdminService)
@@ -3611,6 +3618,48 @@ void test('a discount set through the pricing route notifies the wishlist owner 
   assert.deepEqual(
     notices.body.map(({ title, body: text }) => ({ title, text })),
     [{ title: 'Pricing Route Racket', text: 'Discounted price when sent: $10.00' }],
+  );
+});
+
+// SCRUM-52. Going from 30% to 10% off, or raising the list price, makes the product dearer.
+void test('a saved product that gets dearer sends no discount notice and no email', async () => {
+  const owner = await supportUser();
+  const manager = await supportUser('sales_manager');
+  const name = 'Cheaper Only Glove';
+  const productId = await insertProduct({ name, price: '100.00', description: name });
+  await server().put(`/api/me/wishlist/items/${productId}`)
+    .set('Authorization', owner.authorization)
+    .expect(200);
+  const change = async (body, salePrice) => {
+    const saved = await server().patch(`/api/staff/pricing/${productId}`)
+      .set('Authorization', manager.authorization)
+      .send(body)
+      .expect(200);
+    assert.equal(saved.body.salePrice, salePrice);
+    const notices = await sql(
+      'SELECT body FROM public.notifications WHERE product_id = $1 ORDER BY id',
+      [productId],
+    );
+    return notices.rows.map((row) => row.body.replace('Discounted price when sent: ', ''));
+  };
+
+  assert.deepEqual(await change({ discountRate: 30 }, 70), ['$70.00']);
+  assert.deepEqual(await change({ discountRate: 10 }, 90), ['$70.00'], '30% to 10% off is dearer');
+  assert.deepEqual(await change({ price: 150 }, 135), ['$70.00'], 'a higher list price is dearer');
+  assert.deepEqual(
+    await change({ price: 200, discountRate: 20 }, 160),
+    ['$70.00'],
+    'a bigger discount on a much higher price is still dearer',
+  );
+  assert.deepEqual(await change({ discountRate: 0 }, 200), ['$70.00'], 'the sale ended');
+  assert.deepEqual(await change({ discountRate: 40 }, 120), ['$70.00', '$120.00']);
+
+  const mine = () => discountEmails.filter((mail) => mail.text.startsWith(`${name}\n`));
+  const deadline = Date.now() + 5000;
+  while (mine().length < 2 && Date.now() < deadline) await delay(20);
+  assert.deepEqual(
+    mine().map(({ text }) => text),
+    ['70.00', '120.00'].map((price) => `${name}\n\nDiscounted price when sent: $${price}`),
   );
 });
 
