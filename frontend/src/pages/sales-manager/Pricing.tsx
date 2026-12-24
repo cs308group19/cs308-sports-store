@@ -253,7 +253,7 @@ export function Pricing({ notify, userId }: { notify: (s: string) => void; userI
               />
             </label>
             <small>
-              Customers who saved a product in their wishlist are notified when its discount or sale price changes.
+              Customers who saved a product in their wishlist are notified when a discount makes it cheaper.
             </small>
           </div>
           {targets.length > 0 && (
