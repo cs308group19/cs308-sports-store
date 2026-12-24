@@ -1047,6 +1047,8 @@ label textarea {
   flex: 1;
 }
 .table-wrap {
+  /* Holds the hidden .sr-only labels inside, or a phone page scrolls sideways. */
+  position: relative;
   overflow-x: auto;
   background: white;
   border: 1px solid var(--line);
@@ -1128,6 +1130,16 @@ td {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 7rem;
+}
+/* A very long name or email must not push the buttons of its row off the page. */
+.delivery-customer,
+.customer-name,
+.review-user b {
+  overflow-wrap: anywhere;
+}
+.customer-name {
+  min-width: 7rem;
 }
 .delivery-customer small {
   color: var(--muted);
@@ -1214,6 +1226,7 @@ td {
   margin-bottom: 18px;
 }
 .review-user > span {
+  flex: none;
   width: 36px;
   height: 36px;
   border-radius: 50%;
@@ -5456,6 +5469,13 @@ html[data-tab-hidden="true"] *::after {
   margin-top: 4px;
   color: var(--muted);
   font-size: 11px;
+}
+/* One very long word in a reason (a pasted link) must not push the buttons off the page. */
+.dashboard .refund-table .refund-meta {
+  overflow-wrap: anywhere;
+}
+.dashboard .refund-items + .refund-meta {
+  min-width: 10rem;
 }
 .dashboard .refund-items {
   margin: 0;

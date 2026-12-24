@@ -174,7 +174,7 @@ export function Invoices({
                     <td><b>{invoice.invoiceNumber}</b></td>
                     <td><time dateTime={invoice.issuedAt}>{formatInvoiceDate(invoice.issuedAt)}</time></td>
                     <td>{invoice.orderNumber}</td>
-                    <td>{invoice.customerName}</td>
+                    <td className="customer-name">{invoice.customerName}</td>
                     <td>{formatAmount(invoice.total, invoice.currency)}</td>
                     <td>
                       <div className="button-group">
