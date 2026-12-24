@@ -46,6 +46,8 @@ export class ReviewsService {
           );
         }
 
+        // Take the order lock first, like cancel, returns and refunds, so the order → product lock order holds everywhere.
+        await tx.$queryRaw`SELECT id FROM public.orders WHERE id = ${item.orderId} FOR KEY SHARE`;
         // Serialize ratings of the same product so one rating per customer and the aggregate stay consistent.
         await tx.$queryRaw`SELECT id FROM public.products WHERE id = ${item.productId} FOR NO KEY UPDATE`;
         const existing = await tx.review.findUnique({

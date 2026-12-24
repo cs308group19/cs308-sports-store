@@ -5,7 +5,7 @@ import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
 import { addCartItem, cartErrorMessage, fetchCart, mergeGuestCart, removeCartItem, setCartQuantity } from "./services/cartApi";
-import { DISCOUNT_NOTIFICATIONS_PATH, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
+import { ownPath, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
 import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
@@ -26,6 +26,7 @@ import { GuidePage } from "./pages/customer/GuidePage";
 import { Home } from "./pages/customer/Home";
 import { Invoice } from "./pages/customer/Invoice";
 import { Orders } from "./pages/customer/Orders";
+import { Returns } from "./pages/customer/Returns";
 import { ProductDetail } from "./pages/customer/ProductDetail";
 import { Profile } from "./pages/customer/Profile";
 import { ReviewForm } from "./pages/customer/ReviewForm";
@@ -55,20 +56,20 @@ import { linkGuestRequests, type SupportId } from "./services/supportApi";
 import { openCount } from "./utils/supportList";
 import { guidePath } from "./utils/guideRoutes";
 import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
+import { invoiceHistoryEntry, invoiceIdForCustomer, readInvoiceHistory, type InvoiceReference } from "./app/invoiceHistory";
+import { customerLoginDestination } from "./app/navigation";
 
 const EMPTY_CART: CartView = { items: [], total: 0 };
 
 type CartOwner = { userId: string | null; cart: CartView };
 
-interface CheckoutInvoice {
-  id: string;
-  customerId: string;
-}
-
 export default function App() {
   const { user, loading, signOut } = useAuth();
   const role: Role = user?.role ?? "Customer";
-  const [view, setView] = useState<View>(() => pageOf(window.location).view);
+  const [invoiceReference, setInvoiceReference] = useState(
+    () => readInvoiceHistory(window.location.pathname, window.history.state),
+  );
+  const [view, setView] = useState<View>(() => invoiceReference ? "invoice" : pageOf(window.location).view);
   const viewRef = useRef<View>(view);
   viewRef.current = view;
   const flightIdRef = useRef(0);
@@ -143,7 +144,6 @@ export default function App() {
   const [cartLoad, setCartLoad] = useState<{ owner: CartOwner; status: "ready" | "failed" } | null>(null);
   const [cartRetry, setCartRetry] = useState(0);
   const [reviewTarget, setReviewTarget] = useState<{ customerId: string; line: OrderHistoryLine } | null>(null);
-  const [checkoutInvoice, setCheckoutInvoice] = useState<CheckoutInvoice | null>(null);
   const [catalogueVersion, setCatalogueVersion] = useState(0);
   const customerId = !loading && user?.role === "Customer" ? user.id : null;
   const wishlist = useWishlist(customerId);
@@ -176,15 +176,18 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
-      setCheckoutInvoice(null);
+      const invoice = readInvoiceHistory(window.location.pathname, event.state);
+      setInvoiceReference(invoice);
       setReviewTarget(null);
       const page = pageOf(window.location);
       if (page.support) setSupportRoute(page.support);
       if (page.guide) setGuideSlug(page.guide);
       setSupportNotice(null);
-      // Only restore public catalogue pages. Account and support navigation stay separate.
+      // Catalogue pages and invoices share the home address and use their own history state.
       const entry = window.location.pathname === "/" ? event.state : null;
-      if (entry?.shop) {
+      if (invoice) {
+        switchView("invoice");
+      } else if (entry?.shop) {
         setShopEntry((key) => key + 1);
         setShopCategory(entry.shop.category);
         setShopSearch(entry.shop.search);
@@ -201,10 +204,10 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [switchView]);
 
-  // After a page reload, send a signed-in staff member straight to their dashboard.
+  // Send staff to their dashboard after a reload or when browser history opens a customer invoice.
   const restoredSession = useRef(false);
   useEffect(() => {
-    if (loading || restoredSession.current) return;
+    if (loading || (restoredSession.current && view !== "invoice")) return;
     restoredSession.current = true;
     // An emailed support link opens its page for anyone.
     if (user && user.role !== "Customer" && view !== "login" && view !== "support-request") {
@@ -218,30 +221,45 @@ export default function App() {
     if (destination !== null) switchView(destination);
   }, [loading, user, view, returnTo, supportRoute.requestId, switchView]);
 
-  // If the session ends while a staff page, orders or the profile is open (expired or revoked),
-  // leave that page.
+  // If the session ends while a staff page, orders, returns or the profile is open (expired or
+  // revoked), leave that page. A guest who opens /orders or /returns signs in first and comes back.
+  // It reads the page from viewRef, so running twice in a row (React StrictMode) sees the login
+  // page it has just opened and does nothing more.
+  const guestAddressChecked = useRef(false);
   useEffect(() => {
-    if (!loading && !user && (staffViews.has(view) || view === "orders" || view === "profile" || view === "review"))
+    if (loading) return;
+    const firstCheck = !guestAddressChecked.current;
+    guestAddressChecked.current = true;
+    if (user) return;
+    const current = viewRef.current;
+    if (firstCheck && (current === "orders" || current === "returns")) {
+      setAuthOrigin("home");
+      setReturnTo(current);
+      switchView("login");
+      window.history.replaceState({}, "", "/auth");
+      return;
+    }
+    if (staffViews.has(current) || current === "orders" || current === "returns" || current === "profile" || current === "review")
       switchView("home");
   }, [loading, user, view, switchView]);
 
   useEffect(() => {
-    setCheckoutInvoice((invoice) => invoice?.customerId === user?.id ? invoice : null);
     setReviewTarget((target) => target?.customerId === user?.id ? target : null);
   }, [user?.id]);
 
   // SCRUM-118. A new page starts at the top at once. Scrolling up slowly while the new page draws
   // showed the bottom of a short page for a moment, and the footer jumped about.
-  const navigate = (next: View, invoice: CheckoutInvoice | null = null, _smooth = true) => {
+  const navigate = (next: View, invoice: InvoiceReference | null = null, _smooth = true) => {
     // SCRUM-118. "Added to your cart" belongs to the page it was said on: on a phone it would sit
     // over the Log in button of the next page. "View cart" itself comes through here too.
     setToast((current) => (current && "added" in current ? null : current));
-    setCheckoutInvoice(invoice);
+    const invoiceEntry = next === "invoice" ? invoiceHistoryEntry(invoice, customerId) : null;
+    setInvoiceReference(invoiceEntry?.invoice ?? null);
     setHomeSection(null);
     selectSection(null);
     if (next !== "review") setReviewTarget(null);
     // SCRUM-22/27/43. Guests log in before opening checkout, order history or their profile.
-    if ((next === "checkout" || next === "orders" || next === "profile") && !user) {
+    if ((next === "checkout" || next === "orders" || next === "returns" || next === "profile") && !user) {
       setAuthOrigin((current) => (view === "login" ? current : view));
       setReturnTo(next);
       switchView("login");
@@ -274,7 +292,7 @@ export default function App() {
     // The list has its own address, so it can be reloaded.
     if (next === "support-requests") setSupportRoute({ requestId: null, linkToken: null });
     window.history.pushState(
-      {},
+      invoiceEntry ?? {},
       "",
       next === "login"
         ? "/auth"
@@ -282,11 +300,10 @@ export default function App() {
           ? supportPath()
           : next === "support-request"
             ? supportPath(supportRoute.requestId)
-            : next === "discount-notifications"
-              ? DISCOUNT_NOTIFICATIONS_PATH
-              : next === "guide" && guideSlug
+            : ownPath(next) ??
+              (next === "guide" && guideSlug
                 ? guidePath(guideSlug)
-                : "/",
+                : "/"),
     );
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -324,8 +341,7 @@ export default function App() {
   }, []);
 
   const finishAuthentication = (account: SessionUser) => {
-    const destination = account.role === "Customer" ? returnTo : roleDefaults[account.role];
-    const next = staffViews.has(destination) && account.role === "Customer" ? "home" : destination;
+    const next = account.role === "Customer" ? customerLoginDestination(returnTo) : roleDefaults[account.role];
     switchView(next);
     window.history.replaceState(
       {},
@@ -334,11 +350,10 @@ export default function App() {
         ? supportPath()
         : next === "support-request"
           ? supportPath(supportRoute.requestId)
-          : next === "discount-notifications"
-            ? DISCOUNT_NOTIFICATIONS_PATH
-            : next === "guide" && guideSlug
+          : ownPath(next) ??
+            (next === "guide" && guideSlug
               ? guidePath(guideSlug)
-              : "/",
+              : "/"),
     );
     window.scrollTo({ top: 0, behavior: "instant" });
     notify(`Welcome, ${account.name}`);
@@ -347,6 +362,7 @@ export default function App() {
   const logout = async () => {
     setMobileOpen(false);
     await signOut();
+    setInvoiceReference(null);
     setReviewTarget(null);
     switchView("home");
     window.history.pushState({}, "", "/");
@@ -359,7 +375,8 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), duration);
   };
 
-  const notify = (message: string) => showToast({ message });
+  // Long messages (a reason from the server) stay longer: about 60 ms per character, at least 2.5 s.
+  const notify = (message: string) => showToast({ message }, Math.max(2500, message.length * 60));
 
   // Load the cart on page load and after login, after any pending guest writes.
   useEffect(() => {
@@ -452,7 +469,7 @@ export default function App() {
   const openGuide = (slug: string) => {
     if (!guideBySlug(slug)) return;
     setToast((current) => (current && "added" in current ? null : current));
-    setCheckoutInvoice(null);
+    setInvoiceReference(null);
     setReviewTarget(null);
     setHomeSection(null);
     selectSection(null);
@@ -551,7 +568,7 @@ export default function App() {
       return (
         <AuthPage
           onAuthenticated={finishAuthentication}
-          onCancel={() => navigate(authOrigin === "login" ? "home" : authOrigin)}
+          onCancel={() => navigate(authOrigin === "login" || authOrigin === "invoice" ? "home" : authOrigin)}
           logoHidden={logoFlight?.target === "auth"}
         />
       );
@@ -607,9 +624,8 @@ export default function App() {
       );
     }
     if (view === "invoice") {
-      const invoiceId = customerId !== null && checkoutInvoice?.customerId === customerId
-        ? checkoutInvoice.id
-        : null;
+      if (role !== "Customer") return null;
+      const invoiceId = invoiceIdForCustomer(invoiceReference, customerId);
       return (
         <Invoice
           key={`${customerId ?? "guest"}:${invoiceId ?? "missing"}`}
@@ -626,8 +642,10 @@ export default function App() {
         <Orders
           key={user.id}
           customerId={user.id}
+          notify={notify}
           onOpenInvoice={(invoiceId) => navigate("invoice", { id: invoiceId, customerId: user.id })}
           onShop={() => navigate("shop")}
+          onReturns={() => navigate("returns")}
           openProduct={openProduct}
           onReview={(line) => {
             setReviewTarget({ customerId: user.id, line });
@@ -638,6 +656,16 @@ export default function App() {
         <div className="page narrow">
           <h1>My orders</h1>
           <p>Order history is available to customer accounts.</p>
+        </div>
+      );
+    // SCRUM-45. Every return of the customer, keyed by the account like My orders.
+    if (view === "returns")
+      return user?.role === "Customer" ? (
+        <Returns key={user.id} customerId={user.id} onOrders={() => navigate("orders")} />
+      ) : (
+        <div className="page narrow">
+          <h1>My returns</h1>
+          <p>Returns are available to customer accounts.</p>
         </div>
       );
     if (view === "wishlist")
@@ -764,7 +792,12 @@ export default function App() {
         <p className="page">These invoices are available to sales managers.</p>
       );
     if (view === "sales-analytics") return <Analytics />;
-    if (view === "sales-refunds") return <Refunds notify={notify} />;
+    if (view === "sales-refunds")
+      return user?.role === "Sales Manager" ? (
+        <Refunds key={user.id} userId={user.id} notify={notify} />
+      ) : (
+        <p className="page">Refund requests are available to sales managers.</p>
+      );
     return <SupportDesk notify={notify} />;
   })();
 

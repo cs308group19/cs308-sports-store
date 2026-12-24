@@ -14,6 +14,9 @@ const MUTED = '#687486';
 const LINE = '#e3e8ee';
 const GREEN = '#16825d';
 const GREEN_BG = '#e5f5ef';
+/** The red of the CANCELLED pill on the invoice page. */
+const RED = '#b73737';
+const RED_BG = '#fbeaea';
 const HEAD_BG = '#f1f3f5';
 
 const MARGIN = 40;
@@ -39,6 +42,13 @@ const COLUMNS = [
 export interface BuildInvoicePdfOptions {
   /** On by default. Tests turn it off to read the text inside the file. */
   compress?: boolean;
+}
+
+/** The sentence under the CANCELLED badge, the same as on the invoice page (InvoiceStatus). */
+export function cancelledInvoiceNote(paid: boolean): string {
+  return paid
+    ? 'This order was cancelled and refunded.'
+    : 'This order was cancelled. No payment was taken.';
 }
 
 /**
@@ -160,18 +170,37 @@ export function buildInvoicePdf(
     ...right,
   });
   let headEnd = sellerY;
-  if (invoice.paid) {
-    doc
-      .roundedRect(PAGE_WIDTH - MARGIN - 40, y + 58, 40, 15, 7.5)
-      .fill(GREEN_BG);
-    text('PAID', PAGE_WIDTH - MARGIN - 40, y + 62, {
+  // Badges from the right edge leftwards, like the page's pills: PAID, then CANCELLED to its left.
+  let badgeRight = PAGE_WIDTH - MARGIN;
+  const badge = (
+    label: string,
+    width: number,
+    color: string,
+    background: string,
+  ) => {
+    const x = badgeRight - width;
+    doc.roundedRect(x, y + 58, width, 15, 7.5).fill(background);
+    text(label, x, y + 62, {
       font: 'Helvetica-Bold',
       size: 8,
-      color: GREEN,
-      width: 40,
+      color,
+      width,
       align: 'center',
     });
+    badgeRight = x - 6;
     headEnd = Math.max(headEnd, y + 73);
+  };
+  // SCRUM-44: a cancelled paid order still shows PAID, as on the page.
+  const cancelled = invoice.status === 'cancelled';
+  if (invoice.paid) badge('PAID', 40, GREEN, GREEN_BG);
+  if (cancelled) {
+    badge('CANCELLED', 64, RED, RED_BG);
+    text(cancelledInvoiceNote(invoice.paid), rightX, y + 80, {
+      size: 8,
+      color: MUTED,
+      ...right,
+    });
+    headEnd = Math.max(headEnd, y + 90);
   }
   y = headEnd + 12;
   rule(y);
@@ -289,7 +318,7 @@ export function buildInvoicePdf(
   });
   y += 14;
 
-  // --- Totals box: Subtotal, Discounts, Delivery, Tax (8%), TOTAL PAID.
+  // --- Totals box: Subtotal, Discounts, Delivery, Tax (8%), TOTAL PAID (TOTAL when not paid).
   const totalsRows: Array<[string, string]> = [
     ['Subtotal', money(invoice.subtotal)],
     [
@@ -322,7 +351,7 @@ export function buildInvoicePdf(
     .lineWidth(1.5)
     .strokeColor(NAVY)
     .stroke();
-  text('TOTAL PAID', totalsX, y + 4, {
+  text(invoice.paid ? 'TOTAL PAID' : 'TOTAL', totalsX, y + 4, {
     font: 'Helvetica-Bold',
     size: 11,
     width: totalsWidth / 2,
@@ -335,7 +364,7 @@ export function buildInvoicePdf(
   });
   y += 38;
 
-  // --- Footer: how it was paid and the returns promise.
+  // --- Footer: how it was paid and, unless the order was cancelled, the returns promise.
   rule(y);
   y += 12;
   const { payment } = invoice;
@@ -351,10 +380,12 @@ export function buildInvoicePdf(
     );
     y += 14;
   }
-  text('Returns accepted within 30 days of purchase.', MARGIN, y, {
-    size: 8,
-    color: MUTED,
-  });
+  if (!cancelled) {
+    text('Returns accepted within 30 days of purchase.', MARGIN, y, {
+      size: 8,
+      color: MUTED,
+    });
+  }
 
   doc.end();
   return done;

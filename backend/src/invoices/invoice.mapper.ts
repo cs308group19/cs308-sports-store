@@ -102,9 +102,12 @@ export function toInvoiceResponse(record: InvoiceRecord): InvoiceResponse {
   const feeCents = deliveryFeeCents(record, paidLinesCents);
   const taxCents = toCents(order.taxAmount);
 
+  // A cancelled or refunded order keeps its invoice and the card it was paid with (SCRUM-44).
   const payment =
-    order.payments.find((candidate) => candidate.status === 'succeeded') ??
-    null;
+    order.payments.find(
+      (candidate) =>
+        candidate.status === 'succeeded' || candidate.status === 'refunded',
+    ) ?? null;
 
   return {
     id: record.id.toString(),

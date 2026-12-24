@@ -20,11 +20,35 @@ export interface OrderHistoryLine {
   unitPricePaid: number;
   lineTotal: number;
   delivered: boolean;
+  /**
+   * SCRUM-45. How many units can be returned now: 0 until delivered, after the return deadline, or
+   * once every unit is in a request that was not rejected.
+   */
+  returnableQuantity: number;
+  /** SCRUM-45. The return requests for this line, oldest first. */
+  returns: OrderHistoryReturn[];
   review: {
     rating: number;
     hasComment?: boolean;
     commentStatus: CommentStatus | null;
   } | null;
+}
+
+/** One return request of an order line. Money is in dollars. */
+export interface OrderHistoryReturn {
+  /** The return request's id. */
+  id: string;
+  returnNumber: string;
+  status: "requested" | "received" | "refunded" | "rejected";
+  quantity: number;
+  /** Price paid × quantity. */
+  priceTotal: number;
+  /** The share of the order tax for these units. */
+  taxShare: number;
+  /** priceTotal + taxShare. */
+  refundAmount: number;
+  refundedAt: string | null;
+  rejectionReason: string | null;
 }
 
 export interface OrderHistoryItem {
@@ -33,6 +57,10 @@ export interface OrderHistoryItem {
   placedAt: string;
   status: OrderHistoryStatus;
   total: number;
+  /** SCRUM-44. True only while the order and every one of its deliveries are processing. */
+  cancellable: boolean;
+  /** SCRUM-45. The first moment returns are closed (00:00 Istanbul on day 31 after purchase). */
+  returnDeadline: string;
   /** Present when checkout saved an invoice for this order. */
   invoiceId: number | string | null;
   items: OrderHistoryLine[];

@@ -53,7 +53,10 @@ export interface InvoiceResponse {
   orderNumber: string;
   /** Order status: processing, in_transit, delivered or cancelled. */
   status: string;
-  /** True when a succeeded payment is saved for the order. */
+  /**
+   * True when the order was paid: its payment succeeded, or was refunded later after a cancel or
+   * a full return (the invoice stays a record of the paid sale).
+   */
   paid: boolean;
   seller: InvoiceSeller;
   billedTo: { name: string; email: string; address: string };

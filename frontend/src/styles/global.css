@@ -4222,6 +4222,19 @@ html[data-tab-hidden="true"] *::after {
   margin-top: 6px;
   color: var(--green);
 }
+/* SCRUM-44. PAID and CANCELLED side by side, and the muted line under them. */
+.invoice-id .invoice-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.invoice-id .invoice-pills .invoice-paid {
+  margin-top: 0;
+}
+.invoice-id .invoice-cancelled {
+  color: #b73737;
+}
 .invoice-table {
   margin-top: 24px;
 }
@@ -4397,6 +4410,212 @@ html[data-tab-hidden="true"] *::after {
 .order-card > .btn {
   align-self: flex-start;
 }
+/* SCRUM-44. "View invoice", "Cancel order" and the inline cancel question. */
+.order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.order-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.order-confirm p {
+  margin: 0;
+  font-weight: 600;
+}
+/* SCRUM-45. Returns under each product, and the return form of an order. */
+.order-line-returns {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 0 68px;
+  list-style: none;
+  font-size: 14px;
+}
+/* One return: badge, what happens next, this item's refund, then the small print. */
+.line-return {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.line-return-text {
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.line-return-refund {
+  font-weight: 700;
+}
+.order-line-returns .return-closed {
+  color: var(--muted);
+  font-size: 13px;
+}
+/* "Delivered" on one line keeps its own width inside the line's column. */
+.order-product-line .line-delivered {
+  align-self: flex-start;
+}
+/* The customer's return badge: the colours of the staff status pills (.status), larger, so it
+   reads at 12px on the dark order card. The status is always written out, never colour alone. */
+.status.return-badge {
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+/* #16825d on its pale green is 4.25:1; this darker green reaches 5.8:1. */
+.status.return-badge.green {
+  color: #0f6b4b;
+}
+/* "1 return in progress" under the order status. */
+.order-state small.order-returns-note {
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* My returns: one card per return. */
+.return-card {
+  gap: 16px;
+}
+.return-card-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.return-card-line,
+.return-card-facts p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.return-card-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.return-card-items li,
+.return-card-total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.return-card-items small,
+.return-card-total small,
+.return-card-ref {
+  color: var(--muted);
+  font-size: 13px;
+}
+.return-card-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+.text-button.return-card-order {
+  padding: 0;
+  color: var(--blue-light);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .order-line-returns {
+    padding-left: 0;
+  }
+}
+.return-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.return-form h3,
+.return-form-note {
+  margin: 0;
+}
+/* The heading is not a control: the focus only moves the reading position when the form opens,
+   so it draws no ring. */
+.return-form h3:focus,
+.return-form h3:focus-visible {
+  outline: none;
+}
+.return-form-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+.return-form ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.return-form li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.return-form li > label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+/* A small checkbox next to the product name, not the shop's full-width 48px input. */
+.app--shop .return-form input[type="checkbox"] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.return-form li span {
+  display: flex;
+  flex-direction: column;
+}
+.return-form li small {
+  color: var(--muted);
+}
+.return-form-quantity,
+.return-form-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.return-form-quantity {
+  flex-direction: row;
+  align-items: center;
+}
+.return-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+.return-form-error {
+  margin: 0;
+  color: #ff9d9d;
+}
+/* On the white staff pages the shop's pale red is unreadable: the red the other staff pages use. */
+.dashboard .return-form-error {
+  color: #b73737;
+}
 .tracker {
   position: relative;
   display: grid;
@@ -4502,26 +4721,6 @@ html[data-tab-hidden="true"] *::after {
 /* Profile */
 .panel {
   padding: 32px;
-}
-/* SCRUM-133. A staff page that is planned for the final demo. */
-.planned-page {
-  max-width: 640px;
-}
-.planned-page-status {
-  margin: 0 0 12px;
-  font-weight: 700;
-}
-.planned-page ul {
-  margin: 0 0 16px;
-  padding-left: 20px;
-  color: var(--muted);
-  line-height: 1.7;
-}
-.planned-page-cards {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: 0.04em;
 }
 .profile-form {
   display: flex;
@@ -5243,6 +5442,69 @@ html[data-tab-hidden="true"] *::after {
 }
 .dashboard .pricing-error {
   margin: 0 0 14px;
+}
+
+/* ---------- SCRUM-46. Sales manager: refund requests ---------- */
+.dashboard .refund-table table {
+  min-width: 1080px;
+}
+.dashboard .refund-table td {
+  vertical-align: top;
+}
+.dashboard .refund-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.dashboard .refund-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dashboard .refund-items li + li {
+  margin-top: 6px;
+}
+.dashboard .refund-items small {
+  display: block;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* SCRUM-46. The Refund cell: the amount, then its split below. Its own class, because
+   .refund-amount also matches an older flex rule that pushed the two together. */
+.dashboard .refund-total-cell {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .refund-total-cell b,
+.dashboard .refund-total-cell small {
+  display: block;
+}
+.dashboard .refund-total-cell small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.dashboard .refund-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 260px;
+}
+.dashboard .refund-confirm p {
+  margin: 0;
+}
+.dashboard .refund-confirm label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+}
+.dashboard .refund-confirm textarea {
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
 }
 
 /* ---------- Rally, the shopping assistant ---------- */

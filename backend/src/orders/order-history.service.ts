@@ -11,6 +11,12 @@ const orderHistorySelect = (userId: string) => ({
   totalAmount: true,
   createdAt: true,
   invoice: { select: { id: true } },
+  deliveries: { select: { status: true } },
+  // SCRUM-45. A rejected return's reason is the body of its refund notification.
+  notifications: {
+    where: { type: 'refund' },
+    select: { title: true, body: true },
+  },
   items: {
     orderBy: { id: 'asc' as const },
     select: {
@@ -39,6 +45,22 @@ const orderHistorySelect = (userId: string) => ({
         select: { id: true },
         take: 1,
       },
+      returnItems: {
+        orderBy: { id: 'asc' as const },
+        select: {
+          quantity: true,
+          unitPricePaid: true,
+          refundAmount: true,
+          returnRequest: {
+            select: {
+              id: true,
+              returnNumber: true,
+              status: true,
+              refund: { select: { refundedAt: true } },
+            },
+          },
+        },
+      },
     },
   },
 });
@@ -62,6 +84,7 @@ export class OrderHistoryService {
       ...(latest === undefined ? {} : { take: latest }),
       select: orderHistorySelect(userId),
     });
-    return rows.map(toOrderHistoryItem);
+    const now = new Date();
+    return rows.map((row) => toOrderHistoryItem(row, now));
   }
 }

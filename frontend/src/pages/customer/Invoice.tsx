@@ -27,6 +27,58 @@ type State =
   | { kind: "not-found" }
   | { kind: "error"; message: string };
 
+/**
+ * PAID, and for a cancelled order (SCRUM-44) a red CANCELLED next to it with a muted line, which
+ * says "refunded" only when the order was paid. The PDF shows the same; the invoice email's text
+ * stays as it is.
+ */
+export function InvoiceStatus({ invoice }: { invoice: Pick<InvoiceView, "paid" | "status"> }) {
+  const cancelled = invoice.status === "cancelled";
+  if (!invoice.paid && !cancelled) return null;
+  return (
+    <>
+      <span className="invoice-pills">
+        {invoice.paid && <span className="status green invoice-paid">PAID</span>}
+        {cancelled && <span className="status red invoice-cancelled">CANCELLED</span>}
+      </span>
+      {cancelled && (
+        <span className="invoice-cancelled-note">
+          {invoice.paid ? "This order was cancelled and refunded." : "This order was cancelled. No payment was taken."}
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * The top of the page: "Order confirmed / Thanks, Jamie!" after a purchase, but "Order cancelled /
+ * Your order was cancelled" (without the green check mark) for a cancelled order.
+ */
+export function InvoiceHeading({ invoice }: { invoice: Pick<InvoiceView, "status" | "billedTo"> }) {
+  if (invoice.status === "cancelled") {
+    return (
+      <>
+        <span className="eyebrow">Order cancelled</span>
+        <h1>Your order was cancelled</h1>
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="success-mark">
+        <Icon name="check" size={34} />
+      </div>
+      <span className="eyebrow">Order confirmed</span>
+      <h1>Thanks, {firstName(invoice.billedTo.name)}!</h1>
+    </>
+  );
+}
+
+/** "TOTAL PAID" only when the order was paid; otherwise just "TOTAL". */
+export function invoiceTotalLabel(invoice: Pick<InvoiceView, "paid">): string {
+  return invoice.paid ? "TOTAL PAID" : "TOTAL";
+}
+
 export function Invoice({
   customerId,
   invoiceId,
@@ -168,11 +220,7 @@ export function Invoice({
 
   return (
     <div className="page invoice-page">
-      <div className="success-mark">
-        <Icon name="check" size={34} />
-      </div>
-      <span className="eyebrow">Order confirmed</span>
-      <h1>Thanks, {firstName(billedTo.name)}!</h1>
+      <InvoiceHeading invoice={invoice} />
       <p role="status">{emailAction === "retry" ? "Retrying the invoice email…" : emailMessage}</p>
       <article className="invoice">
         <div className="invoice-head">
@@ -189,7 +237,7 @@ export function Invoice({
             <b>{invoice.invoiceNumber}</b>
             <span>{formatInvoiceDate(invoice.issuedAt)}</span>
             <span>Order {invoice.orderNumber}</span>
-            {invoice.paid && <span className="status green invoice-paid">PAID</span>}
+            <InvoiceStatus invoice={invoice} />
           </div>
         </div>
         <div className="invoice-meta">
@@ -255,7 +303,7 @@ export function Invoice({
             <b>{money(invoice.tax)}</b>
           </div>
           <div className="invoice-row invoice-total">
-            <span>TOTAL PAID</span>
+            <span>{invoiceTotalLabel(invoice)}</span>
             <b>{money(invoice.total)}</b>
           </div>
         </div>
@@ -266,7 +314,7 @@ export function Invoice({
               {payment.transactionRef && <> · Ref {payment.transactionRef}</>}
             </p>
           )}
-          <p>Returns accepted within 30 days of purchase.</p>
+          {invoice.status !== "cancelled" && <p>Returns accepted within 30 days of purchase.</p>}
         </div>
       </article>
       <div className="center-actions">

@@ -156,7 +156,8 @@ export class InvoicesService {
              COALESCE((
                SELECT payment.currency
                FROM payments AS payment
-               WHERE payment.order_id = invoice.order_id AND payment.status = 'succeeded'
+               WHERE payment.order_id = invoice.order_id
+                 AND payment.status IN ('succeeded', 'refunded')
                ORDER BY payment.id
                LIMIT 1
              ), 'USD') AS currency

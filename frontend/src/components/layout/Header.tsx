@@ -110,6 +110,7 @@ export function Header({
     ...(user ? [] : ([["Sign in", "login"]] as Array<[string, View]>)),
     ["My profile", "profile"],
     ["My orders", "orders"],
+    ["My returns", "returns"],
     ["Support requests", "support-requests"],
     ["Wishlist", "wishlist"],
   ];

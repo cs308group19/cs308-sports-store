@@ -1,4 +1,10 @@
-import { applyDiscount, roundToCents, toNumber } from './money.js';
+import {
+  applyDiscount,
+  formatCents,
+  roundToCents,
+  toCents,
+  toNumber,
+} from './money.js';
 
 describe('money helpers', () => {
   it('reads Prisma Decimal-like values, strings and numbers', () => {
@@ -26,5 +32,12 @@ describe('money helpers', () => {
   it('rejects a discount outside 0–100', () => {
     expect(() => applyDiscount(10, -1)).toThrow(RangeError);
     expect(() => applyDiscount(10, 101)).toThrow(RangeError);
+  });
+
+  it('turns saved amounts into whole cents and writes cents as dollars', () => {
+    expect(toCents({ toString: () => '19.99' })).toBe(1999);
+    expect(toCents('0.29')).toBe(29);
+    expect(formatCents(1999)).toBe('$19.99');
+    expect(formatCents(800)).toBe('$8.00');
   });
 });

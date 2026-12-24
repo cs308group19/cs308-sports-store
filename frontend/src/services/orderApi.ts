@@ -14,6 +14,24 @@ export async function fetchOrderHistory(customerId: string): Promise<OrderHistor
   return orders;
 }
 
+/** What POST /api/me/orders/:id/cancel answers (backend/src/orders/order-cancel.service.ts). */
+export interface CancelOrderResult {
+  id: number | string;
+  orderNumber: string;
+  status: "cancelled";
+  cancelledAt: string;
+  refundedAmount: number;
+  paymentStatus: "pending" | "succeeded" | "failed" | "refunded" | null;
+}
+
+/** SCRUM-44. Cancels one of the signed-in customer's orders while it is still processing. */
+export function cancelOrder(orderId: number | string, customerId: string): Promise<CancelOrderResult> {
+  return apiFetch<CancelOrderResult>(`/me/orders/${encodeURIComponent(String(orderId))}/cancel`, {
+    method: "POST",
+    expectedUserId: customerId,
+  });
+}
+
 /**
  * The step the progress tracker shows for an order. A cancelled order has no step: the page says
  * so in words instead.
@@ -38,9 +56,12 @@ export const ORDER_STATUS_LABEL: Record<OrderHistoryStatus, string> = {
   cancelled: "Cancelled",
 };
 
-export function orderErrorMessage(error: unknown): string {
+export function orderErrorMessage(
+  error: unknown,
+  fallback = "Something went wrong while loading your orders. Please try again.",
+): string {
   if (error instanceof ApiError) return error.message;
-  return "Something went wrong while loading your orders. Please try again.";
+  return fallback;
 }
 
 /**
