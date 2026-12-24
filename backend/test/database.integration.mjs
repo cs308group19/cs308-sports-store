@@ -16,6 +16,7 @@ import { Client } from 'pg';
 import sharp from 'sharp';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
+import { ThrottlerStorage } from '@nestjs/throttler';
 import { validateDatabaseTestTarget } from './database-target.mjs';
 
 const connectionString = validateDatabaseTestTarget(
@@ -161,6 +162,12 @@ before(async () => {
     alg: 'ES256',
   };
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    // All tests come from one address, so together they go over the API's limit of 100 requests a
+    // minute for one route. That limit is not what these tests are about.
+    .overrideProvider(ThrottlerStorage)
+    .useValue({
+      increment: async () => ({ totalHits: 1, timeToExpire: 60, isBlocked: false, timeToBlockExpire: 0 }),
+    })
     .overrideProvider(JWKS)
     .useValue(createLocalJWKSet({ keys: [jwk] }))
     .overrideProvider(SupabaseAdminService)
