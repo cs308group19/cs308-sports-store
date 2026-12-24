@@ -45,6 +45,7 @@ keeps. At login the backend moves it into the customer's cart (`/api/me/cart/mer
 | `20261215154625_catalogue_variant_widths.sql` | Records measured WebP widths for responsive product and category photos |
 | `20261215165000_wishlist_discount_notices.sql` | Stores a private notice when a product on a customer's wishlist gains an effective discount or its sale price changes |
 | `20261218195000_archive_categories.sql` | Adds `categories.is_active` with a default of `true` so managers can archive empty categories while preserving product references and category photos |
+| `20261224100000_wishlist_notice_only_when_cheaper.sql` | Sends the wishlist notice only when the discounted price is lower than the price before the change |
 | `20261224130000_product_size_stock.sql` | Adds `order_items.product_size` snapshots, backfills sized `product_variants` for seeded footwear and apparel, and syncs `products.stock_quantity` from sized variants via trigger |
 
 Apply pending files in this order with the team's Supabase migration workflow
@@ -84,7 +85,9 @@ When setting, changing, or ending a sale, the sales pricing code should update t
 field in its pricing transaction. The database creates notices for the customers
 who currently have the affected product saved. It uses the same cent rounding
 as checkout. The product must be active and the rounded discounted price must
-be below its list price. Repeating the same pricing update creates no duplicate.
+be below its list price and below what the product cost before the change: going
+from 30% to 10% off sends nothing. Repeating the same pricing update creates no
+duplicate.
 
 Customers open their discount notifications from the bell in the storefront
 header. The API reads and marks notices only for the signed-in customer. Each

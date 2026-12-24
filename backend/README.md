@@ -74,7 +74,8 @@ The schema is in `../supabase/migrations/`; SQL owns the tables, checks, grants 
 ## Wishlist discount emails
 
 Single price edits and bulk discounts both use `PricingService.write`. The existing
-PostgreSQL trigger determines when a discount generates a bell notification.
+PostgreSQL trigger determines when a discount generates a bell notification: only
+when the discounted price is lower than the price before the change.
 The pricing transaction collects just the new discount notices for its products,
 using the transaction ID and the existing `created_at` default. After commit,
 the server sends each saved product name and price to one recipient through the
