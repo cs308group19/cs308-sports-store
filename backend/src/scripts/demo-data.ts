@@ -133,7 +133,8 @@ export const DEMO_SALES: readonly DemoSale[] = [
   {
     buyer: 'morgan@rally.store',
     models: ['PM-BTL-RED', 'NK-AF1-WHT', 'AD-3STR-BLK', 'GY-MAT-SET2'],
-    hoursAgo: 504,
+    // 40 days: the store no longer takes this one back.
+    hoursAgo: 960,
   },
   {
     buyer: 'sam@rally.store',
@@ -181,6 +182,19 @@ export const DEMO_SALES: readonly DemoSale[] = [
     hoursAgo: 96,
   },
 ];
+
+/**
+ * Moves a demo order into the past. Its payment and its invoice get the same date, so the
+ * managers find the invoice on the day the revenue page shows the sale.
+ */
+function orderDates(hoursAgo: number) {
+  const date = new Date(Date.now() - hoursAgo * 3_600_000);
+  return {
+    createdAt: date,
+    invoice: { update: { issuedAt: date } },
+    payments: { updateMany: { where: {}, data: { processedAt: date } } },
+  };
+}
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
@@ -376,7 +390,7 @@ export async function seedDemoData(
 
     await prisma.order.update({
       where: { id: orderId },
-      data: { createdAt: new Date(Date.now() - demo.hoursAgo * 3_600_000) },
+      data: orderDates(demo.hoursAgo),
     });
     result.ordersCreated++;
   }
@@ -410,7 +424,7 @@ export async function seedDemoSales(
       await moveDeliveries(tools, orderId, STEPS.delivered);
       await prisma.order.update({
         where: { id: orderId },
-        data: { createdAt: new Date(Date.now() - sale.hoursAgo * 3_600_000) },
+        data: orderDates(sale.hoursAgo),
       });
       result.ordersCreated++;
     }

@@ -343,16 +343,18 @@ describe('the sales of the extra buyers', () => {
     }
   });
 
-  it('are 10 to 14 orders over about 12 products, 4 to 21 days old', () => {
+  it('are 10 to 14 orders over about 12 products, 4 to 21 days old except one', () => {
     expect(DEMO_SALES.length).toBeGreaterThanOrEqual(10);
     expect(DEMO_SALES.length).toBeLessThanOrEqual(14);
     expect(new Set(DEMO_SALES.flatMap((s) => s.models)).size).toBe(12);
     for (const sale of DEMO_SALES) {
       expect(new Set(sale.models).size).toBe(sale.models.length);
       expect(sale.hoursAgo).toBeGreaterThanOrEqual(96);
-      expect(sale.hoursAgo).toBeLessThanOrEqual(504);
       expect(Object.keys(BUYER_IDS)).toContain(sale.buyer);
     }
+    // One order is too old to be returned, to show the 30-day rule.
+    const old = DEMO_SALES.filter((sale) => sale.hoursAgo > 504);
+    expect(old.map((sale) => sale.hoursAgo)).toEqual([960]);
   });
 
   it('place each order once, deliver it and date it', async () => {
@@ -384,6 +386,22 @@ describe('the sales of the extra buyers', () => {
       expect(Date.now() - createdAt.getTime()).toBeGreaterThanOrEqual(
         96 * 3_600_000 - 1000,
       );
+    }
+  });
+
+  it('have a payment and an invoice of the same date as the order', async () => {
+    const { fake, tools: t } = salesTools();
+    await seedDemoSales(t, BUYER_IDS);
+
+    expect(fake.prisma.order.update).toHaveBeenCalledTimes(DEMO_SALES.length);
+    for (const [{ data }] of fake.prisma.order.update.mock.calls) {
+      expect(data).toEqual({
+        createdAt: expect.any(Date),
+        invoice: { update: { issuedAt: data.createdAt } },
+        payments: {
+          updateMany: { where: {}, data: { processedAt: data.createdAt } },
+        },
+      });
     }
   });
 
