@@ -122,6 +122,21 @@ describe("Refunds", () => {
     expect(html).toContain("Requested");
   });
 
+  it("says 1 day, not 1 days", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        "table",
+        null,
+        createElement(
+          "tbody",
+          null,
+          createElement(RefundRow, { row: request({ daysSincePurchase: 1 }), actions: null }),
+        ),
+      ),
+    );
+    expect(html).toContain("1 day since purchase");
+  });
+
   it("shows who approved and whether the email was sent", () => {
     const html = renderToStaticMarkup(
       createElement(

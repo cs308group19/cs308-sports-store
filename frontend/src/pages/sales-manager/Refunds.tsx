@@ -119,6 +119,9 @@ export function RefundActions({
   );
 }
 
+/** "1 day since purchase", "4 days since purchase". */
+const daysSince = (days: number) => `${days} ${days === 1 ? "day" : "days"} since purchase`;
+
 /**
  * One request: customer, order, the returned items with the price paid, amounts and status.
  * `justDecided` is true while the request's email may still be on its way (up to 30 s after the
@@ -152,7 +155,7 @@ export function RefundRow({
       </td>
       <td>
         {row.orderNumber}
-        <small className="refund-meta">{row.daysSincePurchase} days since purchase</small>
+        <small className="refund-meta">{daysSince(row.daysSincePurchase)}</small>
       </td>
       <td>
         <ul className="refund-items">
