@@ -94,7 +94,7 @@ A rolled-back bulk change should produce no email.
 
 | Endpoint | What it does |
 |---|---|
-| `GET /api/staff/deliveries?status=` | Every delivery row with its order number and product name. `status` is optional: `processing`, `in_transit` or `delivered` (anything else is 400). Open deliveries come first: processing, then in transit, then delivered, oldest first in each. |
+| `GET /api/staff/deliveries?status=` | Every delivery row with its order number, product name, checkout recipient (`deliveryRecipient`), and order invoice (`{ id, invoiceNumber }` or `null`). `status` is optional: `processing`, `in_transit` or `delivered` (anything else is 400). Open deliveries come first: processing, then in transit, then delivered, oldest first in each. |
 | `PATCH /api/staff/deliveries/:id` `{ "status": "in_transit" }` | Moves one delivery forward. Returns `{ delivery, order }` with the new order status. |
 
 Only product managers can use them (customers, sales managers and support agents get 403, guests 401).
