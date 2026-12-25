@@ -1,15 +1,17 @@
+import { readFileSync } from 'node:fs';
 import PDFDocument from 'pdfkit';
 import {
   addressLines,
   formatAmount,
   formatDiscount,
   formatInvoiceDate,
+  interSafe,
+  needsInter,
   pdfSafe,
 } from './invoice.format.js';
 import type { InvoiceResponse } from './invoice.types.js';
 
 const NAVY = '#071a33';
-const ORANGE = '#f45b23';
 const MUTED = '#687486';
 const LINE = '#e3e8ee';
 const GREEN = '#16825d';
@@ -26,6 +28,19 @@ const CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN;
 /** Content stops here; below it a new page starts. */
 const PAGE_BOTTOM = PAGE_HEIGHT - 50;
 const TABLE_HEADER_HEIGHT = 20;
+
+/** Inter (SIL Open Font License, see fonts/OFL.txt) draws the lines that hold ş, ğ, İ or ı. */
+const fontFile = (name: string) =>
+  readFileSync(new URL(`./fonts/${name}`, import.meta.url));
+const INTER = fontFile('Inter-Regular.ttf');
+const INTER_BOLD = fontFile('Inter-Bold.ttf');
+
+/** The loop of the logo, the same drawing as frontend/src/components/ui/Logo.tsx. */
+const RIBBON =
+  'M30 60 C30 15, 95 15, 120 60 C145 105, 210 105, 210 60 C210 15, 145 15, 120 60 C95 105, 30 105, 30 60';
+/** Drawn again on top so the ribbon visibly crosses over itself in the middle. */
+const CROSSING =
+  'M91.90 32.78 C102.86 38.33, 113.00 47.40, 120.00 60.00 C127.00 72.60, 137.14 81.67, 148.10 87.22';
 
 /** The table columns of the page: #, Product, Model, Qty, List price, Discount, Price paid, Line total. */
 const COLUMNS = [
@@ -77,6 +92,20 @@ export function buildInvoicePdf(
     doc.on('error', reject);
   });
 
+  doc.registerFont('Inter', INTER);
+  doc.registerFont('Inter-Bold', INTER_BOLD);
+  /** The font a line is drawn in, and the line with every character that font can draw. */
+  const printable = (
+    value: string,
+    font: 'Helvetica' | 'Helvetica-Bold' = 'Helvetica',
+  ) =>
+    needsInter(value)
+      ? {
+          font: font === 'Helvetica-Bold' ? 'Inter-Bold' : 'Inter',
+          text: interSafe(value),
+        }
+      : { font, text: pdfSafe(value) };
+
   const money = (value: number) => formatAmount(value, invoice.currency);
   const text = (
     value: string,
@@ -88,16 +117,19 @@ export function buildInvoicePdf(
       color?: string;
       width?: number;
       align?: 'left' | 'right' | 'center';
+      spacing?: number;
     } = {},
   ) => {
+    const line = printable(value, style.font);
     doc
-      .font(style.font ?? 'Helvetica')
+      .font(line.font)
       .fontSize(style.size ?? 9)
       .fillColor(style.color ?? NAVY)
-      .text(pdfSafe(value), x, y, {
+      .text(line.text, x, y, {
         width: style.width ?? CONTENT_WIDTH,
         align: style.align ?? 'left',
         lineBreak: style.width !== undefined,
+        characterSpacing: style.spacing ?? 0,
       });
   };
   const heightOf = (
@@ -105,7 +137,13 @@ export function buildInvoicePdf(
     width: number,
     size: number,
     font: 'Helvetica' | 'Helvetica-Bold' = 'Helvetica',
-  ) => doc.font(font).fontSize(size).heightOfString(pdfSafe(value), { width });
+  ) => {
+    const line = printable(value, font);
+    return doc
+      .font(line.font)
+      .fontSize(size)
+      .heightOfString(line.text, { width });
+  };
   const rule = (y: number, color = LINE, weight = 0.7) => {
     doc
       .moveTo(MARGIN, y)
@@ -118,16 +156,25 @@ export function buildInvoicePdf(
   let y = MARGIN;
 
   // --- Header: the seller on the left; invoice number, date, order number and PAID on the right.
-  doc.roundedRect(MARGIN, y, 30, 30, 6).fill(ORANGE);
-  text('R', MARGIN, y + 7, {
-    font: 'Helvetica-Bold',
-    size: 16,
-    color: '#ffffff',
-    width: 30,
-    align: 'center',
+  const loop = doc
+    .linearGradient(30, 0, 210, 0)
+    .stop(0, '#38B6F0')
+    .stop(0.5, '#D83995')
+    .stop(1, '#FC734D');
+  doc
+    .save()
+    .translate(MARGIN - 4, y - 1)
+    .scale(0.24);
+  doc.path(RIBBON).lineWidth(16).lineCap('round').stroke(loop);
+  doc.path(CROSSING).lineWidth(24).lineCap('butt').stroke('#ffffff');
+  doc.path(CROSSING).lineWidth(16).lineCap('round').stroke(loop);
+  doc.restore();
+  text('RALLY', MARGIN + 60, y + 3, { size: 15, spacing: 3 });
+  text('SPORTS STORE', MARGIN + 60, y + 20, {
+    size: 6,
+    color: MUTED,
+    spacing: 2,
   });
-  text('RALLY', MARGIN + 40, y + 3, { font: 'Helvetica-Bold', size: 14 });
-  text('Play it your way', MARGIN + 40, y + 19, { size: 7, color: MUTED });
 
   const sellerWidth = 280;
   let sellerY = y + 44;
