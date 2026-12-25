@@ -22,6 +22,7 @@ export function ProductCard({
 }) {
   const discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
   const stockClass = isLowStock(product.stock) ? "low-stock" : product.stock ? "in-stock" : "out-stock";
+  const hasSizes = Boolean(product.sizes?.length);
   return (
     <TiltCard className="product-tilt">
       <article className="product-card">
@@ -56,14 +57,18 @@ export function ProductCard({
             {compact && !product.stock && <span className="out-stock">Sold out</span>}
             <button
               className="add-button"
-              aria-label={product.stock ? `Add ${product.name} to cart` : `${product.name} is out of stock`}
+              aria-label={product.stock ? (hasSizes ? `Choose a size for ${product.name}` : `Add ${product.name} to cart`) : `${product.name} is out of stock`}
               disabled={!product.stock}
               onClick={(event) => {
+                if (hasSizes) {
+                  openProduct(product);
+                  return;
+                }
                 addToCart(product);
                 flyToCart(event.currentTarget.closest(".product-card")?.querySelector("img"));
               }}
             >
-              +
+              {hasSizes ? "↗" : "+"}
             </button>
           </div>
         </div>

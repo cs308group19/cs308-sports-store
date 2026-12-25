@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from "../lib/api";
+import type { ProductSize } from "../types/models";
 
 export type WarrantyStatus = "active" | "expired" | "not_applicable";
 
@@ -15,6 +16,7 @@ export interface StaffProduct {
   price: number;
   cost: number | null;
   stock: number;
+  sizes?: ProductSize[];
   warrantyStatus: WarrantyStatus;
   warrantyTerm: string;
   distributor: string;

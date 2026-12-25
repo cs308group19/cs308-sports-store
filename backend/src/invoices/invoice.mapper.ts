@@ -28,6 +28,7 @@ export interface InvoiceRecord {
       id: bigint;
       productName: string;
       productModel: string | null;
+      productSize?: string | null;
       quantity: number;
       unitListPrice: DecimalLike;
       discountRate: DecimalLike;
@@ -80,6 +81,7 @@ export function toInvoiceResponse(record: InvoiceRecord): InvoiceResponse {
     .map((item) => ({
       name: item.productName,
       model: item.productModel,
+      ...(item.productSize ? { size: item.productSize } : {}),
       quantity: item.quantity,
       unitListPrice: toNumber(item.unitListPrice),
       discountRate: toNumber(item.discountRate),

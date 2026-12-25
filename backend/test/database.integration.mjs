@@ -607,11 +607,11 @@ async function checkoutCustomer() {
   };
 }
 
-async function cartAdd(account, productId, quantity = 1) {
+async function cartAdd(account, productId, quantity = 1, variantId) {
   await server()
     .post('/api/me/cart/items')
     .set('Authorization', account.authorization)
-    .send({ productId, quantity })
+    .send({ productId, quantity, variantId })
     .expect(201);
 }
 
@@ -623,8 +623,9 @@ async function reviewedCartFor(account) {
   const subtotalCents = Math.round(cart.total * 100);
   const deliveryCents = cart.items.length > 0 && subtotalCents < 7500 ? 800 : 0;
   return {
-    items: cart.items.map(({ productId, quantity, lineTotal }) => ({
+    items: cart.items.map(({ productId, variantId, quantity, lineTotal }) => ({
       productId,
+      ...(variantId ? { variantId } : {}),
       quantity,
       lineTotalCents: Math.round(lineTotal * 100),
     })),
@@ -989,6 +990,231 @@ void test('two customers racing for the last item create exactly one order', asy
   ).body;
   assert.equal((await waitForInvoiceEmail(invoiceId)).emailStatus, 'sent');
   assert.equal(invoiceEmails.length, mailCount + 1);
+});
+
+void test('size stock stays separate when two customers order the last pair of the same size', async () => {
+  const first = await checkoutCustomer();
+  const second = await checkoutCustomer();
+  const productId = await checkoutProduct('Sized running shoe', {
+    stock_quantity: 0,
+  });
+  const createSize = (size, stock) =>
+    one(
+      `INSERT INTO public.product_variants (product_id, sku, size, stock_quantity)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+      [productId, `TEST-SIZED-${size}`, size, stock],
+    );
+  const { id: size41 } = await createSize('41', 4);
+  const { id: size42 } = await createSize('42', 1);
+  const { id: size43 } = await createSize('43', 0);
+
+  const detail = await server().get(`/api/products/${productId}`).expect(200);
+  assert.equal(detail.body.stock, 5);
+  assert.deepEqual(detail.body.sizes, [
+    { id: size41, size: '41', stock: 4 },
+    { id: size42, size: '42', stock: 1 },
+    { id: size43, size: '43', stock: 0 },
+  ]);
+
+  const add = (variantId) =>
+    server()
+      .post('/api/me/cart/items')
+      .set('Authorization', first.authorization)
+      .send({ productId, variantId });
+  assert.match((await add().expect(400)).body.message, /Choose a size/);
+  assert.match(
+    (await add(size43).expect(400)).body.message,
+    /size is out of stock/,
+  );
+
+  for (const account of [first, second]) {
+    await cartAdd(account, productId, 1, size41);
+    await cartAdd(account, productId, 1, size42);
+  }
+  const [firstCart, secondCart] = await Promise.all([
+    reviewedCartFor(first),
+    reviewedCartFor(second),
+  ]);
+  assert.deepEqual(
+    firstCart.items.map(({ variantId }) => variantId),
+    [size41, size42],
+  );
+
+  // A reviewed cart for another size is stale even when the product, quantities and prices match.
+  const wrongSize = {
+    ...firstCart,
+    items: [firstCart.items[0], { ...firstCart.items[1], variantId: size43 }],
+  };
+  await checkout(first, wrongSize).expect(409);
+  assert.deepEqual(await productStock(productId), {
+    stock_quantity: 5,
+    popularity: 0,
+  });
+
+  const results = await Promise.all([
+    checkout(first, firstCart),
+    checkout(second, secondCart),
+  ]);
+  assert.deepEqual(results.map(({ status }) => status).sort((a, b) => a - b), [201, 409]);
+  const winnerIndex = results.findIndex(({ status }) => status === 201);
+  const winner = [first, second][winnerIndex];
+  const loser = [second, first][winnerIndex];
+  const { orderId, invoiceId } = results[winnerIndex].body;
+  await waitForInvoiceEmail(invoiceId);
+  assert.deepEqual(await checkoutCounts(winner), {
+    orders: 1,
+    items: 2,
+    payments: 1,
+    deliveries: 2,
+    invoices: 1,
+    cart_items: 0,
+  });
+  assert.deepEqual(await checkoutCounts(loser), {
+    orders: 0,
+    items: 0,
+    payments: 0,
+    deliveries: 0,
+    invoices: 0,
+    cart_items: 2,
+  });
+  assert.deepEqual(await productStock(productId), {
+    stock_quantity: 3,
+    popularity: 2,
+  });
+  assert.deepEqual(
+    (
+      await sql(
+        'SELECT stock_quantity FROM product_variants WHERE product_id = $1 ORDER BY size',
+        [productId],
+      )
+    ).rows.map((row) => row.stock_quantity),
+    [3, 0, 0],
+  );
+  const orders = await server()
+    .get('/api/me/orders')
+    .set('Authorization', winner.authorization)
+    .expect(200);
+  const order = orders.body.find(({ id }) => String(id) === orderId);
+  assert.deepEqual(
+    order.items.map(({ size }) => size),
+    ['41', '42'],
+  );
+  const invoice = await server()
+    .get(`/api/me/invoices/${invoiceId}`)
+    .set('Authorization', winner.authorization)
+    .expect(200);
+  assert.deepEqual(
+    invoice.body.items.map(({ size }) => size),
+    ['41', '42'],
+  );
+
+  const manager = await insertStaff(
+    'product_manager',
+    'size-stock-manager@example.invalid',
+  );
+  const managerAuth = `Bearer ${await tokenFor(manager)}`;
+  const edit = (authorization, body) =>
+    server()
+      .patch(`/api/staff/product-manager/products/${productId}/stock`)
+      .set('Authorization', authorization)
+      .send(body);
+  const restock = { variantId: size42, expectedStock: 0, stock: 6 };
+  await edit(first.authorization, restock).expect(403);
+  await edit(managerAuth, { expectedStock: 3, stock: 6 }).expect(400);
+  await edit(managerAuth, { ...restock, expectedStock: 1 }).expect(409);
+  const updated = await edit(managerAuth, restock).expect(200);
+  assert.equal(updated.body.stock, 9);
+  assert.equal(updated.body.sizes.find(({ id }) => id === size42).stock, 6);
+  const staffList = await server()
+    .get('/api/staff/products')
+    .set('Authorization', managerAuth)
+    .expect(200);
+  const staffProduct = staffList.body.find(
+    ({ id }) => String(id) === String(productId),
+  );
+  assert.equal(staffProduct.stock, 9);
+  assert.deepEqual(staffProduct.sizes, [
+    { id: size41, size: '41', stock: 3 },
+    { id: size42, size: '42', stock: 6 },
+    { id: size43, size: '43', stock: 0 },
+  ]);
+});
+
+void test('guest cart items added before sizes existed survive login merge as needsSize and block checkout', async () => {
+  const buyer = await checkoutCustomer();
+  const guestToken = randomUUID();
+  const productId = await checkoutProduct('Upgraded sized shoe', {
+    stock_quantity: 5,
+  });
+
+  await server()
+    .post('/api/cart/items')
+    .set('X-Cart-Token', guestToken)
+    .send({ productId, quantity: 2 })
+    .expect(201);
+
+  const { id: size42 } = await one(
+    `INSERT INTO public.product_variants (product_id, sku, size, stock_quantity)
+     VALUES ($1, 'TEST-UPGRADED-42', '42', 1) RETURNING id`,
+    [productId],
+  );
+
+  const beforeLogin = await server()
+    .get('/api/cart')
+    .set('X-Cart-Token', guestToken)
+    .expect(200);
+  assert.equal(beforeLogin.body.items.length, 1);
+  assert.equal(beforeLogin.body.items[0].productId, String(productId));
+  assert.equal(beforeLogin.body.items[0].quantity, 2);
+  assert.equal(beforeLogin.body.items[0].needsSize, true);
+  assert.equal(beforeLogin.body.items[0].stock, 0);
+
+  const merged = await server()
+    .post('/api/me/cart/merge')
+    .set('Authorization', buyer.authorization)
+    .set('X-Cart-Token', guestToken)
+    .expect(200);
+  assert.equal(merged.body.items.length, 1);
+  assert.equal(merged.body.items[0].productId, String(productId));
+  assert.equal(merged.body.items[0].quantity, 2);
+  assert.equal(merged.body.items[0].needsSize, true);
+  assert.equal(merged.body.items[0].stock, 0);
+  assert.equal(merged.body.items[0].variantId, undefined);
+
+  const guestAfter = await server()
+    .get('/api/cart')
+    .set('X-Cart-Token', guestToken)
+    .expect(200);
+  assert.deepEqual(guestAfter.body.items, []);
+
+  // Checkout remains blocked until the customer removes the unsized line and picks a size.
+  const staleReviewedCart = await reviewedCartFor(buyer);
+  await checkout(buyer, staleReviewedCart).expect(409);
+  assert.deepEqual(await checkoutCounts(buyer), {
+    orders: 0,
+    items: 0,
+    payments: 0,
+    deliveries: 0,
+    invoices: 0,
+    cart_items: 1,
+  });
+  assert.deepEqual(await productStock(productId), {
+    stock_quantity: 1,
+    popularity: 0,
+  });
+
+  await server()
+    .delete(`/api/me/cart/items/${productId}`)
+    .set('Authorization', buyer.authorization)
+    .expect(200);
+  await cartAdd(buyer, productId, 1, size42);
+  const sizedReviewedCart = await reviewedCartFor(buyer);
+  const { body: placed } = await checkout(buyer, sizedReviewedCart).expect(201);
+  assert.equal((await waitForInvoiceEmail(placed.invoiceId)).emailStatus, 'sent');
+  assert.deepEqual(await productStock(productId), {
+    stock_quantity: 0,
+    popularity: 1,
+  });
 });
 
 void test('same-cart submissions are serialized and an email failure leaves the order available', async () => {
@@ -4107,8 +4333,8 @@ void test('stock changes respect sized variants, archived products and the integ
   );
   assert.equal((await change(-1)).body.stock, 2_147_483_646);
   await sql(
-    `INSERT INTO public.product_variants (product_id, sku, size)
-     VALUES ($1, 'Catalogue-sized', 'M')`,
+    `INSERT INTO public.product_variants (product_id, sku, size, stock_quantity)
+     VALUES ($1, 'Catalogue-sized', 'M', 2147483646)`,
     [product],
   );
   const sized = await change(-1);
@@ -4865,6 +5091,85 @@ void test('a customer cancels a processing order: stock, popularity, deliveries 
   assert.deepEqual(await productStock(first), { stock_quantity: 5, popularity: 0 });
 });
 
+/** Gives a product one row per size; the trigger keeps the product total equal to their sum. */
+async function addSizes(productId, stockBySize) {
+  const sizes = {};
+  for (const [size, stock] of Object.entries(stockBySize)) {
+    const { id } = await one(
+      `INSERT INTO public.product_variants (product_id, sku, size, stock_quantity)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [productId, `SIZE-${productId}-${size}`, size, stock],
+    );
+    sizes[size] = id;
+  }
+  return sizes;
+}
+
+/** The stock of every size, read through the same API as the product page, and the total. */
+async function sizeStock(productId) {
+  const { body } = await server().get(`/api/products/${productId}`).expect(200);
+  return {
+    total: body.stock,
+    ...Object.fromEntries(body.sizes.map(({ size, stock }) => [size, stock])),
+  };
+}
+
+// SCRUM-114. The pair goes back to the size that was bought, not only to the product total.
+void test('a cancelled order puts each pair back in the size that was bought', async () => {
+  const buyer = await checkoutCustomer();
+  const shoe = await checkoutProduct('Sized cancel shoe', { stock_quantity: 0 });
+  const sizes = await addSizes(shoe, { 41: 4, 42: 1 });
+  const ball = await checkoutProduct('One-size cancel ball', { stock_quantity: 5 });
+  await cartAdd(buyer, shoe, 2, sizes[41]);
+  await cartAdd(buyer, shoe, 1, sizes[42]);
+  const { order } = await purchaseReviewItems(buyer, [ball]);
+  assert.deepEqual(await sizeStock(shoe), { total: 2, 41: 2, 42: 0 });
+  assert.deepEqual(await productStock(shoe), { stock_quantity: 2, popularity: 3 });
+
+  await cancelOrder(buyer, order.orderId).expect(200);
+  assert.deepEqual(await sizeStock(shoe), { total: 5, 41: 4, 42: 1 });
+  assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 0 });
+  assert.deepEqual(await productStock(ball), { stock_quantity: 5, popularity: 0 });
+
+  // The last 42 can be bought again.
+  await cartAdd(buyer, shoe, 1, sizes[42]);
+  await purchaseReviewItems(buyer, []);
+  assert.deepEqual(await sizeStock(shoe), { total: 4, 41: 4, 42: 0 });
+});
+
+void test('cancelling an order from before the product had sizes puts the units in the middle size', async () => {
+  const buyer = await checkoutCustomer();
+  const shoe = await checkoutProduct('Shoe sized after the order', { stock_quantity: 5 });
+  await cartAdd(buyer, shoe, 2);
+  const { order } = await purchaseReviewItems(buyer, []);
+  await addSizes(shoe, { 40: 1, 41: 1, 42: 1 });
+
+  await cancelOrder(buyer, order.orderId).expect(200);
+  assert.deepEqual(await sizeStock(shoe), { total: 5, 40: 1, 41: 3, 42: 1 });
+  assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 0 });
+});
+
+void test('cancelling an order while another customer buys the same size loses no pair', async () => {
+  for (const round of [1, 2, 3]) {
+    const first = await checkoutCustomer();
+    const second = await checkoutCustomer();
+    const shoe = await checkoutProduct(`Sized cancel race ${round}`, { stock_quantity: 0 });
+    const sizes = await addSizes(shoe, { 41: 4, 42: 2 });
+    await cartAdd(first, shoe, 1, sizes[42]);
+    const { order } = await purchaseReviewItems(first, []);
+    await cartAdd(second, shoe, 1, sizes[42]);
+    const cart = await reviewedCartFor(second);
+
+    const [cancelled, bought] = await Promise.all([
+      cancelOrder(first, order.orderId),
+      checkout(second, cart),
+    ]);
+    assert.deepEqual([cancelled.status, bought.status], [200, 201]);
+    assert.deepEqual(await sizeStock(shoe), { total: 5, 41: 4, 42: 1 });
+    assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 1 });
+  }
+});
+
 void test('a cancel and a product manager\'s in-transit update at the same moment: exactly one wins and the data agree', async () => {
   const productManager = await insertStaff('product_manager', 'pm-cancel@example.invalid');
   const pmAuth = `Bearer ${await tokenFor(productManager)}`;
@@ -5268,6 +5573,27 @@ void test('a product bought at a discount is refunded at the price paid after th
   assert.equal(row.customer.email, buyer.email);
   assert.equal(row.daysSincePurchase, 0);
   assert.ok(row.emailSentAt);
+});
+
+void test('an approved return puts the pair back in the size that was bought', async () => {
+  const salesManager = await supportUser('sales_manager');
+  const productManager = await insertStaff('product_manager', `${randomUUID()}@example.invalid`);
+  const buyer = await checkoutCustomer();
+  const shoe = await checkoutProduct('Sized return shoe', { stock_quantity: 0 });
+  const sizes = await addSizes(shoe, { 41: 4, 42: 1 });
+  await cartAdd(buyer, shoe, 1, sizes[42]);
+  const { order, deliveries } = await purchaseReviewItems(buyer, []);
+  await deliverReviewItem(`Bearer ${await tokenFor(productManager)}`, deliveries[0].id);
+  const { body: created } = await askReturn(buyer, order.orderId, [
+    [deliveries[0].orderItemId, 1],
+  ]).expect(201);
+  await staffReturn(salesManager, created.id, 'received').expect(200);
+  assert.deepEqual(await sizeStock(shoe), { total: 4, 41: 4, 42: 0 });
+
+  await staffReturn(salesManager, created.id, 'approve').expect(200);
+  assert.deepEqual(await sizeStock(shoe), { total: 5, 41: 4, 42: 1 });
+  // The pair was still sold, so popularity stays.
+  assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 1 });
 });
 
 void test('returning every unit over several requests with a rejection in between refunds exactly subtotal + tax', async () => {

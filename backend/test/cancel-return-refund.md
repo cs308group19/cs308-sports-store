@@ -36,8 +36,12 @@ Course document, requirement 14: a customer can cancel an existing order only wh
    4. Sets the order to `cancelled` with `cancelledAt`, and every delivery to `cancelled`.
    5. `StockService.putBack` (`backend/src/stock/stock.service.ts`) adds each quantity back to its
       product and lowers popularity by the same amount, never below 0 (popularity counts the units
-      of orders that were not cancelled). Products are updated in ascending id order, like checkout
-      locks them.
+      of orders that were not cancelled). Products are locked and updated in ascending id order,
+      like checkout locks them. A product with sizes gets each unit back in the size that was
+      bought (`order_items.variant_id`), and the database trigger sets the product total to the sum
+      of its sizes. An order from before the product had sizes has no recorded size: its units go
+      to the middle size, so the total is right, and a product manager can move them in
+      `Stock by size`.
    6. Sets the payment from `succeeded` to `refunded` (the payment is simulated). No second payment
       row and no `Refund` row are created; a `Refund` row always belongs to a return request.
       `cancelRefund` uses how many rows that update changed: one means the order total is
@@ -269,9 +273,10 @@ it, and `emailSentAt`. The answer has `Cache-Control: private, no-store`, and re
    first write, so two approvals at the same moment cannot go over the limit together.
 4. Moves it to `refunded` (only if it is still `received`, so a rejection at the same moment cannot
    also go through) and sets `resolvedBy` and `resolvedAt`.
-5. Puts every returned unit back in stock (`StockService.putBack` with `lowerPopularity: false`)
-   for the lines whose `stockRestored` is still false, then sets `stockRestored` and
-   `stockRestoredAt`. Popularity stays: the product was still sold.
+5. Puts every returned unit back in stock, in the size that was bought, with the same rules as a
+   cancel (`StockService.putBack` with `lowerPopularity: false`), for the lines whose
+   `stockRestored` is still false. Then it sets `stockRestored` and `stockRestoredAt`. Popularity
+   stays: the product was still sold.
 6. Creates the `Refund` row: `amount` = the sum of the lines' `refundAmount`, `approvedBy`, the
    the order's succeeded payment and the default status.
 7. Sets the payment to `refunded` only when, for every line of the order, the units in refunded

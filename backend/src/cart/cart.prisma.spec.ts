@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { PRODUCT_SIZES_SELECT } from '../products/product.select.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { PrismaCartStore, PrismaProductLookup } from './cart.prisma.js';
 
@@ -108,7 +109,7 @@ describe('PrismaCartStore.merge (SCRUM-17)', () => {
     expect(tx.product.findMany).toHaveBeenCalledTimes(1);
     expect(tx.product.findMany).toHaveBeenCalledWith({
       where: { id: { in: [3n, 9n] }, isActive: true },
-      select: { id: true, stockQuantity: true },
+      select: { id: true, stockQuantity: true, variants: PRODUCT_SIZES_SELECT },
     });
     // The outer client is never used while the cart rows are locked.
     expect(prisma.product.findFirst).not.toHaveBeenCalled();
@@ -117,6 +118,43 @@ describe('PrismaCartStore.merge (SCRUM-17)', () => {
       expect.any(Array),
       [],
       new Map([['3', 4]]),
+    );
+  });
+
+  it('preserves unsized guest lines for active products that gained stocked sizes', async () => {
+    const { tx, service } = fakePrisma();
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ id: 7n }])
+      .mockResolvedValueOnce([{ id: 8n }]);
+    tx.cartItem.findMany
+      .mockResolvedValueOnce([
+        { productId: 3n, quantity: 2 },
+        { productId: 4n, quantity: 1 },
+      ])
+      .mockResolvedValueOnce([]);
+    tx.product.findMany.mockResolvedValue([
+      {
+        id: 3n,
+        stockQuantity: 1,
+        variants: [{ id: 30n, size: '42', stockQuantity: 1 }],
+      },
+      {
+        id: 4n,
+        stockQuantity: 0,
+        variants: [{ id: 40n, size: 'M', stockQuantity: 0 }],
+      },
+    ]);
+    const change = vi.fn(() => [{ productId: '3', quantity: 2 }]);
+
+    await new PrismaCartStore(service).merge(GUEST, USER, change);
+
+    expect(change).toHaveBeenCalledWith(
+      expect.any(Array),
+      [],
+      new Map([
+        ['3', 99],
+        ['4', 0],
+      ]),
     );
   });
 

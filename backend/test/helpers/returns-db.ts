@@ -62,6 +62,14 @@ export interface ProductRow {
   popularity: number;
 }
 
+/** One size of a product. A product without rows here is a one-size product. */
+export interface ProductVariantRow {
+  id: bigint;
+  productId: bigint;
+  size: string;
+  stockQuantity: number;
+}
+
 export interface NotificationRow {
   id: bigint;
   userId: string;
@@ -120,6 +128,7 @@ export interface Tables {
   deliveries: DeliveryRow[];
   payments: PaymentRow[];
   products: ProductRow[];
+  productVariants: ProductVariantRow[];
   notifications: NotificationRow[];
   returnRequests: ReturnRequestRow[];
   returnItems: ReturnItemRow[];
@@ -153,6 +162,7 @@ export function createReturnsDb(
     deliveries: [],
     payments: [],
     products: [],
+    productVariants: [],
     notifications: [],
     returnRequests: [],
     returnItems: [],
@@ -310,6 +320,16 @@ export function createReturnsDb(
         const order = tables.orders.find((row) => row.id === orderId);
         return Promise.resolve(order ? [{ status: order.status }] : []);
       }
+      if (
+        sql.includes('FROM public.products') &&
+        sql.includes('FOR NO KEY UPDATE')
+      ) {
+        return Promise.resolve(
+          tables.products
+            .filter((row) => row.id === values[0])
+            .map(({ id }) => ({ id })),
+        );
+      }
       throw new Error(`Unexpected query: ${sql}`);
     }),
     $executeRaw: vi.fn(
@@ -330,6 +350,33 @@ export function createReturnsDb(
         throw new Error(`Unexpected statement: ${sql}`);
       },
     ),
+    productVariant: {
+      findMany: vi.fn(({ where }: { where?: Where } = {}) =>
+        Promise.resolve(
+          tables.productVariants.filter((row) => matches(row, where)),
+        ),
+      ),
+      update: vi.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { id: bigint };
+          data: { stockQuantity: { increment: number } };
+        }) => {
+          const variant = tables.productVariants.find(
+            ({ id }) => id === where.id,
+          )!;
+          const units = data.stockQuantity.increment;
+          variant.stockQuantity += units;
+          // The database trigger keeps the product total equal to the sum of its sizes.
+          tables.products.find(
+            ({ id }) => id === variant.productId,
+          )!.stockQuantity += units;
+          return Promise.resolve(variant);
+        },
+      ),
+    },
     profile: {
       findUnique: vi.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(
