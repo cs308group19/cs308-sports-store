@@ -5,7 +5,7 @@ import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
 import { addCartItem, cartErrorMessage, fetchCart, mergeGuestCart, removeCartItem, setCartQuantity } from "./services/cartApi";
-import { ownPath, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
+import { customerLoginDestination, ownPath, productIdOf, productPath, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
 import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
@@ -57,7 +57,12 @@ import { openCount } from "./utils/supportList";
 import { guidePath } from "./utils/guideRoutes";
 import { parseSupportPath, type SupportRoute, supportPath } from "./utils/supportRoutes";
 import { invoiceHistoryEntry, invoiceIdForCustomer, readInvoiceHistory, type InvoiceReference } from "./app/invoiceHistory";
-import { customerLoginDestination } from "./app/navigation";
+
+/** The product of a /products/<id> address; the product page loads the rest by id. */
+const productAt = (pathname: string): Product | null => {
+  const id = productIdOf(pathname);
+  return id === null ? null : productStub({ id, name: "", price: 0, image: "" });
+};
 
 const EMPTY_CART: CartView = { items: [], total: 0 };
 
@@ -117,7 +122,7 @@ export default function App() {
   const [returnTo, setReturnTo] = useState<View>("home");
   const [authOrigin, setAuthOrigin] = useState<View>("home");
   /** The product on the product page; set by openProduct. */
-  const [selected, setSelected] = useState<Product | null>(null);
+  const [selected, setSelected] = useState<Product | null>(() => productAt(window.location.pathname));
   const cartOwner = useMemo<CartOwner>(() => ({ userId: user?.id ?? null, cart: EMPTY_CART }), [loading, user?.id]);
   const activeCartOwner = useRef<CartOwner | null>(cartOwner);
   useLayoutEffect(() => {
@@ -184,7 +189,8 @@ export default function App() {
       if (page.guide) setGuideSlug(page.guide);
       setSupportNotice(null);
       // Catalogue pages and invoices share the home address and use their own history state.
-      const entry = window.location.pathname === "/" ? event.state : null;
+      const entry = ["/", "/shop"].includes(window.location.pathname) ? event.state : null;
+      const product = productAt(window.location.pathname);
       if (invoice) {
         switchView("invoice");
       } else if (entry?.shop) {
@@ -193,8 +199,8 @@ export default function App() {
         setShopSearch(entry.shop.search);
         setShopSort(entry.shop.sort);
         switchView("shop");
-      } else if (entry?.productId && /^\d+$/.test(entry.productId)) {
-        setSelected(productStub({ id: entry.productId, name: "", price: 0, image: "" }));
+      } else if (product) {
+        setSelected(product);
         switchView("product");
       } else {
         switchView(page.view);
@@ -204,25 +210,42 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [switchView]);
 
-  // Send staff to their dashboard after a reload or when browser history opens a customer invoice.
+  // Send staff to their dashboard after a reload of a page that is not theirs, or when browser
+  // history opens a customer invoice or another role's page.
   const restoredSession = useRef(false);
   useEffect(() => {
-    if (loading || (restoredSession.current && view !== "invoice")) return;
+    if (loading) return;
+    const firstCheck = !restoredSession.current;
     restoredSession.current = true;
+    if (!user || user.role === "Customer") return;
     // An emailed support link opens its page for anyone.
-    if (user && user.role !== "Customer" && view !== "login" && view !== "support-request") {
-      switchView(roleDefaults[user.role]);
-    }
+    if (view === "login" || view === "support-request") return;
+    if (roleNav[user.role].some(([, own]) => own === view)) return;
+    if (!firstCheck && view !== "invoice" && !staffViews.has(view)) return;
+    const dashboard = roleDefaults[user.role];
+    switchView(dashboard);
+    // The address of a page they cannot use must not stay above their dashboard.
+    if (window.location.pathname !== "/") window.history.replaceState({}, "", ownPath(dashboard) ?? "/");
+  }, [loading, user, view, switchView]);
+
+  // A customer who opens a staff address goes to the home page.
+  useEffect(() => {
+    if (loading || user?.role !== "Customer" || !staffViews.has(view)) return;
+    switchView("home");
+    window.history.replaceState({}, "", "/");
   }, [loading, user, view, switchView]);
 
   useEffect(() => {
     if (loading || view !== "login") return;
     const destination = replaceSignedInLogin(user?.role, returnTo, supportRoute.requestId);
+    if (destination === "product" && selected) {
+      window.history.replaceState({}, "", productPath(selected.id));
+    }
     if (destination !== null) switchView(destination);
-  }, [loading, user, view, returnTo, supportRoute.requestId, switchView]);
+  }, [loading, user, view, returnTo, supportRoute.requestId, selected, switchView]);
 
-  // If the session ends while a staff page, orders, returns or the profile is open (expired or
-  // revoked), leave that page. A guest who opens /orders or /returns signs in first and comes back.
+  // If the session ends while a page that needs it is open (expired or revoked), leave that page.
+  // A guest who opens the address of such a page signs in first and comes back.
   // It reads the page from viewRef, so running twice in a row (React StrictMode) sees the login
   // page it has just opened and does nothing more.
   const guestAddressChecked = useRef(false);
@@ -232,15 +255,19 @@ export default function App() {
     guestAddressChecked.current = true;
     if (user) return;
     const current = viewRef.current;
-    if (firstCheck && (current === "orders" || current === "returns")) {
+    const needsLogin = staffViews.has(current) || ["orders", "returns", "profile"].includes(current);
+    // Checkout has its own "Sign in to continue" when the session ends while it is open.
+    if (firstCheck && (needsLogin || current === "checkout")) {
       setAuthOrigin("home");
       setReturnTo(current);
       switchView("login");
       window.history.replaceState({}, "", "/auth");
       return;
     }
-    if (staffViews.has(current) || current === "orders" || current === "returns" || current === "profile" || current === "review")
+    if (needsLogin || current === "review") {
       switchView("home");
+      if (window.location.pathname !== "/") window.history.replaceState({}, "", "/");
+    }
   }, [loading, user, view, switchView]);
 
   useEffect(() => {
@@ -291,7 +318,8 @@ export default function App() {
     switchView(next);
     // The list has its own address, so it can be reloaded.
     if (next === "support-requests") setSupportRoute({ requestId: null, linkToken: null });
-    window.history.pushState(
+    // After paying, the invoice takes the place of the checkout: Back opens the cart, not a payment form.
+    window.history[view === "checkout" && next === "invoice" ? "replaceState" : "pushState"](
       invoiceEntry ?? {},
       "",
       next === "login"
@@ -303,7 +331,9 @@ export default function App() {
             : ownPath(next) ??
               (next === "guide" && guideSlug
                 ? guidePath(guideSlug)
-                : "/"),
+                : next === "product" && selected
+                  ? productPath(selected.id)
+                  : "/"),
     );
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -353,7 +383,9 @@ export default function App() {
           : ownPath(next) ??
             (next === "guide" && guideSlug
               ? guidePath(guideSlug)
-              : "/"),
+              : next === "product" && selected
+                ? productPath(selected.id)
+                : "/"),
     );
     window.scrollTo({ top: 0, behavior: "instant" });
     notify(`Welcome, ${account.name}`);
@@ -461,6 +493,7 @@ export default function App() {
   const openProduct = (product: Product) => {
     setSelected(product);
     navigate("product");
+    window.history.replaceState({}, "", productPath(product.id));
   };
 
   /** SCRUM-134. Opens one guide on its own address, at the top of the page. */
@@ -526,7 +559,6 @@ export default function App() {
             // Back should reopen the same search, not the home page. Re-fetch live prices and stock.
             window.history.replaceState({ shop }, "");
             openProduct(item);
-            window.history.replaceState({ productId: item.id }, "");
           }}
           addToCart={addToCart}
           initialCategory={shopCategory}
