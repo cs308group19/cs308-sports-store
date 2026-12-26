@@ -223,9 +223,10 @@ From git history (most commits per area) and the Jira board. Ask these people fi
 | Reviews and the review queue | Baran Aksoy |
 | Invoices and deliveries | Rayen Tabassi |
 | Product manager: product photos (Products & media page, Supabase Storage) | Emre Tutal |
-| Product manager: product and stock management | Sezgin Berk Özer's catalogue management is in PR #43 |
+| Product manager: product and stock management | Sezgin Berk Özer, Baran Aksoy |
 | Sales manager: invoices by date range, revenue and profit chart | Baran Aksoy |
-| Sales manager: pricing and discounts | planned page for now; open Jira card (Yiğit Turan) |
+| Sales manager: pricing and discounts | Rayen Tabassi |
+| Cancel an order, returns and refunds | Rayen Tabassi |
 | Wishlist and discount notifications | Baran Aksoy |
 | Live support, support desk, Rally assistant | Rayen Tabassi |
 | Home page sections, guides | Rayen Tabassi, Emre Tutal |

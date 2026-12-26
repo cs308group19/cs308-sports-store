@@ -18,7 +18,7 @@ erDiagram
     PRODUCTS ||--o{ ORDER_ITEMS : purchased
     ORDERS ||--o{ PAYMENTS : "paid by"
     ORDERS ||--o| INVOICES : produces
-    ORDERS ||--o| DELIVERIES : ships
+    ORDER_ITEMS ||--o| DELIVERIES : ships
 ```
 
 A guest cart has no profile; it is found by the random `guest_token` the browser
