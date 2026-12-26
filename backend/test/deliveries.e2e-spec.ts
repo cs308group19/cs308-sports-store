@@ -52,6 +52,8 @@ describe('Deliveries (e2e)', () => {
     { productId: 1n, quantity: 2, totalPrice: '254.40' },
     { productId: 2n, quantity: 1, totalPrice: '12.00' },
   ];
+  const INVOICE = { id: 9223372036854775807n, invoiceNumber: 'INV-TEST-42' };
+  const INVOICE_REFERENCE = { ...INVOICE, id: String(INVOICE.id) };
 
   beforeAll(async () => {
     jwt = await createTestJwt();
@@ -109,7 +111,11 @@ describe('Deliveries (e2e)', () => {
 
   describe('GET /api/staff/deliveries', () => {
     it('lists every delivery with the fields the page needs', async () => {
-      db.addOrder(TWO_ITEMS, { orderNumber: 'RLY-000007' });
+      db.addOrder(TWO_ITEMS, {
+        orderNumber: 'RLY-000007',
+        recipient: 'Sam Taylor',
+        invoice: INVOICE,
+      });
 
       const res = await get('product-1');
 
@@ -120,6 +126,7 @@ describe('Deliveries (e2e)', () => {
         deliveryNumber: 'DLV-000001',
         orderId: 1,
         orderNumber: 'RLY-000007',
+        invoice: INVOICE_REFERENCE,
         customerId: 'customer-1',
         customerName: 'Jamie Taylor',
         customerEmail: 'jamie@example.test',
@@ -127,12 +134,15 @@ describe('Deliveries (e2e)', () => {
         productName: 'AeroStride Pro',
         quantity: 2,
         totalPrice: 254.4,
+        deliveryRecipient: 'Sam Taylor',
         deliveryAddress: '123 Fast Lane, Istanbul',
         status: 'processing',
         isCompleted: false,
         deliveredAt: null,
         createdAt: expect.any(String),
       });
+      expect(res.body[1].deliveryRecipient).toBe('Sam Taylor');
+      expect(res.body[1].invoice).toEqual(INVOICE_REFERENCE);
     });
 
     it('returns null name and email when a delivery has no customer details', async () => {
@@ -146,6 +156,7 @@ describe('Deliveries (e2e)', () => {
         customerId: 'customer-without-profile',
         customerName: null,
         customerEmail: null,
+        invoice: null,
       });
     });
 
@@ -209,13 +220,17 @@ describe('Deliveries (e2e)', () => {
 
   describe('PATCH /api/staff/deliveries/:id', () => {
     it('moves a delivery forward and returns it with the new order status', async () => {
-      db.addOrder(TWO_ITEMS);
+      db.addOrder(TWO_ITEMS, { recipient: 'Sam Taylor', invoice: INVOICE });
 
       const res = await patch('product-1', 1, { status: 'in_transit' });
 
       expect(res.status).toBe(200);
       expect(res.body.delivery).toMatchObject({
         id: 1,
+        customerName: 'Jamie Taylor',
+        invoice: INVOICE_REFERENCE,
+        deliveryRecipient: 'Sam Taylor',
+        deliveryAddress: '123 Fast Lane, Istanbul',
         status: 'in_transit',
         isCompleted: false,
         deliveredAt: null,

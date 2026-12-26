@@ -4,26 +4,13 @@ import { Button } from "../../components/ui/Button";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { fetchStaffInvoicePdf, fetchStaffInvoices, invoiceErrorMessage } from "../../services/invoiceApi";
 import type { StaffInvoiceSummary } from "../../types/invoice";
-import { saveBlob } from "../../utils/download";
+import { saveBlob, showPdf } from "../../utils/download";
 import { formatAmount, formatInvoiceDate } from "../../utils/invoiceFormat";
 
 type Result =
   | { kind: "idle" | "loading" }
   | { kind: "error"; message: string }
   | { kind: "ready"; invoices: StaffInvoiceSummary[] };
-
-/** The native PDF viewer exposes printing for the actual invoice, including all its pages. */
-function showPdf(preview: Window, blob: Blob) {
-  if (preview.closed) return;
-  const url = URL.createObjectURL(blob);
-  preview.location.replace(url);
-  // Keep the PDF available for the viewer while its tab is open.
-  const check = window.setInterval(() => {
-    if (!preview.closed) return;
-    URL.revokeObjectURL(url);
-    window.clearInterval(check);
-  }, 5000);
-}
 
 export function Invoices({
   notify,

@@ -149,6 +149,25 @@ describe("manager invoices (SCRUM-41)", () => {
     expect(assertCurrentApiUser).toHaveBeenCalledWith("manager");
   });
 
+  it("uses the exact staff invoice ID and discards a delayed PDF after switching managers", async () => {
+    const invoice = { id: "9223372036854775807", invoiceNumber: "INV-42" };
+    let manager = "first-manager";
+    let finish!: (file: { blob: Blob; filename: string }) => void;
+    apiFetchFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    assertCurrentApiUser.mockImplementation(async (userId: string) => {
+      if (manager !== userId) throw new ApiError(401, "Your session changed.");
+    });
+
+    const pending = fetchStaffInvoicePdf(invoice, manager);
+    expect(apiFetchFile).toHaveBeenCalledExactlyOnceWith("/staff/invoices/9223372036854775807/pdf", {
+      expectedUserId: "first-manager",
+    });
+    manager = "next-manager";
+    finish({ blob: new Blob(["%PDF-1.3"]), filename: "INV-42.pdf" });
+
+    await expect(pending).rejects.toMatchObject({ status: 401 });
+  });
+
   it("withholds a completed list or PDF when the original session is gone", async () => {
     apiFetch.mockResolvedValue([{ id: "7" }]);
     apiFetchFile.mockResolvedValue({ blob: new Blob(["%PDF-1.3"]), filename: null });

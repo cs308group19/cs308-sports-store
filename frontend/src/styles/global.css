@@ -1125,6 +1125,7 @@ td {
 }
 /* SCRUM-127. Deliveries: the customer's name, email and short ID stacked in one cell. */
 .delivery-customer {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1132,6 +1133,32 @@ td {
 .delivery-customer small {
   color: var(--muted);
   font-size: 10px;
+}
+.delivery-shipping {
+  min-width: 120px;
+  overflow-wrap: anywhere;
+}
+.delivery-shipping span {
+  display: block;
+  margin-bottom: 2px;
+}
+.delivery-order > b {
+  white-space: nowrap;
+}
+.delivery-order small {
+  display: block;
+  margin: 4px 0;
+}
+.delivery-invoice-actions {
+  flex-wrap: wrap;
+}
+.delivery-invoice-actions .btn {
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+.delivery-order [role="alert"] {
+  color: #b73737;
+  overflow-wrap: anywhere;
 }
 .status.gray {
   background: #eef0f2;
