@@ -5,7 +5,7 @@ import type { OrderHistoryLine } from "./types/orderHistory";
 import type { Role, Product, CartView } from "./types/models";
 import { ApiError } from "./lib/api";
 import { addCartItem, cartErrorMessage, fetchCart, mergeGuestCart, removeCartItem, setCartQuantity } from "./services/cartApi";
-import { customerLoginDestination, ownPath, productIdOf, productPath, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
+import { loginDestination, ownPath, productIdOf, productPath, type View, pageOf, replaceSignedInLogin, roleDefaults, roleNav, staffViews } from "./app/navigation";
 import { RallyAssistant } from "./components/assistant/RallyAssistant";
 import { firstName } from "./components/assistant/rallyChat";
 import { useAuth } from "./auth/AuthProvider";
@@ -371,7 +371,7 @@ export default function App() {
   }, []);
 
   const finishAuthentication = (account: SessionUser) => {
-    const next = account.role === "Customer" ? customerLoginDestination(returnTo) : roleDefaults[account.role];
+    const next = loginDestination(account.role, returnTo);
     switchView(next);
     window.history.replaceState(
       {},

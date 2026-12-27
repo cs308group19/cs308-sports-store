@@ -120,10 +120,16 @@ export const staffViews = new Set<View>([
   "support",
 ]);
 
-export function customerLoginDestination(returnTo: View): View {
+function customerLoginDestination(returnTo: View): View {
   // Entering the login page clears the invoice selection. The customer can reopen it from orders.
   if (returnTo === "invoice") return "orders";
   return returnTo === "login" || staffViews.has(returnTo) ? "home" : returnTo;
+}
+
+/** The page after signing in: the one they came from if their role can use it, else their first page. */
+export function loginDestination(role: Role, returnTo: View): View {
+  if (role === "Customer") return customerLoginDestination(returnTo);
+  return roleNav[role].some(([, view]) => view === returnTo) ? returnTo : roleDefaults[role];
 }
 
 export function replaceSignedInLogin(
@@ -133,9 +139,7 @@ export function replaceSignedInLogin(
 ): View | null {
   if (!role || window.location.pathname !== "/auth") return null;
 
-  const destination = role === "Customer"
-    ? customerLoginDestination(returnTo)
-    : roleNav[role].some(([, view]) => view === returnTo) ? returnTo : roleDefaults[role];
+  const destination = loginDestination(role, returnTo);
   const path = destination === "support-request"
     ? supportPath(requestId)
     : destination === "support-requests"

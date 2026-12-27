@@ -199,20 +199,20 @@ describe("a reload or a shared link opens the same page", () => {
 });
 
 describe("a page someone cannot use", () => {
-  it.each(["/checkout", "/profile", "/orders", "/staff/products"])("asks a guest who opens %s to sign in", (path) => {
+  it.each([
+    "/checkout", "/profile", "/orders", "/staff/products", "/staff/pricing",
+  ])("asks a guest who opens %s to sign in", (path) => {
     const { location } = openAt(path);
 
     expect(pageAfter()).toBe("login");
     expect(location.pathname).toBe("/auth");
   });
 
-  it("brings that guest back to the page after signing in", () => {
-    const { location } = openAt("/checkout");
+  it("takes a guest who opens a staff address and does not sign in to the home page", () => {
+    const { location } = openAt("/staff/products");
 
-    const view = pageAfter((app) => propsOf(app, AuthPage).onAuthenticated(signIn("Customer")));
-
-    expect(view).toBe("checkout");
-    expect(location.pathname).toBe("/checkout");
+    expect(pageAfter((app) => propsOf(app, AuthPage).onCancel())).toBe("home");
+    expect(location.pathname).toBe("/");
   });
 
   it("sends a customer who opens a staff address home", () => {
@@ -233,6 +233,53 @@ describe("a page someone cannot use", () => {
 
     expect(pageAfter()).toBe(view);
     expect(location.pathname).toBe(dashboard);
+  });
+});
+
+/**
+ * Both forms of the login page. The login form signs in at once. The sign-up form only sends an
+ * email: its link signs in from another tab, and this tab follows.
+ */
+const waysToSignIn: Array<[string, (role: Role) => Step]> = [
+  ["with the login form", (role) => (app) => propsOf(app, AuthPage).onAuthenticated(signIn(role))],
+  ["from another tab, as after signing up", (role) => () => void signIn(role)],
+];
+
+describe.each(waysToSignIn)("a guest who signs in %s", (_way, signInAs) => {
+  it.each<[Role, string, View]>([
+    ["Customer", "/checkout", "checkout"],
+    ["Product Manager", "/staff/products", "pm-products"],
+    ["Sales Manager", "/staff/pricing", "sales-pricing"],
+  ])("goes back to the page they opened: %s on %s", (role, path, view) => {
+    const { location } = openAt(path);
+
+    expect(pageAfter(signInAs(role))).toBe(view);
+    expect(location.pathname).toBe(path);
+  });
+
+  it.each<[Role, string, View, string]>([
+    ["Customer", "/staff/products", "home", "/"],
+    ["Product Manager", "/staff/pricing", "pm-deliveries", "/staff/deliveries"],
+    ["Sales Manager", "/staff/products", "sales-analytics", "/staff/overview"],
+    ["Support Agent", "/checkout", "support", "/staff/support"],
+  ])("goes to their own first page when the role cannot use the page: %s on %s", (role, path, view, own) => {
+    const { location } = openAt(path);
+
+    expect(pageAfter(signInAs(role))).toBe(view);
+    expect(location.pathname).toBe(own);
+  });
+
+  // The way back is a page name that the App keeps. It is never read from the address.
+  it.each([
+    ["/auth", "?returnTo=https://evil.example/"],
+    ["/auth", "?returnTo=//evil.example/staff/products"],
+    ["//evil.example/staff/products", ""],
+  ])("stays in the store after opening %s%s", (pathname, search) => {
+    const { location } = openAt(pathname);
+    location.search = search;
+
+    expect(pageAfter(go("login"), signInAs("Product Manager"))).toBe("pm-deliveries");
+    expect(location.pathname).toBe("/staff/deliveries");
   });
 });
 
