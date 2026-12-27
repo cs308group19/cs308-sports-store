@@ -202,16 +202,20 @@ export class RefundApprovalService {
           });
           const lines = await tx.orderItem.findMany({
             where: { orderId },
-            select: { id: true, productName: true },
+            select: { id: true, productName: true, productSize: true },
           });
-          const productName = (orderItemId: bigint) =>
-            lines.find(({ id: lineId }) => lineId === orderItemId)
-              ?.productName ?? 'Product';
+          const bought = (orderItemId: bigint) => {
+            const line = lines.find(({ id: lineId }) => lineId === orderItemId);
+            return {
+              productName: line?.productName ?? 'Product',
+              ...(line?.productSize ? { size: line.productSize } : {}),
+            };
+          };
           const text = approvalText(
             request.returnNumber,
             order?.orderNumber ?? '',
             items.map((item) => ({
-              productName: productName(item.orderItemId),
+              ...bought(item.orderItemId),
               quantity: item.quantity,
               unitPricePaidCents: toCents(item.unitPricePaid),
               refundCents: toCents(item.refundAmount),
@@ -243,7 +247,7 @@ export class RefundApprovalService {
               card: { brand: payment.cardBrand, last4: payment.cardLast4 },
               refundedAt: now.toISOString(),
               items: items.map((item) => ({
-                productName: productName(item.orderItemId),
+                ...bought(item.orderItemId),
                 quantity: item.quantity,
                 unitPricePaid: item.unitPricePaid.toString(),
                 refundAmount: item.refundAmount.toString(),

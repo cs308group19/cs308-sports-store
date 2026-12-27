@@ -16,9 +16,13 @@ export function shortDate(iso: string, timeZone?: string): string {
   }).format(date);
 }
 
+/** "2 × Pro Racket", with the size when the line has one: "1 × Court shoe (size 42)". */
+export const lineLabel = (item: Order["items"][number]) =>
+  `${item.quantity} × ${item.name}${item.size ? ` (size ${item.size})` : ""}`;
+
 /** "2 × Pro Racket, 1 × Match Balls" */
 export const orderContents = (items: Order["items"]) =>
-  items.map((item) => `${item.quantity} × ${item.name}`).join(", ");
+  items.map(lineLabel).join(", ");
 
 export const deliveryLabel = (status: Order["status"]) => ORDER_STATUS_LABEL[status] ?? status;
 

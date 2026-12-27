@@ -23,6 +23,8 @@ export interface ReturnItemView {
   orderItemId: string;
   productId: string;
   productName: string;
+  /** The size bought; left out when the order line has none. */
+  size?: string;
   quantity: number;
   /** The price paid for one unit at purchase, discount included. */
   unitPricePaid: number;

@@ -123,12 +123,13 @@ export class OrderCancelService {
 
           const items = await tx.orderItem.findMany({
             where: { orderId },
-            // productName and lineTotal are read only, for the email.
+            // productName, productSize and lineTotal are read only, for the email.
             select: {
               productId: true,
               variantId: true,
               quantity: true,
               productName: true,
+              productSize: true,
               lineTotal: true,
             },
           });
@@ -203,6 +204,7 @@ export class OrderCancelService {
               cancelledAt: now.toISOString(),
               items: items.map((item) => ({
                 productName: item.productName,
+                ...(item.productSize ? { size: item.productSize } : {}),
                 quantity: item.quantity,
                 lineTotal: item.lineTotal.toString(),
               })),

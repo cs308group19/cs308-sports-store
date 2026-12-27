@@ -34,7 +34,9 @@ export function ReturnCard({ entry, onOrders }: { entry: CustomerReturn; onOrder
             <b>
               {item.productName} × {item.quantity}
             </b>
-            <small>Paid {money(item.unitPricePaid)} each</small>
+            <small>
+              {item.size && `Size ${item.size} · `}Paid {money(item.unitPricePaid)} each
+            </small>
           </li>
         ))}
       </ul>

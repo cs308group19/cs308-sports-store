@@ -135,6 +135,27 @@ describe('OrderCancelService', () => {
     },
   );
 
+  it('sends the size of each line to the email, and none for a line without one', async () => {
+    const shoe = { productId: 7n, quantity: 1, unitPricePaid: '50.00' };
+    const { service, enqueue, orderId } = setup({
+      items: [
+        { ...shoe, productSize: '41' },
+        { ...shoe, productSize: '42' },
+        { ...shoe, productId: 4n },
+      ],
+    });
+
+    await service.cancel(OWNER, orderId, now);
+
+    const { items } = enqueue.mock.calls[0][0].content;
+    expect(items.map(({ size }: { size?: string }) => size)).toEqual([
+      '41',
+      '42',
+      undefined,
+    ]);
+    expect(items[2]).not.toHaveProperty('size');
+  });
+
   it('promises no refund in the email when the payment was already refunded', async () => {
     const { db, service, enqueue, orderId } = setup();
     db.tables.payments[0].status = 'refunded';

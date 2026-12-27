@@ -24,7 +24,7 @@ export interface ReturnRecord {
     quantity: number;
     unitPricePaid: DecimalLike;
     refundAmount: DecimalLike;
-    orderItem: { productName: string };
+    orderItem: { productName: string; productSize?: string | null };
   }>;
   refund: { refundedAt: Date; notifiedAt: Date | null } | null;
 }
@@ -53,7 +53,7 @@ export const RETURN_SELECT = {
       quantity: true,
       unitPricePaid: true,
       refundAmount: true,
-      orderItem: { select: { productName: true } },
+      orderItem: { select: { productName: true, productSize: true } },
     },
   },
   refund: { select: { refundedAt: true, notifiedAt: true } },
@@ -71,6 +71,7 @@ function toItem(item: ReturnRecord['items'][number]): ReturnItemView {
     orderItemId: item.orderItemId.toString(),
     productId: item.productId.toString(),
     productName: item.orderItem.productName,
+    ...(item.orderItem.productSize ? { size: item.orderItem.productSize } : {}),
     quantity: item.quantity,
     unitPricePaid: dollars(unitCents),
     priceTotal: dollars(priceCents),

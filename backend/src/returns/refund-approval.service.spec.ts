@@ -209,6 +209,24 @@ describe('RefundApprovalService', () => {
     });
   });
 
+  it('names the size bought in the notification and the email', async () => {
+    const { db, refunds, enqueue, ask, ball, cap } = await setup();
+    ball.productSize = '42';
+    const id = await ask([
+      [ball.id, 1],
+      [cap.id, 1],
+    ]);
+    await refunds.markReceived(id, now);
+    await refunds.approve(id, SALES, now);
+
+    const { items } = enqueue.mock.calls[0][0].content;
+    expect(items[0]).toMatchObject({ productName: 'Ball', size: '42' });
+    expect(items[1]).not.toHaveProperty('size');
+    const [{ body }] = db.tables.notifications;
+    expect(body).toContain('- Ball (size 42): ');
+    expect(body).toContain('- Cap: ');
+  });
+
   it('never approves twice and puts the stock back only once', async () => {
     const { db, refunds, enqueue, ask, ball } = await setup();
     const id = await ask([[ball.id, 2]]);

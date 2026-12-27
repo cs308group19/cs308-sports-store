@@ -210,6 +210,24 @@ describe("returns on the Orders page", () => {
     // The heading can take the focus when the form opens (the effect itself is not unit-tested).
     expect(html).toContain('<h3 tabindex="-1">Return items</h3>');
   });
+
+  it("tells two sizes of one product apart in the return form, and shows no size label without one", () => {
+    const items = [{ ...line, size: "41" }, { ...line, id: "50", size: "42" }, { ...line, id: "51" }];
+    const html = renderToStaticMarkup(
+      createElement(ReturnForm, {
+        order: { ...order, items },
+        draft: { chosen: {}, reason: "" },
+        busy: false,
+        error: null,
+        onChange: vi.fn(),
+        onSubmit: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    expect(html).toContain("<small>Size 41 · Paid");
+    expect(html).toContain("<small>Size 42 · Paid");
+    expect(html).toContain("<small>Paid");
+  });
 });
 
 /** SCRUM-44. A failed cancel keeps its reason on screen, and a partly shipped order says why it cannot be cancelled. */

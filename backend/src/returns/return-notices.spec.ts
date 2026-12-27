@@ -46,6 +46,21 @@ describe('return notices', () => {
     );
   });
 
+  it('names the size of a line that has one', () => {
+    const line = {
+      productName: 'Court shoe',
+      quantity: 1,
+      unitPricePaidCents: 5000,
+      refundCents: 5400,
+    };
+    const text = approvalText('RET-1', 'RLY-9', [
+      { ...line, size: '42' },
+      line,
+    ]);
+    expect(text).toContain('- Court shoe (size 42): 1 × $50.00');
+    expect(text).toContain('- Court shoe: 1 × $50.00');
+  });
+
   it('keeps the notification and the refund email on the same amounts', () => {
     const lines = [
       {

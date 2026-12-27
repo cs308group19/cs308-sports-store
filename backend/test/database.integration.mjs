@@ -5128,6 +5128,12 @@ void test('a cancelled order puts each pair back in the size that was bought', a
 
   await cancelOrder(buyer, order.orderId).expect(200);
   assert.deepEqual(await sizeStock(shoe), { total: 5, 41: 4, 42: 1 });
+  const notice = await one('SELECT id FROM public.notifications WHERE order_id = $1', [order.orderId]);
+  await waitForOrderEmail(notice.id);
+  const { text } = orderEmails.find(({ to }) => to === buyer.email);
+  assert.ok(text.includes('Sized cancel shoe (size 41) × 2'));
+  assert.ok(text.includes('Sized cancel shoe (size 42) × 1'));
+  assert.ok(text.includes('One-size cancel ball × 1'));
   assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 0 });
   assert.deepEqual(await productStock(ball), { stock_quantity: 5, popularity: 0 });
 
@@ -5594,6 +5600,70 @@ void test('an approved return puts the pair back in the size that was bought', a
   assert.deepEqual(await sizeStock(shoe), { total: 5, 41: 4, 42: 1 });
   // The pair was still sold, so popularity stays.
   assert.deepEqual(await productStock(shoe), { stock_quantity: 5, popularity: 1 });
+});
+
+void test('one order with two sizes shows each size to the staff, in My returns, on the support desk and in the refund email', async () => {
+  const salesManager = await supportUser('sales_manager');
+  const productManager = await insertStaff('product_manager', `${randomUUID()}@example.invalid`);
+  const pmAuth = `Bearer ${await tokenFor(productManager)}`;
+  const buyer = await checkoutCustomer();
+  const shoe = await checkoutProduct('Two sizes shoe', { stock_quantity: 0 });
+  const sizes = await addSizes(shoe, { 41: 2, 42: 2 });
+  const ball = await checkoutProduct('Two sizes ball', { stock_quantity: 5 });
+  await cartAdd(buyer, shoe, 1, sizes[41]);
+  await cartAdd(buyer, shoe, 1, sizes[42]);
+  const { order, deliveries } = await purchaseReviewItems(buyer, [ball]);
+
+  const { body: listed } = await server()
+    .get('/api/staff/deliveries')
+    .set('Authorization', pmAuth)
+    .expect(200);
+  const rows = listed.filter(({ orderNumber }) => orderNumber === order.orderNumber);
+  const labels = (lines) => lines.map(({ productName, size }) => `${productName} ${size ?? '-'}`).sort();
+  const expected = ['Two sizes ball -', 'Two sizes shoe 41', 'Two sizes shoe 42'];
+  assert.deepEqual(labels(rows), expected);
+  assert.ok(!('size' in rows.find(({ productName }) => productName === 'Two sizes ball')));
+
+  for (const { id } of deliveries) await deliverReviewItem(pmAuth, id);
+  const { body: created } = await askReturn(
+    buyer,
+    order.orderId,
+    deliveries.map(({ orderItemId }) => [orderItemId, 1]),
+  ).expect(201);
+  assert.deepEqual(labels(created.items), expected);
+  for (const [path, authorization] of [
+    ['/api/me/returns', buyer.authorization],
+    ['/api/staff/returns', salesManager.authorization],
+  ]) {
+    const { body } = await server().get(path).set('Authorization', authorization).expect(200);
+    assert.deepEqual(labels(body.find(({ id }) => id === created.id).items), expected);
+  }
+
+  // The support desk shows the sizes of the latest orders and of the cart.
+  await cartAdd(buyer, shoe, 1, sizes[41]);
+  await cartAdd(buyer, shoe, 1, sizes[42]);
+  const { body: account } = await support(
+    'get',
+    `staff/support/conversations/${await openRequest(buyer)}/customer`,
+    await supportUser('support_agent'),
+  );
+  const named = (lines) => labels(lines.map(({ name, size }) => ({ productName: name, size })));
+  assert.deepEqual(named(account.orders[0].items), expected);
+  assert.deepEqual(named(account.cart.items), expected.slice(1));
+
+  await staffReturn(salesManager, created.id, 'received').expect(200);
+  await staffReturn(salesManager, created.id, 'approve').expect(200);
+  const notice = await one(
+    'SELECT id, body FROM public.notifications WHERE order_id = $1 AND title = $2',
+    [order.orderId, `Refund approved for ${created.returnNumber}`],
+  );
+  await waitForOrderEmail(notice.id);
+  const { text } = orderEmails.find(({ to }) => to === buyer.email);
+  for (const size of [41, 42]) {
+    assert.ok(notice.body.includes(`- Two sizes shoe (size ${size}): `));
+    assert.ok(text.includes(`Two sizes shoe (size ${size}) × 1`));
+  }
+  assert.ok(text.includes('Two sizes ball × 1'));
 });
 
 void test('returning every unit over several requests with a rejection in between refunds exactly subtotal + tax', async () => {

@@ -1,4 +1,5 @@
 import { formatCents, toCents } from '../common/money.js';
+import { productLabel } from '../common/product-label.js';
 import { formatInvoiceDate } from '../invoices/invoice.format.js';
 import type { EmailBlock, EmailLink, EmailParts } from './email-layout.js';
 
@@ -42,7 +43,13 @@ export interface CancelEmailData {
   card: EmailCard;
   /** ISO time of the cancel, which is also when the simulated refund happened. */
   cancelledAt: string;
-  items: Array<{ productName: string; quantity: number; lineTotal: string }>;
+  /** `size` is the size bought, left out when the order line has none. */
+  items: Array<{
+    productName: string;
+    size?: string;
+    quantity: number;
+    lineTotal: string;
+  }>;
   /** Order.subtotal: the sum of the line totals, discounts included. */
   subtotal: string;
   /** Null for an order saved without a delivery fee: shown as $0.00. */
@@ -62,6 +69,7 @@ export interface RefundEmailData {
   /** Each returned line: the unit price paid and its refund (price × quantity + tax share). */
   items: Array<{
     productName: string;
+    size?: string;
     quantity: number;
     unitPricePaid: string;
     refundAmount: string;
@@ -128,7 +136,7 @@ export function cancelEmail(data: CancelEmailData): EmailParts {
   const totalCents = toCents(data.totalAmount);
   const total = formatCents(totalCents);
   const productRows = data.items.map((item) => ({
-    label: `${item.productName} × ${item.quantity}`,
+    label: `${productLabel(item)} × ${item.quantity}`,
     value: formatCents(toCents(item.lineTotal)),
   }));
   // Checkout saves the subtotal as the sum of the line totals. If an older order was saved
@@ -190,7 +198,7 @@ export function cancelEmail(data: CancelEmailData): EmailParts {
 export function refundEmail(data: RefundEmailData): EmailParts {
   // The same cents as the refund itself: price paid × quantity, plus the line's tax share.
   const lines = data.items.map((item) => ({
-    label: `${item.productName} × ${item.quantity}`,
+    label: `${productLabel(item)} × ${item.quantity}`,
     priceCents: toCents(item.unitPricePaid) * item.quantity,
     refundCents: toCents(item.refundAmount),
   }));

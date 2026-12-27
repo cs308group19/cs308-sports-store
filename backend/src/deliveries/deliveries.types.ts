@@ -12,6 +12,8 @@ export interface DeliveryRow {
   customerEmail: string | null;
   productId: number | string;
   productName: string;
+  /** The size bought; left out when the order line has none. */
+  size?: string;
   quantity: number;
   totalPrice: number;
   deliveryAddress: string;

@@ -29,6 +29,7 @@ export interface DeliveryRecord {
   orderItemId: bigint;
   customerId: string;
   productId: bigint;
+  productSize: string | null;
   quantity: number;
   totalPrice: string;
   deliveryAddress: string;
@@ -47,6 +48,7 @@ interface State {
 type CustomerDetails = { fullName: string; email: string };
 type DeliverySelect = {
   customer?: { select: { fullName?: boolean; email?: boolean } };
+  orderItem?: { select: { productSize?: boolean } };
 };
 
 export function createDeliveriesDb(
@@ -72,7 +74,12 @@ export function createDeliveriesDb(
    * one row per order item).
    */
   function addOrder(
-    items: { productId: bigint; quantity: number; totalPrice: string }[],
+    items: {
+      productId: bigint;
+      productSize?: string;
+      quantity: number;
+      totalPrice: string;
+    }[],
     options: {
       userId?: string;
       orderNumber?: string;
@@ -99,6 +106,7 @@ export function createDeliveriesDb(
         orderItemId: deliveryId + 100n,
         customerId: order.userId,
         productId: item.productId,
+        productSize: item.productSize ?? null,
         quantity: item.quantity,
         totalPrice: item.totalPrice,
         deliveryAddress: options.address ?? '123 Fast Lane, Istanbul',
@@ -123,6 +131,9 @@ export function createDeliveriesDb(
       ...row,
       order: { orderNumber: orderOf(row.orderId).orderNumber },
       product: { name: productNames[String(row.productId)] ?? 'Test product' },
+      ...(select?.orderItem?.select.productSize && {
+        orderItem: { productSize: row.productSize },
+      }),
       ...(select?.customer && {
         customer: customer
           ? {

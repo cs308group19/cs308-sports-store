@@ -160,6 +160,7 @@ export function RefundRow({
             <li key={item.orderItemId}>
               <b>{item.productName}</b>
               <small>
+                {item.size && `Size ${item.size} · `}
                 {item.quantity} × Price paid {money(item.unitPricePaid)} = {money(item.priceTotal)} · tax{" "}
                 {money(item.taxShare)} · {money(item.refundAmount)}
               </small>

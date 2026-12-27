@@ -56,6 +56,15 @@ describe("My returns", () => {
     expect(html).toContain("Ref. RET-BA3C0B357D40CDCA");
   });
 
+  it("tells two sizes of one product apart, and shows no size label without one", () => {
+    const [line] = request().items;
+    const items = [{ ...line!, size: "41" }, { ...line!, id: "9", size: "42" }, { ...line!, id: "10" }];
+    const html = renderToStaticMarkup(createElement(ReturnCard, { entry: request({ items }), onOrders: vi.fn() }));
+    expect(html).toContain("<small>Size 41 · Paid $55.00 each</small>");
+    expect(html).toContain("<small>Size 42 · Paid $55.00 each</small>");
+    expect(html).toContain("<small>Paid $55.00 each</small>");
+  });
+
   it("says a received return waits for the rest of the order while an item is on its way", () => {
     const card = (orderStatus: "processing" | "delivered") =>
       renderToStaticMarkup(

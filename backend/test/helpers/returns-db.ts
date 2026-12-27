@@ -33,6 +33,7 @@ export interface OrderItemRow {
   /** The size bought; null for a product without sizes. */
   variantId: bigint | null;
   productName: string;
+  productSize: string | null;
   quantity: number;
   unitPricePaid: string;
   lineTotal: string;
@@ -186,6 +187,7 @@ export function createReturnsDb(
       quantity: number;
       unitPricePaid: string;
       productName?: string;
+      productSize?: string;
       stock?: number;
       popularity?: number;
     }>;
@@ -233,6 +235,7 @@ export function createReturnsDb(
         productId: item.productId,
         variantId: item.variantId ?? null,
         productName: item.productName ?? `Product ${item.productId}`,
+        productSize: item.productSize ?? null,
         quantity: item.quantity,
         unitPricePaid: item.unitPricePaid,
         lineTotal: (

@@ -96,6 +96,19 @@ describe("Refunds", () => {
     );
   });
 
+  it("tells two sizes of one product apart, and shows no size label without one", () => {
+    const [line] = request().items;
+    const items = [
+      { ...line!, size: "41" },
+      { ...line!, orderItemId: "41", size: "42" },
+      { ...line!, orderItemId: "42" },
+    ];
+    const html = renderToStaticMarkup(createElement(RefundRow, { row: request({ items }), actions: null }));
+    expect(html).toContain("<small>Size 41 · 2 × Price paid");
+    expect(html).toContain("<small>Size 42 · 2 × Price paid");
+    expect(html).toContain("<small>2 × Price paid");
+  });
+
   it("asks before approving, and needs a reason before rejecting", () => {
     expect(actions(request({ status: "received" }), "approve")).toContain("Yes, approve refund");
     const empty = actions(request(), "reject");

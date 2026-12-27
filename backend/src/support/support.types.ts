@@ -174,6 +174,8 @@ export interface CustomerDetails {
     items: {
       productId: string;
       name: string;
+      /** The chosen size; left out for a line without one. */
+      size?: string;
       quantity: number;
       /** What one costs now, after the product's discount. */
       price: number;
@@ -188,7 +190,7 @@ export interface CustomerDetails {
     placedAt: string;
     status: OrderHistoryStatus;
     total: number;
-    items: { name: string; quantity: number }[];
+    items: { name: string; size?: string; quantity: number }[];
   }[];
   wishlist: {
     productId: number | string;

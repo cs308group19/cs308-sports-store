@@ -49,10 +49,11 @@ export function CustomerCell({
   );
 }
 
-export function ProductCell({ delivery }: { delivery: Pick<Delivery, "productName" | "productId"> }) {
+export function ProductCell({ delivery }: { delivery: Pick<Delivery, "productName" | "productId" | "size"> }) {
   return (
     <td className="delivery-product">
       <span>{delivery.productName}</span>
+      {delivery.size && <b className="delivery-size">Size {delivery.size}</b>}
       <small>ID {delivery.productId}</small>
     </td>
   );

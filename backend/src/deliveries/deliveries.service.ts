@@ -34,6 +34,7 @@ export const deliverySelect = {
   createdAt: true,
   order: { select: { orderNumber: true } },
   product: { select: { name: true } },
+  orderItem: { select: { productSize: true } },
   customer: { select: { fullName: true, email: true } },
 } as const;
 
@@ -52,6 +53,8 @@ type DeliveryRecord = {
   createdAt: Date;
   order: { orderNumber: string };
   product: { name: string };
+  /** The bought line; its size is null for a one-size product or an order from before sizes. */
+  orderItem?: { productSize: string | null } | null;
   /** The customer's profile; a row without one shows no name or email instead of failing. */
   customer?: { fullName: string; email: string } | null;
 };
@@ -67,6 +70,9 @@ export function toDeliveryRow(record: DeliveryRecord): DeliveryRow {
     customerEmail: record.customer?.email ?? null,
     productId: catalogueId(record.productId),
     productName: record.product.name,
+    ...(record.orderItem?.productSize
+      ? { size: record.orderItem.productSize }
+      : {}),
     quantity: record.quantity,
     totalPrice: toNumber(record.totalPrice),
     deliveryAddress: record.deliveryAddress,

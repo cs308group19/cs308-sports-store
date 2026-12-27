@@ -1,6 +1,6 @@
 import type { AgentConversation, CustomerDetails } from "../../services/supportApi";
 import { money } from "../../utils/format";
-import { cartCount, deliveryLabel, orderContents, shortDate } from "../../utils/supportCustomer";
+import { cartCount, deliveryLabel, lineLabel, orderContents, shortDate } from "../../utils/supportCustomer";
 import { useCustomerDetails } from "./useCustomerDetails";
 
 function Cart({ cart }: { cart: CustomerDetails["cart"] }) {
@@ -15,10 +15,8 @@ function Cart({ cart }: { cart: CustomerDetails["cart"] }) {
         <>
           <ul>
             {cart.items.map((item) => (
-              <li key={item.productId}>
-                <span>
-                  {item.quantity} × {item.name}
-                </span>
+              <li key={`${item.productId}:${item.size ?? ""}`}>
+                <span>{lineLabel(item)}</span>
                 <b>{money(item.lineTotal)}</b>
               </li>
             ))}
