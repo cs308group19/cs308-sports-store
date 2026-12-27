@@ -40,6 +40,51 @@ describe('InvoiceMailer', () => {
     ]);
   });
 
+  it.each(['missing', 'failed'])(
+    'sends the invoice without confirming payment when the payment is %s',
+    async (paymentState) => {
+      const record = makeInvoiceRecord();
+      const payments =
+        paymentState === 'missing'
+          ? []
+          : record.order.payments.map((payment) => ({
+              ...payment,
+              status: 'failed',
+            }));
+      const unpaidInvoice = toInvoiceResponse(
+        makeInvoiceRecord({}, { payments }),
+      );
+      expect(unpaidInvoice.paid).toBe(false);
+      const transport = { sendMail: vi.fn().mockResolvedValue({}) };
+
+      await new InvoiceMailer(transport as never, config).send(
+        unpaidInvoice,
+        pdf,
+      );
+
+      expect(transport.sendMail).toHaveBeenCalledExactlyOnceWith({
+        from: 'RALLY <no-reply@rally.store>',
+        to: 'jamie@rally.store',
+        subject: 'Your RALLY invoice INV-2026-000007',
+        text: [
+          'Hi Jamie Taylor,',
+          '',
+          'Thank you for your order RLY-2026-000042.',
+          'Your invoice INV-2026-000007 is attached as a PDF.',
+          '',
+          unpaidInvoice.seller.name,
+        ].join('\n'),
+        attachments: [
+          {
+            filename: 'INV-2026-000007.pdf',
+            content: pdf,
+            contentType: 'application/pdf',
+          },
+        ],
+      });
+    },
+  );
+
   it.each([true, false])(
     'sends a cancellation notice and PDF without a payment claim for paid=%s',
     async (paid) => {

@@ -68,3 +68,17 @@ export function pdfSafe(text: string): string {
     })
     .join('');
 }
+
+/** The Turkish letters the built-in Helvetica has no picture for. Such a line is drawn in Inter. */
+const NEEDS_INTER = /[ĞğİıŞş]/;
+
+export function needsInter(text: string): boolean {
+  return NEEDS_INTER.test(text.normalize('NFC'));
+}
+
+/** Keeps every letter Inter can draw (Latin-1 and Latin Extended-A) and cleans the rest like pdfSafe. */
+export function interSafe(text: string): string {
+  return Array.from(text.normalize('NFC'))
+    .map((char) => (/[\u0100-\u017f]/.test(char) ? char : pdfSafe(char)))
+    .join('');
+}

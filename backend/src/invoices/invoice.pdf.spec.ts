@@ -1,5 +1,5 @@
 import { makeInvoiceRecord } from '../../test/helpers/invoice-fixture.js';
-import { pdfSafe } from './invoice.format.js';
+import { interSafe, pdfSafe } from './invoice.format.js';
 import { toInvoiceResponse } from './invoice.mapper.js';
 import {
   buildInvoicePdf,
@@ -59,6 +59,26 @@ describe('buildInvoicePdf', () => {
     ]) {
       expect(text).toContain(expected);
     }
+  });
+
+  it('draws ş, ğ, İ and ı as they are, in a font that has them', async () => {
+    const record = makeInvoiceRecord(
+      { billedToName: 'Ayşe Yılmaz' },
+      { deliveryAddress: 'Şişli, İstanbul' },
+    );
+    const pdf = await buildInvoicePdf(toInvoiceResponse(record), {
+      compress: false,
+    });
+
+    expect(pdf.toString('latin1')).toContain('/FontFile2');
+    expect(textOf(pdf)).not.toContain('Ayse Yilmaz');
+    expect(textOf(pdf)).not.toContain('Sisli');
+  });
+
+  it('adds no extra font when no line needs one', async () => {
+    const pdf = await buildInvoicePdf(invoice(), { compress: false });
+
+    expect(pdf.toString('latin1')).not.toContain('/FontFile2');
   });
 
   it('places contact information below a wrapped billing and delivery name', async () => {
@@ -305,6 +325,14 @@ describe('invoicePdfFilename', () => {
 
   it('keeps anything that could break a header or a path out of the name', () => {
     expect(invoicePdfFilename('a"b/c\r\nd')).toBe('a_b_c__d.pdf');
+  });
+});
+
+describe('interSafe', () => {
+  it('keeps the Turkish letters and replaces what Inter cannot draw', () => {
+    expect(interSafe('Yiğit Şahin İstanbul ıspanak 😀')).toBe(
+      'Yiğit Şahin İstanbul ıspanak ?',
+    );
   });
 });
 
