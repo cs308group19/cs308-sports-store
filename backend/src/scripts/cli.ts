@@ -25,3 +25,11 @@ export function parseSetRoleArgs(args: string[]): {
   }
   return { email, role };
 }
+
+/** Parses the arguments of the invoices:encrypt script. Without --apply nothing is changed. */
+export function parseEncryptInvoicesArgs(args: string[]): { apply: boolean } {
+  if (args.length > 1 || (args.length === 1 && args[0] !== '--apply')) {
+    throw new UsageError('Usage: npm run invoices:encrypt [-- --apply]');
+  }
+  return { apply: args.length === 1 };
+}

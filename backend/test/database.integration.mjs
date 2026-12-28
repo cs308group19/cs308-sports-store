@@ -717,10 +717,17 @@ void test('registration defers profile details to a successful first order and l
   assert.equal(stillMissing.taxIdEncrypted, null);
   assert.equal(stillMissing.homeAddress, null);
 
-  const first = await checkout(account, reviewedCart, { taxId }).expect(201);
+  // A gift without an own address: the order works, and the other person's address is not saved.
+  const gift = await checkout(account, reviewedCart, { taxId }).expect(201);
+  assert.equal((await profile()).homeAddress, null);
+  await waitForInvoiceEmail(gift.body.invoiceId);
+  await cartAdd(account, product);
+
+  const homeAddress = 'Own address 5, Izmir';
+  const first = await checkout(account, await reviewedCartFor(account), { homeAddress }).expect(201);
   const saved = await me().expect(200);
   assert.equal(saved.body.taxId, taxId);
-  assert.equal(saved.body.homeAddress, checkoutInput.deliveryAddress);
+  assert.equal(saved.body.homeAddress, homeAddress);
   assert.equal(encryption.decrypt((await profile()).taxIdEncrypted), taxId);
   await waitForInvoiceEmail(first.body.invoiceId);
 
@@ -785,8 +792,18 @@ void test('checkout commits product and address snapshots, payment, deliveries a
   assert.equal(order.delivery_fee, 8);
   assert.equal(order.total_amount, 35);
   assert.equal(String(invoice.id), invoiceId);
-  assert.equal(invoice.billed_to_name, checkoutInput.deliveryRecipient);
-  assert.equal(invoice.billed_to_address, checkoutInput.deliveryAddress);
+  // Requirement 17: the invoice is encrypted in the database and readable for its owner.
+  assert.match(invoice.billed_to_name, /^v1:/);
+  assert.match(invoice.billed_to_address, /^v1:/);
+  const shown = await server()
+    .get(`/api/me/invoices/${invoiceId}`)
+    .set('Authorization', `Bearer ${await tokenFor(account.id)}`)
+    .expect(200);
+  // The customer who pays, not the person who gets the parcel.
+  assert.equal(shown.body.billedTo.name, 'Checkout Customer');
+  assert.equal(shown.body.billedTo.address, 'Original profile address, Istanbul');
+  assert.equal(shown.body.deliverTo.recipient, checkoutInput.deliveryRecipient);
+  assert.equal(shown.body.deliverTo.address, checkoutInput.deliveryAddress);
   assert.equal(invoice.subtotal, order.subtotal);
   assert.equal(invoice.tax_amount, order.tax_amount);
   assert.equal(invoice.delivery_fee, order.delivery_fee);
@@ -1341,7 +1358,7 @@ void test('invoice date ranges use Istanbul dates regardless of the PostgreSQL s
   try {
     const [session] = await client.$queryRaw`SELECT current_setting('TimeZone') AS timezone`;
     assert.equal(session.timezone, 'Europe/Istanbul');
-    const invoices = new InvoicesService(client);
+    const invoices = new InvoicesService(client, undefined, encryption);
     const rows = await invoices.listForManagers('2026-11-24', '2026-11-24');
     assert.deepEqual(
       rows.map(({ invoiceNumber, issuedAt }) => [invoiceNumber, issuedAt]),
@@ -1353,6 +1370,48 @@ void test('invoice date ranges use Istanbul dates regardless of the PostgreSQL s
   } finally {
     await client.$disconnect();
   }
+});
+
+void test('invoices saved before the encryption are encrypted by the script and stay readable for the owner', async () => {
+  const account = await checkoutCustomer();
+  const order = await one(
+    `INSERT INTO orders (order_number, user_id, subtotal, total_amount, delivery_recipient, delivery_address)
+     VALUES ('old-invoice-test', $1, 50, 54, 'Ayşe Yılmaz', 'Moda Caddesi 12') RETURNING id`,
+    [account.id],
+  );
+  const { id } = await one(
+    `INSERT INTO invoices (invoice_number, order_id, user_id, billed_to_name, billed_to_address,
+                           subtotal, tax_amount, total_amount, email_status)
+     VALUES ('INV-old-invoice-test', $1, $2, 'Ayşe Yılmaz', 'Moda Caddesi 12', 50, 4, 54, 'sent') RETURNING id`,
+    [order.id, account.id],
+  );
+  const saved = () => one('SELECT * FROM invoices WHERE id = $1', [id]);
+  const billedTo = async () => {
+    const res = await server()
+      .get(`/api/me/invoices/${id}`)
+      .set('Authorization', `Bearer ${await tokenFor(account.id)}`)
+      .expect(200);
+    return [res.body.billedTo.name, res.body.billedTo.address];
+  };
+  const { encryptOldInvoices } = await import('../dist/invoices/encrypt-old-invoices.js');
+  const readable = "SELECT count(*)::int AS n FROM invoices WHERE billed_to_name NOT LIKE 'v1:%' OR billed_to_address NOT LIKE 'v1:%'";
+  const before = await saved();
+  const { n } = await one(readable);
+  assert.deepEqual(await billedTo(), ['Ayşe Yılmaz', 'Moda Caddesi 12']);
+
+  assert.deepEqual(await encryptOldInvoices(prisma, encryption, false), { readable: n, encrypted: 0 });
+  assert.deepEqual(await saved(), before);
+
+  assert.deepEqual(await encryptOldInvoices(prisma, encryption, true), { readable: n, encrypted: n });
+  assert.equal((await one(readable)).n, 0);
+  const after = await saved();
+  assert.match(after.billed_to_name, /^v1:/);
+  assert.match(after.billed_to_address, /^v1:/);
+  // Nothing else on the invoice changes.
+  const others = ({ billed_to_name: _name, billed_to_address: _address, ...rest }) => rest;
+  assert.deepEqual(others(after), others(before));
+  assert.deepEqual(await billedTo(), ['Ayşe Yılmaz', 'Moda Caddesi 12']);
+  assert.deepEqual(await encryptOldInvoices(prisma, encryption, true), { readable: 0, encrypted: 0 });
 });
 
 void test('stock failure on a later cart line rolls back earlier product changes', async () => {

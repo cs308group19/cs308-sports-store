@@ -51,9 +51,12 @@ const DELIVERY = {
   deliveryRecipient: 'Deniz Yılmaz',
   deliveryAddress: '123 Fast Lane, Istanbul',
 };
+/** The parcel goes to the customer, so its address may become the home address. */
+const OWN_DELIVERY = { ...DELIVERY, deliveryRecipient: 'jamie  TAYLOR' };
 const CARD = { cardBrand: 'Visa', cardLast4: '4242' };
 const TAX_ID = 'TR-308-58-991';
 const EXISTING_PROFILE = {
+  fullName: 'Jamie Taylor',
   taxIdEncrypted: encryption.encrypt('TR-OLD-308'),
   homeAddress: 'Existing address, Istanbul',
 };
@@ -99,7 +102,10 @@ function expectNothingWritten(cartBefore: { productId: bigint; quantity: number 
 
 describe('CheckoutService.placeOrder, approved payment', () => {
   it.each([
-    ['both fields missing', { taxIdEncrypted: null, homeAddress: null }],
+    [
+      'both fields missing',
+      { ...EXISTING_PROFILE, taxIdEncrypted: null, homeAddress: null },
+    ],
     ['only tax ID missing', { ...EXISTING_PROFILE, taxIdEncrypted: null }],
     ['only address missing', { ...EXISTING_PROFILE, homeAddress: null }],
     ['both fields set', EXISTING_PROFILE],
@@ -109,7 +115,7 @@ describe('CheckoutService.placeOrder, approved payment', () => {
       db.state.profiles.set(CUSTOMER, { ...profile });
       db.fillCart(CUSTOMER, BOTH_LINES);
 
-      await service.placeOrder(CUSTOMER, DELIVERY, CARD, BOTH_REVIEWED, TAX_ID);
+      await service.placeOrder(CUSTOMER, OWN_DELIVERY, CARD, BOTH_REVIEWED, TAX_ID);
 
       const updated = db.state.profiles.get(CUSTOMER)!;
       expect(encryption.decrypt(updated.taxIdEncrypted!)).toBe(
@@ -127,12 +133,58 @@ describe('CheckoutService.placeOrder, approved payment', () => {
     db.state.profiles.set(CUSTOMER, { ...EXISTING_PROFILE, homeAddress: null });
     db.fillCart(CUSTOMER, BOTH_LINES);
 
-    await service.placeOrder(CUSTOMER, DELIVERY, CARD, BOTH_REVIEWED);
+    await service.placeOrder(CUSTOMER, OWN_DELIVERY, CARD, BOTH_REVIEWED);
 
     expect(db.state.profiles.get(CUSTOMER)).toEqual({
+      fullName: EXISTING_PROFILE.fullName,
       taxIdEncrypted: EXISTING_PROFILE.taxIdEncrypted,
       homeAddress: DELIVERY.deliveryAddress,
     });
+  });
+
+  it("saves the customer's own address with a gift, and bills it", async () => {
+    db.state.profiles.set(CUSTOMER, { ...EXISTING_PROFILE, homeAddress: null });
+    db.fillCart(CUSTOMER, SOCKS_LINE);
+
+    await service.placeOrder(
+      CUSTOMER,
+      DELIVERY,
+      CARD,
+      SOCKS_REVIEWED,
+      undefined,
+      'Own address 5, Izmir',
+    );
+
+    expect(db.state.profiles.get(CUSTOMER)!.homeAddress).toBe(
+      'Own address 5, Izmir',
+    );
+    const { billedToAddress } = db.state.invoices[0] as {
+      billedToAddress: string;
+    };
+    expect(encryption.decrypt(billedToAddress)).toBe('Own address 5, Izmir');
+    expect(db.state.orders[0]).toMatchObject(DELIVERY);
+  });
+
+  it('keeps the saved home address when another one is sent', async () => {
+    db.state.profiles.set(CUSTOMER, { ...EXISTING_PROFILE });
+    db.fillCart(CUSTOMER, SOCKS_LINE);
+
+    await service.placeOrder(
+      CUSTOMER,
+      DELIVERY,
+      CARD,
+      SOCKS_REVIEWED,
+      undefined,
+      'Own address 5, Izmir',
+    );
+
+    expect(db.state.profiles.get(CUSTOMER)).toEqual(EXISTING_PROFILE);
+    const { billedToAddress } = db.state.invoices[0] as {
+      billedToAddress: string;
+    };
+    expect(encryption.decrypt(billedToAddress)).toBe(
+      EXISTING_PROFILE.homeAddress,
+    );
   });
 
   it('returns the order number and the ids of the order and the invoice', async () => {
@@ -248,7 +300,7 @@ describe('CheckoutService.placeOrder, approved payment', () => {
     expect(Object.keys(payment)).not.toContain('cvv');
   });
 
-  it('creates an invoice billed to the delivery details, with its email still pending', async () => {
+  it('bills the customer, not the person who gets the parcel, with the email still pending', async () => {
     db.fillCart(CUSTOMER, SOCKS_LINE);
 
     await service.placeOrder(CUSTOMER, DELIVERY, CARD, SOCKS_REVIEWED);
@@ -257,8 +309,6 @@ describe('CheckoutService.placeOrder, approved payment', () => {
       expect.objectContaining({
         invoiceNumber: expect.stringMatching(/^INV-/),
         userId: CUSTOMER,
-        billedToName: DELIVERY.deliveryRecipient,
-        billedToAddress: DELIVERY.deliveryAddress,
         subtotal: 12,
         deliveryFee: 8,
         taxAmount: 0.96,
@@ -266,6 +316,34 @@ describe('CheckoutService.placeOrder, approved payment', () => {
         emailStatus: 'pending',
       }),
     ]);
+    const { billedToName, billedToAddress } = db.state.invoices[0] as {
+      billedToName: string;
+      billedToAddress: string;
+    };
+    // Requirement 17: who the invoice is billed to is not readable in the database.
+    expect(encryption.isEncrypted(billedToName)).toBe(true);
+    expect(encryption.isEncrypted(billedToAddress)).toBe(true);
+    expect(encryption.decrypt(billedToName)).toBe('Jamie Taylor');
+    expect(encryption.decrypt(billedToAddress)).toBe(
+      'Existing address, Istanbul',
+    );
+  });
+
+  it("does not fail or save someone else's address when the customer's own is missing", async () => {
+    db.state.profiles.set(CUSTOMER, { ...EXISTING_PROFILE, homeAddress: null });
+    db.fillCart(CUSTOMER, SOCKS_LINE);
+
+    await service.placeOrder(CUSTOMER, DELIVERY, CARD, SOCKS_REVIEWED);
+
+    const invoice = db.state.invoices[0] as {
+      billedToName: string;
+      billedToAddress: string;
+    };
+    expect(encryption.decrypt(invoice.billedToName)).toBe('Jamie Taylor');
+    expect(encryption.decrypt(invoice.billedToAddress)).toBe(
+      DELIVERY.deliveryAddress,
+    );
+    expect(db.state.profiles.get(CUSTOMER)!.homeAddress).toBeNull();
   });
 
   it('empties the customer cart', async () => {
@@ -298,7 +376,11 @@ describe('CheckoutService.placeOrder, approved payment', () => {
 
 describe('CheckoutService.placeOrder, refused orders change nothing', () => {
   it('requires the tax ID when there is none on file', async () => {
-    const profile = { taxIdEncrypted: null, homeAddress: null };
+    const profile = {
+      ...EXISTING_PROFILE,
+      taxIdEncrypted: null,
+      homeAddress: null,
+    };
     db.state.profiles.set(CUSTOMER, profile);
     db.fillCart(CUSTOMER, BOTH_LINES);
 
@@ -311,7 +393,11 @@ describe('CheckoutService.placeOrder, refused orders change nothing', () => {
   });
 
   it('rolls back the order and profile changes if saving the home address fails', async () => {
-    const profile = { taxIdEncrypted: null, homeAddress: null };
+    const profile = {
+      ...EXISTING_PROFILE,
+      taxIdEncrypted: null,
+      homeAddress: null,
+    };
     db.state.profiles.set(CUSTOMER, { ...profile });
     db.fillCart(CUSTOMER, BOTH_LINES);
     const update = db.tx.profile.updateMany.getMockImplementation()!;
@@ -319,7 +405,7 @@ describe('CheckoutService.placeOrder, refused orders change nothing', () => {
     db.tx.profile.updateMany.mockRejectedValueOnce(new Error('Write failed'));
 
     await expect(
-      service.placeOrder(CUSTOMER, DELIVERY, CARD, BOTH_REVIEWED, TAX_ID),
+      service.placeOrder(CUSTOMER, OWN_DELIVERY, CARD, BOTH_REVIEWED, TAX_ID),
     ).rejects.toThrow('Write failed');
 
     expectNothingWritten(BOTH_LINES);

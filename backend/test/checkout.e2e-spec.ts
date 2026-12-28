@@ -100,6 +100,7 @@ describe('checkout (e2e)', () => {
       { cardBrand: 'Visa', cardLast4: '4242' },
       input.reviewedCart,
       undefined,
+      undefined,
     );
     expect(sendInvoiceEmail).toHaveBeenCalledExactlyOnceWith(result.invoiceId);
     expect(sendInvoiceEmail.mock.invocationCallOrder[0]).toBeGreaterThan(
@@ -113,6 +114,21 @@ describe('checkout (e2e)', () => {
       .send({ ...input, taxId: '  TR-308  ' })
       .expect(201);
     expect(placeOrder.mock.calls[0]?.[4]).toBe('TR-308');
+  });
+
+  it('passes on the home address of the customer for a gift, and refuses a wrong one', async () => {
+    await post(customerToken)
+      .send({ ...input, homeAddress: '  Own address 5, Izmir  ' })
+      .expect(201);
+    expect(placeOrder.mock.calls[0]?.[5]).toBe('Own address 5, Izmir');
+
+    placeOrder.mockClear();
+    for (const homeAddress of [null, '   ', 'abc', 'x'.repeat(501)]) {
+      await post(customerToken)
+        .send({ ...input, homeAddress })
+        .expect(400);
+    }
+    expect(placeOrder).not.toHaveBeenCalled();
   });
 
   it.each([null, '   ', 'invalid/id'])(

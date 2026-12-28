@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { TaxIdRequiredException } from './checkout-errors.js';
 import { checkoutTotals, priceOrderItem } from './checkout-totals.js';
 import type { ReviewedCartDto } from './checkout.dto.js';
+import { isSameName } from './person-name.js';
 
 const CART_CHANGED = 'Your cart or prices have changed.';
 const UNAVAILABLE =
@@ -41,6 +42,7 @@ export class CheckoutService {
     card: ApprovedCard,
     reviewedCart: ReviewedCartDto,
     taxId?: string,
+    homeAddress?: string,
   ): Promise<CheckoutResponse> {
     const reference = randomBytes(8).toString('hex').toUpperCase();
     const orderNumber = `RLY-${reference}`;
@@ -58,12 +60,19 @@ export class CheckoutService {
           SELECT id FROM public.carts WHERE user_id = ${userId}::uuid FOR UPDATE`;
         const profile = await tx.profile.findUniqueOrThrow({
           where: { id: userId },
-          select: { taxIdEncrypted: true, homeAddress: true },
+          select: { taxIdEncrypted: true, homeAddress: true, fullName: true },
         });
         if (profile.taxIdEncrypted === null && taxId === undefined) {
           throw new TaxIdRequiredException();
         }
         if (!cart) throw new ConflictException('Your cart is empty.');
+        const savedAddress = profile.homeAddress?.trim();
+        // A gift goes to someone else's address: never save that one as the customer's own.
+        const ownAddress =
+          homeAddress ??
+          (isSameName(delivery.deliveryRecipient, profile.fullName)
+            ? delivery.deliveryAddress
+            : undefined);
 
         const cartItems = await tx.cartItem.findMany({
           where: { cartId: cart.id, product: { isActive: true } },
@@ -206,8 +215,12 @@ export class CheckoutService {
             invoiceNumber: `INV-${reference}`,
             orderId: order.id,
             userId,
-            billedToName: delivery.deliveryRecipient,
-            billedToAddress: delivery.deliveryAddress,
+            // The customer pays, also when the parcel goes to someone else. Requirement 17: an
+            // invoice is sensitive, so who it is billed to is encrypted.
+            billedToName: this.encryption.encrypt(profile.fullName),
+            billedToAddress: this.encryption.encrypt(
+              savedAddress || ownAddress || delivery.deliveryAddress,
+            ),
             subtotal: totals.subtotal,
             deliveryFee: totals.deliveryFee,
             taxAmount: totals.taxAmount,
@@ -229,10 +242,10 @@ export class CheckoutService {
             data: { taxIdEncrypted: this.encryption.encrypt(taxId) },
           });
         }
-        if (!profile.homeAddress?.trim()) {
+        if (!savedAddress && ownAddress) {
           await tx.profile.updateMany({
             where: { id: userId, homeAddress: profile.homeAddress },
-            data: { homeAddress: delivery.deliveryAddress },
+            data: { homeAddress: ownAddress },
           });
         }
 

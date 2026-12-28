@@ -1,6 +1,14 @@
 import { NotFoundException } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { makeInvoiceRecord } from '../../test/helpers/invoice-fixture.js';
+import { fakeConfig } from '../../test/helpers/test-env.js';
+import { FieldEncryptionService } from '../common/crypto/field-encryption.service.js';
 import { describeEmailError, InvoicesService } from './invoices.service.js';
+
+const encryption = new FieldEncryptionService(fakeConfig());
+const otherKey = new FieldEncryptionService(
+  fakeConfig({ FIELD_ENCRYPTION_KEY: randomBytes(32).toString('base64') }),
+);
 
 /** SCRUM-26. The email after payment, and what is written on the invoice about it. */
 describe('InvoicesService', () => {
@@ -39,10 +47,91 @@ describe('InvoicesService', () => {
     const service = new InvoicesService(
       prisma as never,
       mailer as never,
+      encryption,
       [0, 0, 0],
     );
     return { service, prisma, mailer };
   };
+
+  describe('the encrypted name and address', () => {
+    const lockedWith = (key: FieldEncryptionService) =>
+      makeInvoiceRecord({
+        billedToName: key.encrypt('Ayşe Yılmaz'),
+        billedToAddress: key.encrypt('Moda Caddesi 12, Kadıköy'),
+      });
+    const listed = (customerName: string) => ({
+      id: '7',
+      invoiceNumber: 'INV-2026-000007',
+      issuedAt: new Date('2026-11-24T10:30:00Z'),
+      orderNumber: 'RLY-2026-000042',
+      customerName,
+      total: '236.52',
+      currency: 'USD',
+    });
+    const withList = (rows: unknown[]) => {
+      const made = setup();
+      Object.assign(made.prisma, {
+        $queryRaw: vi.fn().mockResolvedValue(rows),
+      });
+      return made.service;
+    };
+
+    it('are readable again on the invoice and in the email', async () => {
+      const { service, mailer } = setup({ record: lockedWith(encryption) });
+
+      const invoice = await service.getForUser('customer-1', 7n);
+      await service.sendInvoiceEmail(7n);
+
+      const billedTo = {
+        name: 'Ayşe Yılmaz',
+        email: 'jamie@rally.store',
+        address: 'Moda Caddesi 12, Kadıköy',
+      };
+      expect(invoice.billedTo).toEqual(billedTo);
+      expect(mailer.send.mock.calls[0][0].billedTo).toEqual(billedTo);
+    });
+
+    it('still open for an invoice saved before the encryption', async () => {
+      const { service } = setup();
+
+      const { billedTo } = await service.getForUser('customer-1', 7n);
+
+      expect(billedTo.name).toBe('Jamie Taylor');
+      expect(billedTo.address).toBe('123 Fast Lane, Istanbul');
+    });
+
+    it('never show or email the scrambled text when the key is wrong', async () => {
+      const { service, prisma, mailer } = setup({
+        record: lockedWith(otherKey),
+      });
+
+      await expect(service.getForUser('customer-1', 7n)).rejects.toThrow(
+        'This invoice cannot be opened right now.',
+      );
+      await service.sendInvoiceEmail(7n);
+
+      expect(mailer.send).not.toHaveBeenCalled();
+      expect(prisma.invoice.update.mock.calls[0][0].data.emailStatus).toBe(
+        'failed',
+      );
+    });
+
+    it("are readable in the managers' list, where one bad row does not hide the others", async () => {
+      const service = withList([
+        listed(encryption.encrypt('Ayşe Yılmaz')),
+        listed('Jamie Taylor'),
+        listed(otherKey.encrypt('Somebody')),
+      ]);
+
+      const rows = await service.listForManagers('2026-11-24', '2026-11-24');
+
+      expect(rows.map(({ customerName }) => customerName)).toEqual([
+        'Ayşe Yılmaz',
+        'Jamie Taylor',
+        'Name not available',
+      ]);
+    });
+  });
 
   describe('sendInvoiceEmail', () => {
     it("writes email_status 'sent' and emailed_at when the email goes out", async () => {

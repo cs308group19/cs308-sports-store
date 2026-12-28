@@ -14,6 +14,7 @@ import { cardDigits, formatCardNumber, formatExpiry } from "../../utils/cardForm
 import { cartTotals } from "../../utils/cartTotals";
 import { checkoutValidationError } from "../../utils/checkoutValidation";
 import { money } from "../../utils/format";
+import { needsOwnAddress } from "../../utils/personName";
 
 /** How long the "Paid" check mark shows before the invoice opens. */
 const PAID_PAUSE_MS = 900;
@@ -39,6 +40,8 @@ export function Checkout({
   const { refreshUser } = useAuth();
   // SCRUM-124. The tax ID is asked for only while the profile has none (normally the first order).
   const [askTaxId, setAskTaxId] = useState(!customer.taxId?.trim());
+  const [recipient, setRecipient] = useState(customer.name);
+  const askHomeAddress = needsOwnAddress(customer, recipient);
   const [submitting, setSubmitting] = useState(false);
   const [paid, setPaid] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +83,7 @@ export function Checkout({
       expiry: field("expiry"),
       cvv: field("cvv"),
       ...(askTaxId ? { taxId: field("taxId") } : {}),
+      ...(askHomeAddress ? { homeAddress: field("homeAddress") } : {}),
     };
     const invalid = checkoutValidationError(input);
     setError(invalid);
@@ -200,15 +204,33 @@ export function Checkout({
           <h2>Delivery address</h2>
           <label>
             Recipient name
-            <input name="deliveryRecipient" required maxLength={120} defaultValue={customer.name} />
+            <input
+              name="deliveryRecipient"
+              required
+              maxLength={120}
+              value={recipient}
+              onChange={(e) => setRecipient(e.currentTarget.value)}
+            />
           </label>
           <label>
             Full delivery address
             <textarea name="deliveryAddress" required maxLength={500} rows={3} defaultValue={customer.homeAddress ?? ""} />
           </label>
+          {(askTaxId || askHomeAddress) && <h2>Billing details</h2>}
+          {askHomeAddress && (
+            <>
+              <label>
+                Your home address
+                <textarea name="homeAddress" required minLength={5} maxLength={500} rows={3} />
+              </label>
+              <small className="field-hint">
+                The invoice is billed to you, not to the person who gets the parcel. We save this
+                address to your profile.
+              </small>
+            </>
+          )}
           {askTaxId && (
             <>
-              <h2>Billing details</h2>
               <label>
                 Tax ID
                 <input

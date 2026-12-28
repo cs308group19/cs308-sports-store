@@ -128,7 +128,8 @@ export interface DemoSale {
  * With Casey's five items (one unit each of NK-AF1-WHT, VN-SLIP-BLK, NK-SCK3-MIX, PM-SUED-RED
  * and GY-GLV-BLK), the units sold end as: PM-BTL-RED 7, NK-AF1-WHT 6, AD-3STR-BLK 5,
  * GY-MAT-SET2 4, NK-EGOLI-WHT 3, AD-CAP-BLU 2 and 1 for the rest. All are delivered,
- * four to twenty-one days old, and none is the sold-out product.
+ * four to nineteen days old, except one of Morgan's: forty days, too old to be returned. None is
+ * the sold-out product.
  */
 export const DEMO_SALES: readonly DemoSale[] = [
   {

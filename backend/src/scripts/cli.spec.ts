@@ -1,4 +1,8 @@
-import { parseSetRoleArgs, UsageError } from './cli.js';
+import {
+  parseEncryptInvoicesArgs,
+  parseSetRoleArgs,
+  UsageError,
+} from './cli.js';
 
 describe('parseSetRoleArgs', () => {
   it('parses an email and a role, normalizing the email', () => {
@@ -39,4 +43,18 @@ describe('parseSetRoleArgs', () => {
       /valid email/,
     );
   });
+});
+
+describe('parseEncryptInvoicesArgs', () => {
+  it('changes nothing unless --apply is given', () => {
+    expect(parseEncryptInvoicesArgs([])).toEqual({ apply: false });
+    expect(parseEncryptInvoicesArgs(['--apply'])).toEqual({ apply: true });
+  });
+
+  it.each([[['apply']], [['--aply']], [['--apply', '--apply']]])(
+    'refuses %j',
+    (args) => {
+      expect(() => parseEncryptInvoicesArgs(args)).toThrow(UsageError);
+    },
+  );
 });
