@@ -80,7 +80,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 72,
     warrantyStatus: 'active',
     warrantyTerm: '24 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Nike Türkiye',
   },
   {
     sku: 'RLY-RUN-002',
@@ -96,7 +96,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 9,
     warrantyStatus: 'not_applicable',
     warrantyTerm: 'No warranty',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Puma Türkiye',
   },
   {
     sku: 'RLY-RUN-003',
@@ -113,7 +113,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 84,
     warrantyStatus: 'active',
     warrantyTerm: '24 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Adidas Türkiye',
   },
   {
     sku: 'RLY-RUN-004',
@@ -181,7 +181,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 66,
     warrantyStatus: 'active',
     warrantyTerm: '12 months',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Nike Türkiye',
   },
   {
     sku: 'RLY-BSK-002',
@@ -197,7 +197,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 18,
     warrantyStatus: 'active',
     warrantyTerm: '6 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Spalding Türkiye',
   },
   {
     sku: 'RLY-BSK-003',
@@ -213,7 +213,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 19,
     warrantyStatus: 'active',
     warrantyTerm: '6 months',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Spalding Türkiye',
   },
   {
     sku: 'RLY-BSK-004',
@@ -276,7 +276,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 15,
     warrantyStatus: 'active',
     warrantyTerm: '12 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Puma Türkiye',
   },
   {
     sku: 'RLY-FTB-002',
@@ -293,7 +293,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 51,
     warrantyStatus: 'active',
     warrantyTerm: '12 months',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Adidas Türkiye',
   },
   {
     sku: 'RLY-FTB-003',
@@ -388,7 +388,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     price: 16,
     discountRate: 0,
     cost: 10,
-    warrantyStatus: 'expired',
+    warrantyStatus: 'active',
     warrantyTerm: '6 months',
     distributor: 'Peak Performance Ltd.',
   },
@@ -455,7 +455,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 29,
     warrantyStatus: 'active',
     warrantyTerm: '12 months',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'REP Fitness Türkiye',
   },
   {
     sku: 'RLY-SNK-001',
@@ -472,7 +472,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 48,
     warrantyStatus: 'active',
     warrantyTerm: '24 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Converse Türkiye',
   },
   {
     sku: 'RLY-SNK-002',
@@ -571,7 +571,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 8,
     warrantyStatus: 'not_applicable',
     warrantyTerm: 'No warranty',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Puma Türkiye',
   },
   {
     sku: 'RLY-ACC-002',
@@ -587,7 +587,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 41,
     warrantyStatus: 'active',
     warrantyTerm: '24 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Adidas Türkiye',
   },
   {
     sku: 'RLY-ACC-003',
@@ -602,7 +602,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 26,
     warrantyStatus: 'not_applicable',
     warrantyTerm: 'No warranty',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Wilson Türkiye',
   },
   {
     sku: 'RLY-ACC-004',
