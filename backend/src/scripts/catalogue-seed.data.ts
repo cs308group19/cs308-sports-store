@@ -388,7 +388,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     price: 16,
     discountRate: 0,
     cost: 10,
-    warrantyStatus: 'expired',
+    warrantyStatus: 'active',
     warrantyTerm: '6 months',
     distributor: 'Peak Performance Ltd.',
   },
