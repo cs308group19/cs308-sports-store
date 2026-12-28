@@ -3557,16 +3557,16 @@ void test('the demo seed fills a database once and changes nothing the second ti
   const state = async () => ({
     orders: (
       await sql(
-        'SELECT status, delivery_fee, total_amount FROM public.orders WHERE user_id = $1 ORDER BY id',
+        'SELECT id, status, delivery_fee, total_amount, created_at, delivered_at FROM public.orders WHERE user_id = $1 ORDER BY id',
         [casey],
       )
     ).rows,
     deliveries: (
       await sql(
-        `SELECT d.status FROM public.deliveries d WHERE d.customer_id = $1 ORDER BY d.id`,
+        `SELECT order_id, status, delivered_at FROM public.deliveries WHERE customer_id = $1 ORDER BY id`,
         [casey],
       )
-    ).rows.map((row) => row.status),
+    ).rows,
     reviews: (
       await sql(
         `SELECT comment_status, rating FROM public.reviews WHERE user_id = $1 ORDER BY id`,
@@ -3599,9 +3599,11 @@ void test('the demo seed fills a database once and changes nothing the second ti
     ).n,
   });
 
+  const seedStartedAt = Date.now();
   const first = await demo.seedDemoData(tools, casey);
+  const seedFinishedAt = Date.now();
   assert.deepEqual(first, {
-    ordersCreated: 3,
+    ordersCreated: 4,
     ordersAlreadyThere: false,
     soldOut: demo.SOLD_OUT_MODEL,
   });
@@ -3610,12 +3612,12 @@ void test('the demo seed fills a database once and changes nothing the second ti
     afterFirst.orders
       .map((row) => row.status)
       .sort((a, b) => a.localeCompare(b)),
-    ['delivered', 'in_transit', 'processing'],
+    ['delivered', 'delivered', 'in_transit', 'processing'],
   );
-  // One delivery row per product: 1 + 2 + 2, in every status.
+  // One delivery row per product: 1 + 2 + 2 + 1, in every status.
   assert.deepEqual(
-    [...afterFirst.deliveries].sort((a, b) => a.localeCompare(b)),
-    ['delivered', 'delivered', 'in_transit', 'in_transit', 'processing'],
+    afterFirst.deliveries.map(({ status }) => status).sort((a, b) => a.localeCompare(b)),
+    ['delivered', 'delivered', 'delivered', 'in_transit', 'in_transit', 'processing'],
   );
   assert.deepEqual(
     afterFirst.reviews.map((row) => row.comment_status),
@@ -3623,7 +3625,7 @@ void test('the demo seed fills a database once and changes nothing the second ti
   );
   assert.deepEqual(
     [afterFirst.invoices, afterFirst.payments, afterFirst.cart],
-    [3, 3, 0],
+    [4, 4, 0],
   );
   assert.equal(
     afterFirst.stock.find((row) => row.model === demo.SOLD_OUT_MODEL)
@@ -3634,6 +3636,41 @@ void test('the demo seed fills a database once and changes nothing the second ti
     afterFirst.stock.find((row) => row.model === 'NK-AF1-WHT').stock_quantity,
     9,
   );
+  assert.equal(
+    afterFirst.stock.find((row) => row.model === 'PM-CAP-WHT').stock_quantity,
+    9,
+  );
+  const oldOrder = await one(
+    `SELECT o.id, o.created_at, o.delivered_at, oi.id AS item_id, p.processed_at, i.issued_at
+       FROM public.orders o
+       JOIN public.order_items oi ON oi.order_id = o.id
+       JOIN public.payments p ON p.order_id = o.id
+       JOIN public.invoices i ON i.order_id = o.id
+      WHERE o.user_id = $1 AND oi.product_model = 'PM-CAP-WHT'`,
+    [casey],
+  );
+  const fortyDays = 40 * 24 * 60 * 60 * 1000;
+  assert.ok(oldOrder.created_at.getTime() >= seedStartedAt - fortyDays);
+  assert.ok(oldOrder.created_at.getTime() <= seedFinishedAt - fortyDays);
+  assert.deepEqual(oldOrder.processed_at, oldOrder.created_at);
+  assert.deepEqual(oldOrder.issued_at, oldOrder.created_at);
+  const oldDelivery = afterFirst.deliveries.find((row) => row.order_id === oldOrder.id);
+  assert.equal(oldDelivery.status, 'delivered');
+  assert.deepEqual(oldDelivery.delivered_at, oldOrder.delivered_at);
+  assert.ok(oldOrder.delivered_at.getTime() >= seedStartedAt);
+
+  const buyer = { authorization: `Bearer ${await tokenFor(casey)}` };
+  const history = await orderHistory(buyer);
+  const expired = history.find(({ id }) => String(id) === oldOrder.id);
+  assert.equal(expired.status, 'delivered');
+  assert.equal(expired.items[0].returnableQuantity, 0);
+  const recent = history.find(
+    ({ id, status }) => String(id) !== oldOrder.id && status === 'delivered',
+  );
+  assert.ok(recent.items.every(({ returnableQuantity }) => returnableQuantity === 1));
+  const late = await askReturn(buyer, oldOrder.id, [[oldOrder.item_id, 1]]).expect(409);
+  assert.match(late.body.message, /^Returns for this order closed on /);
+
   const pending = await one(
     `SELECT comment FROM public.reviews WHERE user_id = $1 AND comment_status = 'pending'`,
     [casey],
