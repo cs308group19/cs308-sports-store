@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SalesReport } from "../../services/salesAnalyticsApi";
-import { RevenueChart, tooltipPosition } from "./RevenueChart";
+import { hidesOnLeave, pointerChartX, RevenueChart, tooltipPosition } from "./RevenueChart";
 import {
   chartDays,
   chartScale,
@@ -161,5 +161,52 @@ describe("tooltipPosition", () => {
     const left = tooltipPosition(170, 330);
     expect(left).toBeGreaterThanOrEqual(0);
     expect(left + 200).toBeLessThanOrEqual(330);
+  });
+});
+
+/** PR #90 review: the four bugs Rayen and Baran found. */
+describe("review regressions", () => {
+  it("handles 200,000 values without spreading them into Math.min or Math.max", () => {
+    const values = Array.from({ length: 200_000 }, (_, index) => (index % 7) * 10 - 20);
+    const ticks = valueTicks(values);
+    expect(ticks[0]).toBeLessThanOrEqual(-20);
+    expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(40);
+  });
+
+  it("draws a range that starts in 1900 without crashing", () => {
+    const days = chartDays({ from: "1900-01-01", to: "2024-03-01", days: [] });
+    expect(days).toHaveLength(45_351);
+    expect(() => chartScale(days, frame)).not.toThrow();
+    expect(() => renderToStaticMarkup(createElement(RevenueChart, { report: { ...report, from: "1900-01-01", to: "2024-03-01" } }))).not.toThrow();
+  });
+
+  it("never repeats an amount on the axis, even for a $0.01 day", () => {
+    expect(valueTicks([0, 0.01])).toEqual([0, 0.01]);
+    const ticks = valueTicks([0, 0.03, 0.02]);
+    expect(new Set(ticks).size).toBe(ticks.length);
+    expect(ticks.every((tick) => Number.isInteger(Math.round(tick * 1e6) / 1e4))).toBe(true);
+  });
+
+  it("reads the pointer in chart units when a phone shows the chart scaled down", () => {
+    // Drawn 280 wide, shown 240 wide: the right edge of the box is x = 280 in the chart.
+    expect(pointerChartX(10 + 240, { left: 10, width: 240 }, 280)).toBe(280);
+    expect(pointerChartX(10, { left: 10, width: 240 }, 280)).toBe(0);
+    expect(pointerChartX(50, { left: 10, width: 0 }, 280)).toBe(0);
+  });
+
+  it("picks the last day when the last point is touched on a 320 px phone", () => {
+    const days = chartDays({ from: "2024-02-01", to: "2024-03-01", days: [] });
+    const narrow = { width: 280, height: 280, left: 60, right: 16, top: 14, bottom: 34 };
+    const scale = chartScale(days, narrow);
+    // The last point sits at x = 264 in the chart; on a 240 px wide box that is 264 * 240 / 280.
+    const shownAt = 10 + (264 * 240) / 280;
+    const index = nearestDay(pointerChartX(shownAt, { left: 10, width: 240 }, 280), days.length, scale);
+    expect(days[index].date).toBe("2024-03-01");
+  });
+
+  it("keeps a tapped day shown when the finger lifts, and hides it when a mouse leaves", () => {
+    expect(hidesOnLeave("mouse")).toBe(true);
+    expect(hidesOnLeave("touch")).toBe(false);
+    expect(hidesOnLeave("pen")).toBe(false);
   });
 });
