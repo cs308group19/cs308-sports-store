@@ -455,7 +455,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 29,
     warrantyStatus: 'active',
     warrantyTerm: '12 months',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'REP Fitness Türkiye',
   },
   {
     sku: 'RLY-SNK-001',
@@ -472,7 +472,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 48,
     warrantyStatus: 'active',
     warrantyTerm: '24 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Converse Türkiye',
   },
   {
     sku: 'RLY-SNK-002',
@@ -602,7 +602,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 26,
     warrantyStatus: 'not_applicable',
     warrantyTerm: 'No warranty',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Wilson Türkiye',
   },
   {
     sku: 'RLY-ACC-004',
