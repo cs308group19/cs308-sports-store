@@ -80,7 +80,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 72,
     warrantyStatus: 'active',
     warrantyTerm: '24 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Nike Türkiye',
   },
   {
     sku: 'RLY-RUN-002',
@@ -181,7 +181,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 66,
     warrantyStatus: 'active',
     warrantyTerm: '12 months',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Nike Türkiye',
   },
   {
     sku: 'RLY-BSK-002',
