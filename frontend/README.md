@@ -59,7 +59,7 @@ frontend/
 
 ## Current state
 
-- Customer and live-support flows are wired to the backend API; unfinished Sales Manager pages (`Pricing`, `Refunds`) render `PlannedPage`.
+- Every page that shows store data uses the backend API.
 - Live support (the Rally panel and the support desk) uses only the backend. See [Live support](#live-support).
 - Log in and sign up are real: Supabase Auth keeps the session, and the backend decides the role.
 - Everyone who signs up is a **customer**. Staff roles are assigned by the backend (`npm run user:set-role`), never from the browser.
