@@ -37,19 +37,42 @@ export const DISCOUNT_NOTIFICATIONS_PATH = "/notifications";
 export const ORDERS_PATH = "/orders";
 export const RETURNS_PATH = "/returns";
 
-/** The customer pages with an address of their own (the other views use "/"). */
+/**
+ * The pages with an address of their own, so a reload, Back and a shared link open the same page.
+ * Home, the invoice and the review form use "/"; a product has productPath, guides and support
+ * requests have their own files in utils/.
+ */
 const OWN_PATHS: Partial<Record<View, string>> = {
   "discount-notifications": DISCOUNT_NOTIFICATIONS_PATH,
   orders: ORDERS_PATH,
   returns: RETURNS_PATH,
+  shop: "/shop",
+  cart: "/cart",
+  checkout: "/checkout",
+  wishlist: "/wishlist",
+  profile: "/profile",
+  "pm-deliveries": "/staff/deliveries",
+  "pm-reviews": "/staff/reviews",
+  "pm-products": "/staff/products",
+  "pm-invoices": "/staff/product-invoices",
+  "sales-analytics": "/staff/overview",
+  "sales-pricing": "/staff/pricing",
+  "sales-invoices": "/staff/invoices",
+  "sales-refunds": "/staff/refunds",
+  support: "/staff/support",
 };
 
-/** The address of /notifications, /orders or /returns, or null for a view without one. */
+/** One product page, so it can be reloaded, bookmarked and shared. */
+export const productPath = (id: number | string) => `/products/${id}`;
+export const productIdOf = (pathname: string) =>
+  /^\/products\/([1-9]\d{0,18})$/.exec(pathname)?.[1] ?? null;
+
+/** The address of a page in OWN_PATHS, or null for a view without one. */
 export function ownPath(view: View): string | null {
   return OWN_PATHS[view] ?? null;
 }
 
-/** The view of /notifications, /orders or /returns, or null. */
+/** The view of an address in OWN_PATHS, or null. */
 function viewOfPath(pathname: string): View | null {
   const found = Object.entries(OWN_PATHS).find(([, path]) => path === pathname);
   return found ? (found[0] as View) : null;
@@ -97,10 +120,16 @@ export const staffViews = new Set<View>([
   "support",
 ]);
 
-export function customerLoginDestination(returnTo: View): View {
+function customerLoginDestination(returnTo: View): View {
   // Entering the login page clears the invoice selection. The customer can reopen it from orders.
   if (returnTo === "invoice") return "orders";
   return returnTo === "login" || staffViews.has(returnTo) ? "home" : returnTo;
+}
+
+/** The page after signing in: the one they came from if their role can use it, else their first page. */
+export function loginDestination(role: Role, returnTo: View): View {
+  if (role === "Customer") return customerLoginDestination(returnTo);
+  return roleNav[role].some(([, view]) => view === returnTo) ? returnTo : roleDefaults[role];
 }
 
 export function replaceSignedInLogin(
@@ -110,9 +139,7 @@ export function replaceSignedInLogin(
 ): View | null {
   if (!role || window.location.pathname !== "/auth") return null;
 
-  const destination = role === "Customer"
-    ? customerLoginDestination(returnTo)
-    : roleNav[role].some(([, view]) => view === returnTo) ? returnTo : roleDefaults[role];
+  const destination = loginDestination(role, returnTo);
   const path = destination === "support-request"
     ? supportPath(requestId)
     : destination === "support-requests"
@@ -124,7 +151,7 @@ export function replaceSignedInLogin(
 
 /**
  * The page an address opens: the login page, a support page (SCRUM-116), a guide (SCRUM-134),
- * /notifications, /orders, /returns or home. An unknown guide opens home.
+ * a product, a page of OWN_PATHS or home. An unknown address opens home.
  */
 export function pageOf(
   location: Pick<Location, "pathname" | "search">,
@@ -135,6 +162,7 @@ export function pageOf(
   }
   const guide = parseGuidePath(location.pathname);
   if (guide) return { view: "guide", support: null, guide };
+  if (productIdOf(location.pathname)) return { view: "product", support: null, guide: null };
   const own = viewOfPath(location.pathname);
   if (own) return { view: own, support: null, guide: null };
   return { view: location.pathname === "/auth" ? "login" : "home", support: null, guide: null };

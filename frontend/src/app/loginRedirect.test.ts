@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import App from "../App";
 import type { SessionUser } from "../auth/types";
 import type { Role } from "../types/models";
-import { type View, replaceSignedInLogin, roleDefaults, roleNav } from "./navigation";
+import { type View, ownPath, replaceSignedInLogin, roleDefaults, roleNav } from "./navigation";
 
 const auth = vi.hoisted(() => ({ user: null as SessionUser | null, loading: false }));
 const mount = vi.hoisted(() => ({ effects: null as EffectCallback[] | null }));
@@ -101,7 +101,7 @@ it.each<Role>(["Product Manager", "Sales Manager", "Support Agent"])(
 
     expect(markup).toContain(`aria-current="page">${label}</button>`);
     expect(markup).not.toContain("Welcome back");
-    expect(location.pathname).toBe("/");
+    expect(location.pathname).toBe(ownPath(roleDefaults[role]));
     expect(history.replaceState).toHaveBeenCalledOnce();
     expect(history.pushState).not.toHaveBeenCalled();
   },

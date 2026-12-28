@@ -63,14 +63,17 @@ There is no router library. `App.tsx` keeps one piece of state, `view`, and draw
 - `pageOf(location)` turns an address into a page when the app starts or on Back:
   `/auth` opens `"login"`, `/support/requests` opens `"support-requests"`,
   `/support/requests/<id>` opens `"support-request"` (see `utils/supportRoutes.ts`), `/guides/<slug>` opens `"guide"`
-  (an unknown slug opens home), `/notifications`, `/orders` and `/returns` open
-  `"discount-notifications"`, `"orders"` and `"returns"` (`ownPath(view)` gives these addresses
-  back), and anything else opens `"home"`.
+  (an unknown slug opens home), `/products/<id>` opens `"product"`, the addresses in `OWN_PATHS`
+  open their page (`/shop`, `/cart`, `/checkout`, `/orders`, `/staff/deliveries`...; `ownPath(view)`
+  gives the address back), and anything else opens `"home"`. The invoice and the review form have no
+  address of their own and stay at `/`.
 - `navigate(next)` in `App.tsx` changes the page. It sends guests to the login page first for
   checkout, orders, returns, the profile and staff pages, pushes the new address with
   `window.history.pushState`, and scrolls to the top.
-- A guest who opens `/orders` or `/returns` directly is sent to the login page once, when the
-  session has loaded, and comes back to that page after signing in (`returnTo`).
+- Opening an address is checked once the session has loaded. A guest who opens `/checkout`,
+  `/orders`, `/returns`, `/profile` or a staff page signs in first and comes back to it
+  (`returnTo`). A customer who opens a staff page lands on home. Staff who open a page that is not
+  in their menu land on their dashboard.
 
 ```
  address (/guides/first-running-shoe)
@@ -87,13 +90,15 @@ There is no router library. `App.tsx` keeps one piece of state, `view`, and draw
 ```
 
 **Back and Forward.** A `popstate` listener in `App.tsx` reads the address again with `pageOf()`.
-Shop and product pages also keep their search or product id in `history.state`, so Back reopens
-the same search.
+The shop also keeps its search in `history.state`, so Back reopens the same search, and the
+invoice keeps its number there.
 
-**Why the restore-session effect runs once.** After a reload, a signed-in staff member should land
-on their dashboard. The effect guarded by `restoredSession` (a `useRef`) does that one time, when
-`loading` turns false. If it ran on every change, a staff member could never leave their default
-page. An emailed support link (`"support-request"`) is left alone.
+**Why the restore-session effect checks the address once.** After a reload, a signed-in staff
+member stays on a page of their own menu, and lands on their dashboard from any other page. The
+effect guarded by `restoredSession` (a `useRef`) does that one time, when `loading` turns false. If
+it did so on every change, a staff member could never open a page outside their menu, such as the
+store. Later it only acts when Back opens an invoice or a page of another role. An emailed support
+link (`"support-request"`) is left alone.
 
 ## 4. Talking to the server
 
@@ -187,7 +192,8 @@ Worked example: the Guides page (SCRUM-134), one guide at `/guides/<slug>`.
 1. **Name the page.** Add a member to `View` in `app/navigation.ts` (`| "guide"`).
 2. **Decide who sees it.** A menu entry goes in `roleNav`. A staff page also goes in `staffViews`.
    Guides are public, so neither was needed.
-3. **Give it an address (only if it needs one).** Add a parser and a path builder in `utils/`
+3. **Give it an address.** A page without a number or name in its address needs one line in
+   `OWN_PATHS` (`app/navigation.ts`). Otherwise add a parser and a path builder in `utils/`
    (`utils/guideRoutes.ts`: `parseGuidePath`, `guidePath`), then use the parser in `pageOf()`.
    Without this, the page is at `/` and a reload opens home.
 4. **Open it.** In `App.tsx`, call `navigate("your-view")`, or write an opener when it needs extra
