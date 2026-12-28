@@ -74,6 +74,25 @@ export function Profile({
     }
   };
 
+  const identityDetails = (
+    <>
+      <div>
+        <dt>Full name</dt>
+        <dd>{details.name}</dd>
+      </div>
+      <div>
+        <dt>Email</dt>
+        <dd>{details.email}</dd>
+      </div>
+      {isCustomer && (
+        <div>
+          <dt>Customer ID</dt>
+          <dd>{user.id}</dd>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div className="page narrow">
       <div className="page-heading">
@@ -86,16 +105,7 @@ export function Profile({
         </div>
         {editing ? (
           <form className="profile-edit" onSubmit={save} aria-busy={saving}>
-            <dl className="profile-details">
-              <div>
-                <dt>Full name</dt>
-                <dd>{details.name}</dd>
-              </div>
-              <div>
-                <dt>Email</dt>
-                <dd>{details.email}</dd>
-              </div>
-            </dl>
+            <dl className="profile-details">{identityDetails}</dl>
             <label>
               Tax ID
               <input
@@ -138,14 +148,7 @@ export function Profile({
         ) : (
           <>
             <dl className="profile-details">
-              <div>
-                <dt>Full name</dt>
-                <dd>{details.name}</dd>
-              </div>
-              <div>
-                <dt>Email</dt>
-                <dd>{details.email}</dd>
-              </div>
+              {identityDetails}
               <div>
                 <dt>Tax ID</dt>
                 <dd className={detailClass(user.taxId)}>{details.taxId}</dd>

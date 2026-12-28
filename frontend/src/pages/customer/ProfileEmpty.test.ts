@@ -44,3 +44,33 @@ describe("SCRUM-132 compact empty profile details", () => {
     expect(detailClass(null)).toBe("missing");
   });
 });
+
+describe("customer ID on the signed-in profile", () => {
+  const firstId = "ac31a389-bb35-48fa-b3a6-1a87307560a4";
+  const secondId = "a12c14a6-4d66-4640-be69-c7cf886243e3";
+
+  it("shows the full customer ID separately from the tax ID", () => {
+    const html = render({ ...user, id: firstId, taxId: "TR-1234567890" });
+
+    expect(html).toContain(`<dt>Customer ID</dt><dd>${firstId}</dd>`);
+    expect(html).toContain("<dt>Tax ID</dt><dd>TR-1234567890</dd>");
+  });
+
+  it("uses the current account after switching users", () => {
+    expect(render({ ...user, id: firstId })).toContain(firstId);
+
+    const html = render({ ...user, id: secondId });
+    expect(html).toContain(`<dt>Customer ID</dt><dd>${secondId}</dd>`);
+    expect(html).not.toContain(firstId);
+  });
+
+  it.each(["Product Manager", "Sales Manager", "Support Agent"] as const)(
+    "omits the customer ID for a %s",
+    (role) => {
+      const html = render({ ...user, id: firstId, role });
+
+      expect(html).not.toContain("Customer ID");
+      expect(html).not.toContain(firstId);
+    },
+  );
+});
