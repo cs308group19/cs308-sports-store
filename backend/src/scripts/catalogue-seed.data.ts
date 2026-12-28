@@ -197,7 +197,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 18,
     warrantyStatus: 'active',
     warrantyTerm: '6 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Spalding Türkiye',
   },
   {
     sku: 'RLY-BSK-003',
@@ -213,7 +213,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 19,
     warrantyStatus: 'active',
     warrantyTerm: '6 months',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Spalding Türkiye',
   },
   {
     sku: 'RLY-BSK-004',
