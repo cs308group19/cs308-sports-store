@@ -715,10 +715,17 @@ void test('registration defers profile details to a successful first order and l
   assert.equal(stillMissing.taxIdEncrypted, null);
   assert.equal(stillMissing.homeAddress, null);
 
-  const first = await checkout(account, reviewedCart, { taxId }).expect(201);
+  // A gift without an own address: the order works, and the other person's address is not saved.
+  const gift = await checkout(account, reviewedCart, { taxId }).expect(201);
+  assert.equal((await profile()).homeAddress, null);
+  await waitForInvoiceEmail(gift.body.invoiceId);
+  await cartAdd(account, product);
+
+  const homeAddress = 'Own address 5, Izmir';
+  const first = await checkout(account, await reviewedCartFor(account), { homeAddress }).expect(201);
   const saved = await me().expect(200);
   assert.equal(saved.body.taxId, taxId);
-  assert.equal(saved.body.homeAddress, checkoutInput.deliveryAddress);
+  assert.equal(saved.body.homeAddress, homeAddress);
   assert.equal(encryption.decrypt((await profile()).taxIdEncrypted), taxId);
   await waitForInvoiceEmail(first.body.invoiceId);
 
@@ -790,8 +797,11 @@ void test('checkout commits product and address snapshots, payment, deliveries a
     .get(`/api/me/invoices/${invoiceId}`)
     .set('Authorization', `Bearer ${await tokenFor(account.id)}`)
     .expect(200);
-  assert.equal(shown.body.billedTo.name, checkoutInput.deliveryRecipient);
-  assert.equal(shown.body.billedTo.address, checkoutInput.deliveryAddress);
+  // The customer who pays, not the person who gets the parcel.
+  assert.equal(shown.body.billedTo.name, 'Checkout Customer');
+  assert.equal(shown.body.billedTo.address, 'Original profile address, Istanbul');
+  assert.equal(shown.body.deliverTo.recipient, checkoutInput.deliveryRecipient);
+  assert.equal(shown.body.deliverTo.address, checkoutInput.deliveryAddress);
   assert.equal(invoice.subtotal, order.subtotal);
   assert.equal(invoice.tax_amount, order.tax_amount);
   assert.equal(invoice.delivery_fee, order.delivery_fee);

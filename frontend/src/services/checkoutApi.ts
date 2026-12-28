@@ -13,6 +13,8 @@ export interface CheckoutInput {
    * the profile; later orders leave it out.
    */
   taxId?: string;
+  /** The customer's own address. Sent only for a gift while the profile has no home address. */
+  homeAddress?: string;
 }
 
 /** The backend's answer when an order needs a tax ID that the profile does not have. */

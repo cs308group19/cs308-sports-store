@@ -1,4 +1,4 @@
-import { taxIdProblem } from "../auth/profileFields";
+import { homeAddressProblem, taxIdProblem } from "../auth/profileFields";
 import type { CheckoutInput } from "../services/checkoutApi";
 
 const expiryMonth = new Intl.DateTimeFormat("en-GB", {
@@ -39,6 +39,11 @@ export function checkoutValidationError(input: CheckoutInput, now = new Date()):
   // SCRUM-124. Only checked when the form asks for it (the customer has no tax ID on file).
   if (input.taxId !== undefined) {
     const problem = taxIdProblem(input.taxId);
+    if (problem) return problem;
+  }
+  // Only checked for a gift, while the customer has no home address on file.
+  if (input.homeAddress !== undefined) {
+    const problem = homeAddressProblem(input.homeAddress);
     if (problem) return problem;
   }
   if (!/\p{L}/u.test(input.cardholderName) || input.cardholderName.length > 120) {

@@ -20,7 +20,10 @@ export interface FakeProduct {
   isActive: boolean;
 }
 
-type ProfileDetails = Pick<Profile, 'taxIdEncrypted' | 'homeAddress'>;
+type ProfileDetails = Pick<
+  Profile,
+  'fullName' | 'taxIdEncrypted' | 'homeAddress'
+>;
 
 interface State {
   products: FakeProduct[];

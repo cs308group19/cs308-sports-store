@@ -49,3 +49,11 @@ describe("checkout tax ID", () => {
     expect(checkoutValidationError({ ...input, taxId }, now)).toBe(message);
   });
 });
+
+describe("checkout home address", () => {
+  it("is checked only when the form asks for it", () => {
+    expect(checkoutValidationError({ ...input, homeAddress: "123 Fast Lane, Istanbul" }, now)).toBeNull();
+    expect(checkoutValidationError({ ...input, homeAddress: "" }, now)).toBe("Enter your home address.");
+    expect(checkoutValidationError({ ...input, homeAddress: "abc" }, now)).toBe("A home address is 5 to 500 characters long.");
+  });
+});
