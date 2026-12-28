@@ -49,6 +49,7 @@ const axisAmount = new Intl.NumberFormat("en-US", {
 /** Width used before the chart is measured (and in tests, which have no layout). */
 export const DEFAULT_CHART_WIDTH = 720;
 const CHART_HEIGHT = 280;
+const MIN_CHART_WIDTH = 200;
 /** Below this width the line-end labels are dropped and the legend alone names the lines. */
 const END_LABEL_MIN_WIDTH = 520;
 /** Matches .sales-tooltip's width in analytics.css. */
@@ -59,6 +60,23 @@ const TOOLTIP_GAP = 12;
  * Left edge of the tooltip: beside the crosshair, on the side with room, never past the chart's
  * edges (a narrow phone chart has room on neither side, so it is pinned inside).
  */
+/**
+ * The x of a pointer in the chart's own coordinates. On a phone narrower than the chart's minimum
+ * width the SVG is scaled down, so screen pixels and chart units differ (PR #90 review).
+ */
+export function pointerChartX(clientX: number, box: { left: number; width: number }, chartWidth: number): number {
+  if (box.width <= 0) return 0;
+  return ((clientX - box.left) * chartWidth) / box.width;
+}
+
+/**
+ * A finger that lifts also "leaves" the chart. Only a mouse leaving hides the tooltip, so the day
+ * that was tapped stays shown (PR #90 review).
+ */
+export function hidesOnLeave(pointerType: string): boolean {
+  return pointerType === "mouse";
+}
+
 export function tooltipPosition(x: number, chartWidth: number): number {
   const right = x + TOOLTIP_GAP;
   const left = x - TOOLTIP_GAP - TOOLTIP_WIDTH;
@@ -74,14 +92,17 @@ export function tooltipPosition(x: number, chartWidth: number): number {
 export function RevenueChart({ report }: { report: SalesReport }) {
   const days = useMemo(() => chartDays(report), [report]);
   const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(DEFAULT_CHART_WIDTH);
+  /** Width of the box the chart sits in, in screen pixels. */
+  const [available, setAvailable] = useState(DEFAULT_CHART_WIDTH);
+  /** Width the chart is drawn at; below 200 px it is drawn at 200 and scaled down to fit. */
+  const width = Math.max(MIN_CHART_WIDTH, available);
   const [active, setActive] = useState<number | null>(null);
 
   useLayoutEffect(() => {
     const element = box.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
-      setWidth(Math.max(280, Math.round(entry.contentRect.width)));
+      setAvailable(Math.round(entry.contentRect.width) || DEFAULT_CHART_WIDTH);
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -109,7 +130,7 @@ export function RevenueChart({ report }: { report: SalesReport }) {
 
   function point(event: PointerEvent<SVGSVGElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
-    setActive(nearestDay(event.clientX - rect.left, days.length, scale));
+    setActive(nearestDay(pointerChartX(event.clientX, rect, width), days.length, scale));
   }
 
   function step(event: KeyboardEvent<SVGSVGElement>) {
@@ -151,7 +172,9 @@ export function RevenueChart({ report }: { report: SalesReport }) {
           )} to ${salesDate(report.to)}. Use the arrow keys to read each day. Exact values are also in the daily amounts table.`}
           onPointerMove={point}
           onPointerDown={point}
-          onPointerLeave={() => setActive(null)}
+          onPointerLeave={(event) => {
+            if (hidesOnLeave(event.pointerType)) setActive(null);
+          }}
           onKeyDown={step}
           onFocus={() => setActive((current) => current ?? last)}
           onBlur={() => setActive(null)}
@@ -225,7 +248,10 @@ export function RevenueChart({ report }: { report: SalesReport }) {
         {shown !== null && (
           <div
             className="sales-tooltip"
-            style={{ left: `${tooltipPosition(tooltipLeft, width)}px` }}
+            style={{
+              // Screen pixels: the crosshair's x scaled like the chart, kept inside the box.
+              left: `${tooltipPosition((tooltipLeft * Math.min(available, width)) / width, Math.min(available, width))}px`,
+            }}
             role="status"
             aria-live="polite"
           >
