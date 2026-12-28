@@ -68,16 +68,19 @@ function niceStep(span: number, count: number): number {
  * them, so a loss (negative profit) sits visibly under the zero line.
  */
 export function valueTicks(values: readonly number[], count = 4): number[] {
-  const finite = values.filter(Number.isFinite);
-  const low = Math.min(0, ...finite);
-  const high = Math.max(0, ...finite);
+  // reduce, not Math.min(...values): a range of many years has over 100,000 values, more than
+  // a function call can take as arguments (PR #90 review).
+  const low = values.reduce((min, value) => (Number.isFinite(value) && value < min ? value : min), 0);
+  const high = values.reduce((max, value) => (Number.isFinite(value) && value > max ? value : max), 0);
   if (low === high) return [0, 1];
-  const step = niceStep(high - low, count);
+  // Amounts are whole cents, so a step below one cent would print the same amount twice.
+  const step = Math.max(0.01, niceStep(high - low, count));
   const first = Math.floor(low / step) * step;
   const last = Math.ceil(high / step) * step;
   const ticks: number[] = [];
   for (let tick = first; tick <= last + step / 2; tick += step) {
-    ticks.push(Math.round(tick * 100) / 100);
+    const cents = Math.round(tick * 100) / 100;
+    if (ticks[ticks.length - 1] !== cents) ticks.push(cents);
   }
   return ticks;
 }
