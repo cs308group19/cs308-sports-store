@@ -6,6 +6,8 @@ export interface DeliveryRow {
   deliveryNumber: string;
   orderId: number | string;
   orderNumber: string;
+  /** The order's invoice, if issued. Its BIGINT ID always travels as text. */
+  invoice: { id: string; invoiceNumber: string } | null;
   customerId: string;
   /** Profile.fullName and Profile.email of the customer; null when the profile is missing. */
   customerName: string | null;
@@ -14,6 +16,8 @@ export interface DeliveryRow {
   productName: string;
   quantity: number;
   totalPrice: number;
+  /** The recipient saved on the order at checkout. */
+  deliveryRecipient: string;
   deliveryAddress: string;
   status: OrderStatus;
   isCompleted: boolean;

@@ -39,7 +39,10 @@ function profileOnNextRead() {
 
 describe('DeliveriesService.list', () => {
   it('shows each row with its order number, customer, product name and numbers', async () => {
-    db.addOrder([TWO_ITEMS[0]], { orderNumber: 'RLY-000042' });
+    db.addOrder([TWO_ITEMS[0]], {
+      orderNumber: 'RLY-000042',
+      recipient: 'Alara Yilmaz',
+    });
     profileOnNextList();
 
     const [row] = await service.list();
@@ -49,6 +52,7 @@ describe('DeliveriesService.list', () => {
       deliveryNumber: 'DLV-000001',
       orderId: 1,
       orderNumber: 'RLY-000042',
+      invoice: null,
       customerId: 'customer-1',
       customerName: 'Ayse Yilmaz',
       customerEmail: 'ayse@example.com',
@@ -56,6 +60,7 @@ describe('DeliveriesService.list', () => {
       productName: 'AeroStride Pro',
       quantity: 2,
       totalPrice: 254.4,
+      deliveryRecipient: 'Alara Yilmaz',
       deliveryAddress: '123 Fast Lane, Istanbul',
       status: 'processing',
       isCompleted: false,
@@ -74,6 +79,13 @@ describe('DeliveriesService.list', () => {
     ];
     expect(args.select.customer).toEqual({
       select: { fullName: true, email: true },
+    });
+    expect(args.select.order).toEqual({
+      select: {
+        orderNumber: true,
+        deliveryRecipient: true,
+        invoice: { select: { id: true, invoiceNumber: true } },
+      },
     });
   });
 

@@ -16,8 +16,8 @@ import {
 } from './delivery.rules.js';
 
 /**
- * What the list needs from a delivery, with its order number, product name and the customer's
- * name and email. Only those two profile fields are read: never the tax ID or home address.
+ * What the list needs from a delivery, including the order's recipient and invoice reference.
+ * Only the customer's name and email are read from the profile.
  */
 export const deliverySelect = {
   id: true,
@@ -32,7 +32,13 @@ export const deliverySelect = {
   isCompleted: true,
   deliveredAt: true,
   createdAt: true,
-  order: { select: { orderNumber: true } },
+  order: {
+    select: {
+      orderNumber: true,
+      deliveryRecipient: true,
+      invoice: { select: { id: true, invoiceNumber: true } },
+    },
+  },
   product: { select: { name: true } },
   customer: { select: { fullName: true, email: true } },
 } as const;
@@ -50,18 +56,26 @@ type DeliveryRecord = {
   isCompleted: boolean;
   deliveredAt: Date | null;
   createdAt: Date;
-  order: { orderNumber: string };
+  order: {
+    orderNumber: string;
+    deliveryRecipient: string;
+    invoice: { id: bigint; invoiceNumber: string } | null;
+  };
   product: { name: string };
   /** The customer's profile; a row without one shows no name or email instead of failing. */
   customer?: { fullName: string; email: string } | null;
 };
 
 export function toDeliveryRow(record: DeliveryRecord): DeliveryRow {
+  const { invoice } = record.order;
   return {
     id: catalogueId(record.id),
     deliveryNumber: record.deliveryNumber,
     orderId: catalogueId(record.orderId),
     orderNumber: record.order.orderNumber,
+    invoice: invoice
+      ? { id: invoice.id.toString(), invoiceNumber: invoice.invoiceNumber }
+      : null,
     customerId: record.customerId,
     customerName: record.customer?.fullName ?? null,
     customerEmail: record.customer?.email ?? null,
@@ -69,6 +83,7 @@ export function toDeliveryRow(record: DeliveryRecord): DeliveryRow {
     productName: record.product.name,
     quantity: record.quantity,
     totalPrice: toNumber(record.totalPrice),
+    deliveryRecipient: record.order.deliveryRecipient,
     deliveryAddress: record.deliveryAddress,
     status: record.status,
     isCompleted: record.isCompleted,

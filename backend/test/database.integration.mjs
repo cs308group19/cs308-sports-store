@@ -61,6 +61,7 @@ async function insertProduct(fields) {
     stock_quantity: 10,
     discount_rate: '0',
     popularity: 0,
+    category_id: category,
     ...fields,
   };
   const { id } = await one(
@@ -75,7 +76,7 @@ async function insertProduct(fields) {
       `MODEL-${row.name}`,
       `SN-${row.name}`,
       row.description,
-      category,
+      row.category_id,
       row.stock_quantity,
       row.price,
       row.discount_rate,
@@ -1549,6 +1550,7 @@ void test('a product manager lists deliveries and moves them forward; the order 
       ['Trail Runner', 'processing', 70],
     ],
   );
+  assert.deepEqual(mine.map((row) => row.invoice), [null, null]);
 
   const before = await orderRow();
   await patch(deliveries[0], 'in_transit').expect(200);
@@ -3837,6 +3839,97 @@ async function downloadedInvoiceText(download) {
     )
     .join('\n');
 }
+
+void test('each delivery opens its own order invoice and keeps the saved shipping details', async () => {
+  const buyer = await checkoutCustomer();
+  const manager = await supportUser('product_manager');
+  const { id: categoryId } = await one(
+    "INSERT INTO public.categories (name, slug) VALUES ('Delivery invoice products', 'delivery-invoice-products') RETURNING id",
+  );
+  const fixtures = [
+    {
+      deliveryRecipient: 'Sam Rivers',
+      deliveryAddress: '12 First Street, Istanbul',
+      products: ['Delivery invoice racket', 'Delivery invoice shoes'],
+    },
+    {
+      deliveryRecipient: 'Jo Morgan',
+      deliveryAddress: '34 Second Street, Istanbul',
+      products: ['Delivery invoice ball'],
+    },
+  ];
+  const placed = [];
+  for (const fixture of fixtures) {
+    const { products, ...shipping } = fixture;
+    for (const product of products) {
+      const productId = await checkoutProduct(product, { category_id: categoryId });
+      await cartAdd(buyer, productId);
+    }
+    const { body: order } = await checkout(
+      buyer,
+      await reviewedCartFor(buyer),
+      shipping,
+    ).expect(201);
+    await waitForInvoiceEmail(order.invoiceId);
+    const { body: invoice } = await server()
+      .get(`/api/me/invoices/${order.invoiceId}`)
+      .set('Authorization', buyer.authorization)
+      .expect(200);
+    placed.push({ ...fixture, order, invoice });
+  }
+
+  const list = async () =>
+    (await server().get('/api/staff/deliveries')
+      .set('Authorization', manager.authorization)
+      .expect(200)).body;
+  const rows = await list();
+  const firstDelivery = rows.find((row) => String(row.orderId) === placed[0].order.orderId);
+  assert.ok(firstDelivery?.invoice);
+  const restrictedPdf = `/api/staff/invoices/${firstDelivery.invoice.id}/pdf`;
+  await server().get(restrictedPdf).expect(401);
+  await server().get(restrictedPdf).set('Authorization', buyer.authorization).expect(403);
+
+  for (const { order, invoice, products, deliveryRecipient, deliveryAddress } of placed) {
+    const orderRows = rows.filter((row) => String(row.orderId) === order.orderId);
+    assert.deepEqual(orderRows.map((row) => row.productName).sort(), [...products].sort());
+    for (const row of orderRows) {
+      assert.equal(row.customerId, buyer.id);
+      assert.equal(row.customerName, 'Checkout Customer');
+      assert.equal(row.deliveryRecipient, deliveryRecipient);
+      assert.equal(row.deliveryAddress, deliveryAddress);
+      assert.deepEqual(row.invoice, { id: order.invoiceId, invoiceNumber: invoice.invoiceNumber });
+    }
+    // Starting from a single delivery row, the PDF still contains all lines of its order.
+    const pdf = await downloadedInvoiceText(
+      server()
+        .get(`/api/staff/invoices/${orderRows[0].invoice.id}/pdf`)
+        .set('Authorization', manager.authorization),
+    );
+    assert.ok(pdf.includes(invoice.invoiceNumber));
+    assert.ok(pdf.includes(order.orderNumber));
+    for (const product of fixtures.flatMap((fixture) => fixture.products)) {
+      assert.equal(pdf.includes(product), products.includes(product), product);
+    }
+  }
+
+  await prisma.profile.update({
+    where: { id: buyer.id },
+    data: { fullName: 'Updated Buyer Name', homeAddress: 'Changed profile address' },
+  });
+  const { DeliveriesService } = await import('../dist/deliveries/deliveries.service.js');
+  const { delivery: updated } = await app
+    .get(DeliveriesService, { strict: false })
+    .updateStatus(BigInt(firstDelivery.id), 'in_transit');
+  const refreshed = (await list()).find((row) => row.id === firstDelivery.id);
+  for (const row of [updated, refreshed]) {
+    assert.ok(row);
+    assert.equal(row.customerName, 'Updated Buyer Name');
+    assert.equal(row.deliveryRecipient, firstDelivery.deliveryRecipient);
+    assert.equal(row.deliveryAddress, firstDelivery.deliveryAddress);
+    assert.equal(row.status, 'in_transit');
+    assert.deepEqual(row.invoice, firstDelivery.invoice);
+  }
+});
 
 void test('a wishlist sale stays private and preserves its checkout, invoice and reporting totals', async () => {
   const buyer = await checkoutCustomer();

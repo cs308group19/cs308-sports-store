@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from "../lib/api";
+import type { StaffInvoiceSummary } from "../types/invoice";
 
 export type DeliveryStatus = "processing" | "in_transit" | "delivered" | "cancelled";
 
@@ -8,6 +9,7 @@ export interface Delivery {
   deliveryNumber: string;
   orderId: number | string;
   orderNumber: string;
+  invoice?: Pick<StaffInvoiceSummary, "id" | "invoiceNumber"> | null;
   customerId: string;
   /** The customer's profile name and email (SCRUM-127); null when the profile is missing. */
   customerName?: string | null;
@@ -16,6 +18,8 @@ export interface Delivery {
   productName: string;
   quantity: number;
   totalPrice: number;
+  /** The checkout recipient, if supplied by this API version. */
+  deliveryRecipient?: string | null;
   deliveryAddress: string;
   status: DeliveryStatus;
   isCompleted: boolean;
