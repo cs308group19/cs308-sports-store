@@ -257,8 +257,6 @@ describe('CheckoutService.placeOrder, approved payment', () => {
       expect.objectContaining({
         invoiceNumber: expect.stringMatching(/^INV-/),
         userId: CUSTOMER,
-        billedToName: DELIVERY.deliveryRecipient,
-        billedToAddress: DELIVERY.deliveryAddress,
         subtotal: 12,
         deliveryFee: 8,
         taxAmount: 0.96,
@@ -266,6 +264,15 @@ describe('CheckoutService.placeOrder, approved payment', () => {
         emailStatus: 'pending',
       }),
     ]);
+    const { billedToName, billedToAddress } = db.state.invoices[0] as {
+      billedToName: string;
+      billedToAddress: string;
+    };
+    // Requirement 17: who the invoice is billed to is not readable in the database.
+    expect(encryption.isEncrypted(billedToName)).toBe(true);
+    expect(encryption.isEncrypted(billedToAddress)).toBe(true);
+    expect(encryption.decrypt(billedToName)).toBe(DELIVERY.deliveryRecipient);
+    expect(encryption.decrypt(billedToAddress)).toBe(DELIVERY.deliveryAddress);
   });
 
   it('empties the customer cart', async () => {

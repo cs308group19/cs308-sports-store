@@ -182,8 +182,9 @@ export class CheckoutService {
             invoiceNumber: `INV-${reference}`,
             orderId: order.id,
             userId,
-            billedToName: delivery.deliveryRecipient,
-            billedToAddress: delivery.deliveryAddress,
+            // Requirement 17: an invoice is sensitive, so who it is billed to is encrypted.
+            billedToName: this.encryption.encrypt(delivery.deliveryRecipient),
+            billedToAddress: this.encryption.encrypt(delivery.deliveryAddress),
             subtotal: totals.subtotal,
             deliveryFee: totals.deliveryFee,
             taxAmount: totals.taxAmount,

@@ -1,10 +1,12 @@
 import {
   Inject,
   Injectable,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { FieldEncryptionService } from '../common/crypto/field-encryption.service.js';
 import { type DecimalLike, toNumber } from '../common/money.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { invoiceDateRange } from './invoice-date-range.js';
@@ -15,6 +17,9 @@ import { buildInvoicePdf, invoicePdfFilename } from './invoice.pdf.js';
 import type { InvoiceResponse, StaffInvoiceSummary } from './invoice.types.js';
 
 const NOT_FOUND = 'Invoice not found.';
+const NOT_READABLE = 'This invoice cannot be opened right now.';
+/** Shown in the managers' list for an invoice that this server's key cannot open. */
+const NAME_NOT_READABLE = 'Name not available';
 const MAX_EMAIL_ERROR_LENGTH = 500;
 const EMAIL_STATUS_WRITE_DELAYS_MS = [0, 100, 300];
 const STALE_PENDING_MIN_AGE_MS = 2 * 60 * 1000;
@@ -106,6 +111,8 @@ export class InvoicesService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(InvoiceMailer) private readonly mailer: InvoiceMailer,
+    @Inject(FieldEncryptionService)
+    private readonly encryption: FieldEncryptionService,
     @Optional()
     @Inject(INVOICE_RETRY_DELAYS)
     private readonly retryDelays: readonly number[] = DEFAULT_INVOICE_RETRY_DELAYS,
@@ -124,7 +131,42 @@ export class InvoicesService {
       include: invoiceInclude,
     });
     if (!record) throw new NotFoundException(NOT_FOUND);
-    return toInvoiceResponse(record as InvoiceRecord);
+    return this.open(record as InvoiceRecord);
+  }
+
+  /**
+   * The saved rows as the invoice the page, the PDF and the email use. The name and the address
+   * it is billed to are encrypted in the database.
+   */
+  private open(record: InvoiceRecord): InvoiceResponse {
+    let billedToName: string;
+    let billedToAddress: string;
+    try {
+      billedToName = this.encryption.decryptIfEncrypted(record.billedToName);
+      billedToAddress = this.encryption.decryptIfEncrypted(
+        record.billedToAddress,
+      );
+    } catch {
+      this.logUnreadable(record.id);
+      throw new InternalServerErrorException(NOT_READABLE);
+    }
+    return toInvoiceResponse({ ...record, billedToName, billedToAddress });
+  }
+
+  private logUnreadable(id: bigint | string) {
+    this.logger.error(
+      `Could not decrypt invoice ${id}. Is FIELD_ENCRYPTION_KEY correct?`,
+    );
+  }
+
+  /** One invoice that cannot be opened must not hide all the others from the managers. */
+  private listName(id: string, saved: string): string {
+    try {
+      return this.encryption.decryptIfEncrypted(saved);
+    } catch {
+      this.logUnreadable(id);
+      return NAME_NOT_READABLE;
+    }
   }
 
   /**
@@ -169,6 +211,7 @@ export class InvoicesService {
     `;
     return invoices.map(({ issuedAt, total, ...invoice }) => ({
       ...invoice,
+      customerName: this.listName(invoice.id, invoice.customerName),
       issuedAt: issuedAt.toISOString(),
       total: toNumber(total),
     }));
@@ -186,7 +229,7 @@ export class InvoicesService {
       }),
     ]);
     if (!record) throw new NotFoundException(NOT_FOUND);
-    return this.makePdf(toInvoiceResponse(record as InvoiceRecord));
+    return this.makePdf(this.open(record as InvoiceRecord));
   }
 
   private async makePdf(invoice: InvoiceResponse) {
@@ -214,7 +257,7 @@ export class InvoicesService {
           this.logger.warn(`Invoice ${id} not found, no email sent.`);
           return;
         }
-        const invoice = toInvoiceResponse(record as InvoiceRecord);
+        const invoice = this.open(record as InvoiceRecord);
         if (!invoice.billedTo.email) {
           throw new Error('The customer has no email address.');
         }

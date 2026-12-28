@@ -4,10 +4,12 @@ import request from 'supertest';
 import { makeInvoiceRecord } from './helpers/invoice-fixture.js';
 import { createTestJwt } from './helpers/jwt.js';
 import { makeProfile } from './helpers/profile.js';
+import { fakeConfig } from './helpers/test-env.js';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
 import { JWKS } from '../src/auth/jwks.js';
 import { UserRole } from '../src/auth/roles.js';
+import { FieldEncryptionService } from '../src/common/crypto/field-encryption.service.js';
 import { MAIL_TRANSPORT } from '../src/mail/mail.transport.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js';
@@ -19,6 +21,12 @@ import { SupabaseAdminService } from '../src/supabase/supabase-admin.service.js'
 describe('Invoices (e2e)', () => {
   let app: INestApplication;
   let sign: Awaited<ReturnType<typeof createTestJwt>>['sign'];
+  // The same key as the app under test, see vitest.config.e2e.ts.
+  const encryption = new FieldEncryptionService(
+    fakeConfig({
+      FIELD_ENCRYPTION_KEY: process.env.FIELD_ENCRYPTION_KEY ?? '',
+    }),
+  );
   const OWNER = 'customer-1';
   const OTHER = 'customer-2';
   const SALES = 'sales-manager';
@@ -34,7 +42,14 @@ describe('Invoices (e2e)', () => {
 
   /** The invoice table: each invoice with the customer who owns it. */
   const invoices = [
-    { userId: OWNER, record: makeInvoiceRecord() },
+    {
+      userId: OWNER,
+      // The way checkout saves it: the name and the address are encrypted.
+      record: makeInvoiceRecord({
+        billedToName: encryption.encrypt('Jamie Taylor'),
+        billedToAddress: encryption.encrypt('123 Fast Lane, Istanbul'),
+      }),
+    },
     ...(
       [
         [8n, '2026-11-23T20:59:59.999Z'],

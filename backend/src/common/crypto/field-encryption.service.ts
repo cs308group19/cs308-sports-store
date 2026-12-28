@@ -6,9 +6,13 @@ import type { Env } from '../../config/env.js';
 const VERSION = 'v1';
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
+/** The exact shape encrypt() writes: 12 bytes of IV, 16 bytes of tag, then the data. */
+const ENCRYPTED =
+  /^v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:[A-Za-z0-9+/]*={0,2}$/;
 
 /**
- * Application-level encryption for sensitive columns (the customer tax ID).
+ * Application-level encryption for sensitive columns (the customer tax ID, and the name and
+ * address on an invoice).
  * AES-256-GCM with a random IV per value. Stored as "v1:<iv>:<tag>:<ciphertext>" (base64 parts),
  * so a database leak alone does not reveal the plaintext.
  */
@@ -42,6 +46,15 @@ export class FieldEncryptionService {
       tag.toString('base64'),
       data.toString('base64'),
     ].join(':');
+  }
+
+  isEncrypted(value: string): boolean {
+    return ENCRYPTED.test(value);
+  }
+
+  /** For columns that also hold older rows, saved before they were encrypted. */
+  decryptIfEncrypted(value: string): string {
+    return this.isEncrypted(value) ? this.decrypt(value) : value;
   }
 
   decrypt(payload: string): string {

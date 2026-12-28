@@ -58,6 +58,23 @@ describe('FieldEncryptionService', () => {
     expect(() => service.decrypt('v2:a:b:c')).toThrow(/format/);
   });
 
+  it.each(['', 'a', 'Ayşe Yılmaz', 'x'.repeat(500)])(
+    'recognises its own output for "%s"',
+    (value) => {
+      const saved = service.encrypt(value);
+      expect(service.isEncrypted(saved)).toBe(true);
+      expect(service.decryptIfEncrypted(saved)).toBe(value);
+    },
+  );
+
+  it.each(['Jamie Taylor', 'v1: Moda Street', 'v1:a:b:c', ''])(
+    'leaves "%s", saved before encryption, as it is',
+    (value) => {
+      expect(service.isEncrypted(value)).toBe(false);
+      expect(service.decryptIfEncrypted(value)).toBe(value);
+    },
+  );
+
   it('refuses a key that is not 32 bytes', () => {
     expect(
       () =>

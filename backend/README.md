@@ -20,6 +20,7 @@ NestJS API for the CS308 online store (Team 19). It verifies Supabase logins, en
 3. **Every other request**: `SupabaseJwtGuard` checks the token's signature against the project's public keys (JWKS), plus issuer, audience and expiry. It then loads the user's row from `profiles`. The **role is read from the database on every request**, so a role change applies immediately; the `user_role` claim inside the token is only a hint for the UI.
 4. **Roles**: `@Roles(UserRole.sales_manager)` on a route lets only that role in (403 otherwise). Routes without it need any signed-in user. `@Public()` opens a route to guests (used by `/auth/register` and `/health`).
 5. **Tax IDs** are encrypted with AES-256-GCM (`FIELD_ENCRYPTION_KEY`) before they are stored, and the database refuses a value that is not in the encrypted format.
+6. **Invoices**: the name and address an invoice is billed to are encrypted the same way when checkout saves them. The invoice page, the PDF, the email and the managers' list decrypt them. They are encrypted and not hashed, because a hash cannot be turned back into the text of the invoice. Rows saved before this change stay readable until `npm run invoices:encrypt -- --apply` has run on that database.
 
 ## Setup
 
@@ -37,7 +38,7 @@ npm run start:dev      # http://localhost:3000/api
 | `SUPABASE_URL` | Supabase dashboard → Project Settings → API |
 | `SUPABASE_SECRET_KEY` | same page, the **secret** key (`sb_secret_…`). Backend only, never in the frontend |
 | `DATABASE_URL` | Dashboard → Connect → **Session pooler** string (works over IPv4), with the database password filled in |
-| `FIELD_ENCRYPTION_KEY` | `openssl rand -base64 32`. Share it with the team through a safe channel; if it is lost, stored tax IDs cannot be read |
+| `FIELD_ENCRYPTION_KEY` | `openssl rand -base64 32`. Share it with the team through a safe channel and use the same key on every computer that uses the same database; with another key, or if it is lost, stored tax IDs and invoices cannot be read |
 | `TRUST_PROXY` | Optional. Leave empty locally. When the API runs behind a reverse proxy or load balancer, set the number of proxy hops (usually `1`); otherwise every client shares the proxy's IP and one rate limit. `true` is refused because it would let clients fake their IP |
 | `SUPABASE_JWT_SECRET` | Optional, legacy only. See step 4 below |
 | `GEMINI_API_KEY` | Optional. A key from [Google AI Studio](https://aistudio.google.com/apikey) for Rally. Backend only: never in the frontend, never committed |
@@ -440,6 +441,7 @@ Roles: `customer`, `product_manager`, `sales_manager`, `support_agent`. `set-rol
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:e2e` | End-to-end tests against a fake Supabase (no network, no database) |
 | `npm run test:database` | The backend against a real local PostgreSQL with every migration applied; needs an empty `rally_test_*` database in `RALLY_DATABASE_TEST_URL` (see [database guide](../supabase/README.md)) |
+| `npm run invoices:encrypt` | Counts the invoices whose name and address are still readable in the database. With `-- --apply` it encrypts them. Back up the database first, and make sure everybody runs this version or a newer one. It refuses to run with a key that does not open the data already there |
 | `npm run lint` | oxlint |
 | `npm run build` | Compiles to `dist/` |
 
