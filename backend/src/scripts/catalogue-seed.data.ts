@@ -113,7 +113,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 84,
     warrantyStatus: 'active',
     warrantyTerm: '24 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Adidas Türkiye',
   },
   {
     sku: 'RLY-RUN-004',
@@ -293,7 +293,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 51,
     warrantyStatus: 'active',
     warrantyTerm: '12 months',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Adidas Türkiye',
   },
   {
     sku: 'RLY-FTB-003',
@@ -587,7 +587,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 41,
     warrantyStatus: 'active',
     warrantyTerm: '24 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Adidas Türkiye',
   },
   {
     sku: 'RLY-ACC-003',
