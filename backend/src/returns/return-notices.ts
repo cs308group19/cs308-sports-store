@@ -1,4 +1,5 @@
 import { formatCents } from '../common/money.js';
+import { productLabel } from '../common/product-label.js';
 
 /**
  * SCRUM-45 and SCRUM-46. The notifications about a return request (the emails are built in
@@ -36,6 +37,8 @@ export function approvalTitle(returnNumber: string): string {
 /** One returned line in cents, for the approval text. */
 export interface RefundedLine {
   productName: string;
+  /** The size bought; left out when the order line has none. */
+  size?: string;
   quantity: number;
   unitPricePaidCents: number;
   refundCents: number;
@@ -54,7 +57,7 @@ export function approvalText(
   const total = lines.reduce((sum, line) => sum + line.refundCents, 0);
   const rows = lines.map((line) => {
     const priceCents = line.unitPricePaidCents * line.quantity;
-    return `- ${line.productName}: ${line.quantity} × ${formatCents(line.unitPricePaidCents)} = ${formatCents(priceCents)}, tax share ${formatCents(line.refundCents - priceCents)}, refunded ${formatCents(line.refundCents)}`;
+    return `- ${productLabel(line)}: ${line.quantity} × ${formatCents(line.unitPricePaidCents)} = ${formatCents(priceCents)}, tax share ${formatCents(line.refundCents - priceCents)}, refunded ${formatCents(line.refundCents)}`;
   });
   return [
     `Your return ${returnNumber} for order ${orderNumber} was received and the refund is approved.`,

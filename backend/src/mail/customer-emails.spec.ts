@@ -106,6 +106,44 @@ describe('customer emails', () => {
     ]);
   });
 
+  it('names the size of each line, and only the product when a line has none', () => {
+    const labels = (email: ReturnType<typeof customerEmail>) =>
+      email.blocks
+        .find(({ title }) => title === 'BREAKDOWN')!
+        .rows.map(({ label }) => label)
+        .filter((label) => label.includes('×'));
+    const expected = [
+      'Court shoe (size 41) × 1',
+      'Court shoe (size 42) × 1',
+      'Court shoe × 1',
+    ];
+    const shoes = [{ size: '41' }, { size: '42' }, {}].map((size) => ({
+      productName: 'Court shoe',
+      ...size,
+      quantity: 1,
+    }));
+    expect(
+      labels(
+        cancelEmail({
+          ...cancel,
+          items: shoes.map((shoe) => ({ ...shoe, lineTotal: '50.00' })),
+        }),
+      ),
+    ).toEqual(expected);
+    expect(
+      labels(
+        refundEmail({
+          ...refund,
+          items: shoes.map((shoe) => ({
+            ...shoe,
+            unitPricePaid: '50.00',
+            refundAmount: '54.00',
+          })),
+        }),
+      ),
+    ).toEqual(expected);
+  });
+
   it('promises no refund and says no payment was taken when none was ever taken', () => {
     const email = cancelEmail({
       ...cancel,

@@ -8,6 +8,8 @@ export interface ReturnItemView {
   orderItemId: string;
   productId: string;
   productName: string;
+  /** The size bought; missing for a one-size product or an order from before sizes. */
+  size?: string;
   quantity: number;
   unitPricePaid: number;
   /** unitPricePaid × quantity. */

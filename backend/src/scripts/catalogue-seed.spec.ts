@@ -7,7 +7,11 @@ import {
 } from '../catalogue/catalogue.rules.js';
 import { applyDiscount } from '../common/money.js';
 import { seedCatalogue, type CatalogueSeedClient } from './catalogue-seed.js';
-import { SEED_CATEGORIES, SEED_PRODUCTS } from './catalogue-seed.data.js';
+import {
+  SEED_CATEGORIES,
+  SEED_PRODUCTS,
+  seedSizes,
+} from './catalogue-seed.data.js';
 
 describe('demo catalogue data', () => {
   it('only contains products that pass the catalogue rules', () => {
@@ -45,6 +49,39 @@ describe('demo catalogue data', () => {
   it('includes out-of-stock and discounted products for the demo', () => {
     expect(SEED_PRODUCTS.some((p) => p.stock === 0)).toBe(true);
     expect(SEED_PRODUCTS.some((p) => p.discountRate > 0)).toBe(true);
+  });
+
+  it('seeds shoes and clothing by size without changing their total inventory', () => {
+    for (const product of SEED_PRODUCTS) {
+      const sizes = seedSizes(product);
+      if (/\b(shoes?|boots?)\b/i.test(product.name)) {
+        expect(
+          sizes.map(({ size }) => Number(size)),
+          product.name,
+        ).toContain(40);
+      } else if (/\bsocks\b/i.test(product.name)) {
+        expect(sizes.map(({ size }) => size)).toEqual([
+          'XS',
+          'S',
+          'M',
+          'L',
+          'XL',
+        ]);
+      } else {
+        expect(sizes, product.name).toEqual([]);
+        continue;
+      }
+
+      expect(sizes.reduce((stock, size) => stock + size.stockQuantity, 0)).toBe(
+        product.stock,
+      );
+      expect(
+        sizes.every(
+          ({ stockQuantity }) =>
+            Number.isInteger(stockQuantity) && stockQuantity >= 0,
+        ),
+      ).toBe(true);
+    }
   });
 
   it('has a shop photo for every product, named after its model', () => {

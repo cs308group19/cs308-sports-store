@@ -4,6 +4,7 @@ import { CatalogueMediaService } from './catalogue-media.service.js';
 import { ProductDetailController } from './product-detail.controller.js';
 import { ProductDetailService } from './product-detail.service.js';
 import { ProductListController } from './product-list.controller.js';
+import { ProductStockController } from './product-stock.controller.js';
 import { ProductListService } from './product-list.service.js';
 
 /** Customer-facing catalogue (SCRUM-13/14) and product-manager catalogue media endpoints. */
@@ -12,6 +13,7 @@ import { ProductListService } from './product-list.service.js';
     ProductListController,
     ProductDetailController,
     CatalogueMediaController,
+    ProductStockController,
   ],
   providers: [ProductListService, ProductDetailService, CatalogueMediaService],
   exports: [ProductListService, ProductDetailService, CatalogueMediaService],

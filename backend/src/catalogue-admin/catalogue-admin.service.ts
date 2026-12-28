@@ -13,6 +13,8 @@ import {
 import { catalogueId, parseId } from '../common/id.js';
 import { roundToCents, toNumber } from '../common/money.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { toProductSizes } from '../products/product-detail.mapper.js';
+import { PRODUCT_SIZES_SELECT } from '../products/product.select.js';
 import { minimumStockFor, slugFromCategoryName } from './catalogue-admin.rules.js';
 import type {
   CreateCategoryDto,
@@ -35,6 +37,7 @@ const staffProductSelect = {
   price: true,
   cost: true,
   stockQuantity: true,
+  variants: PRODUCT_SIZES_SELECT,
   warrantyStatus: true,
   warrantyTerm: true,
   distributor: true,
@@ -54,6 +57,7 @@ type StaffProductRow = {
   price: { toString(): string };
   cost: { toString(): string } | null;
   stockQuantity: number;
+  variants?: { id: bigint; size: string | null; stockQuantity: number }[];
   warrantyStatus: StaffProduct['warrantyStatus'];
   warrantyTerm: string;
   distributor: string;
@@ -62,6 +66,7 @@ type StaffProductRow = {
 };
 
 export function toStaffProduct(row: StaffProductRow): StaffProduct {
+  const sizes = toProductSizes(row.variants);
   return {
     id: catalogueId(row.id),
     sku: row.sku,
@@ -74,6 +79,7 @@ export function toStaffProduct(row: StaffProductRow): StaffProduct {
     price: roundToCents(toNumber(row.price)),
     cost: row.cost === null ? null : roundToCents(toNumber(row.cost)),
     stock: row.stockQuantity,
+    ...(sizes.length ? { sizes } : {}),
     warrantyStatus: row.warrantyStatus,
     warrantyTerm: row.warrantyTerm,
     distributor: row.distributor,

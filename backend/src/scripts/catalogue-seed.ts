@@ -2,6 +2,7 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 import {
   SEED_CATEGORIES,
   SEED_PRODUCTS,
+  seedSizes,
   type SeedCategory,
   type SeedProduct,
 } from './catalogue-seed.data.js';
@@ -65,6 +66,7 @@ export async function seedCatalogue(
       result.skipped++;
       continue;
     }
+    const sizes = seedSizes(product);
     await prisma.product.create({
       data: {
         sku: product.sku,
@@ -74,6 +76,7 @@ export async function seedCatalogue(
         description: product.description,
         categoryId,
         stockQuantity: product.stock,
+        ...(sizes.length ? { variants: { create: sizes } } : {}),
         price: product.price,
         discountRate: product.discountRate,
         cost: product.cost,

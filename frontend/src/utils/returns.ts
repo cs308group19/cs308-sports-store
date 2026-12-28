@@ -164,7 +164,7 @@ export function buildReturnRequest(
     if (typed === undefined) continue;
     const quantity = Number(typed);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > line.returnableQuantity) {
-      return { error: `Choose 1 to ${line.returnableQuantity} of ${line.name}.` };
+      return { error: `Choose 1 to ${line.returnableQuantity} of ${line.name}${line.size ? ` (size ${line.size})` : ""}.` };
     }
     items.push({ orderItemId: String(line.id), quantity });
   }

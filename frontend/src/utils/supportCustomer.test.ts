@@ -28,6 +28,12 @@ describe("the customer panel (SCRUM-50)", () => {
       ]),
     ).toBe("2 × Pro Racket, 1 × Match Balls");
     expect(orderContents([])).toBe("");
+    expect(
+      orderContents([
+        { name: "Court shoe", size: "41", quantity: 1 },
+        { name: "Court shoe", size: "42", quantity: 2 },
+      ]),
+    ).toBe("1 × Court shoe (size 41), 2 × Court shoe (size 42)");
   });
 
   it.each([

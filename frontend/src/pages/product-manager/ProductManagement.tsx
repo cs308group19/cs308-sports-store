@@ -7,11 +7,18 @@ type Section = "management" | "media";
 
 export interface CataloguePanelProps {
   notify: (message: string) => void;
+  userId?: string;
   busy: boolean;
   runMutation: (work: () => Promise<void>) => Promise<void>;
 }
 
-export function ProductManagement({ notify }: { notify: CataloguePanelProps["notify"] }) {
+export function ProductManagement({
+  notify,
+  userId,
+}: {
+  notify: CataloguePanelProps["notify"];
+  userId?: string;
+}) {
   const [section, setSection] = useState<Section>("management");
   const [busy, setBusy] = useState(false);
   const mutationInFlight = useRef(false);
@@ -44,6 +51,7 @@ export function ProductManagement({ notify }: { notify: CataloguePanelProps["not
     notify: (message) => {
       if (mounted.current) notify(message);
     },
+    userId,
     busy,
     runMutation,
   };

@@ -54,6 +54,7 @@ export class SupportCustomerService {
         items: cart.items.map((item) => ({
           productId: item.productId,
           name: item.name,
+          ...(item.size ? { size: item.size } : {}),
           quantity: item.quantity,
           price: item.price,
           lineTotal: item.lineTotal,
@@ -68,6 +69,7 @@ export class SupportCustomerService {
         total: order.total,
         items: order.items.map((item) => ({
           name: item.name,
+          ...(item.size ? { size: item.size } : {}),
           quantity: item.quantity,
         })),
       })),

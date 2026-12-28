@@ -1119,6 +1119,9 @@ td {
 .delivery-product {
   overflow-wrap: anywhere;
 }
+.delivery-product .delivery-size {
+  display: block;
+}
 .delivery-product small {
   display: block;
   margin-top: 2px;
@@ -7062,4 +7065,37 @@ html[data-tab-hidden="true"] *::after {
 }
 .pm-category-body small {
   color: var(--muted);
+}
+
+.product-size-picker {
+  display: grid;
+  gap: 6px;
+  max-width: 16rem;
+  font-weight: 600;
+  margin: 16px 0;
+}
+
+.product-size-picker select {
+  padding: 10px 12px;
+}
+
+.inventory-sizes summary {
+  cursor: pointer;
+}
+
+.inventory-stock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.inventory-stock label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 8.5rem;
 }

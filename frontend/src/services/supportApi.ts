@@ -154,6 +154,7 @@ export interface CustomerDetails {
     items: {
       productId: string;
       name: string;
+      size?: string;
       quantity: number;
       price: number;
       lineTotal: number;
@@ -167,7 +168,7 @@ export interface CustomerDetails {
     placedAt: string;
     status: "processing" | "in_transit" | "delivered" | "cancelled";
     total: number;
-    items: { name: string; quantity: number }[];
+    items: { name: string; size?: string; quantity: number }[];
   }[];
   wishlist: { productId: SupportId; name: string; price: number; inStock: boolean }[];
 }

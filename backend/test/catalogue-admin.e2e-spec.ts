@@ -48,12 +48,17 @@ describe('Catalogue management (e2e)', () => {
 
   const withCategory = (row: ProductRow) => ({
     ...row,
-    category: { name: categories.find((c) => c.id === row.categoryId)!.name },
+    category: categories.find((c) => c.id === row.categoryId)!,
     variants: [],
   });
   const activeCount = (id: bigint) =>
     products.filter((p) => p.categoryId === id && p.isActive).length;
-  const lockedCategory = (_sql: TemplateStringsArray, id: bigint) => {
+  /** The two row locks: a product for a stock count, otherwise a category. */
+  const locked = (sql: TemplateStringsArray, id: bigint) => {
+    if (sql.join('').includes('public.products')) {
+      const product = products.find((p) => p.id === id && p.isActive);
+      return Promise.resolve(product ? [{ id }] : []);
+    }
     const row = categories.find((c) => c.id === id);
     return Promise.resolve(row ? [{ id: row.id, is_active: row.isActive }] : []);
   };
@@ -75,6 +80,18 @@ describe('Catalogue management (e2e)', () => {
         const row = products.find((p) => p.id === where.id);
         return Promise.resolve(row ? withCategory(row) : null);
       }),
+      findUniqueOrThrow: vi.fn(({ where }: { where: { id: bigint } }) => {
+        const row = products.find((p) => p.id === where.id);
+        return row
+          ? Promise.resolve(withCategory(row))
+          : Promise.reject(new Error('No Product found'));
+      }),
+      update: vi.fn(
+        ({ where, data }: { where: { id: bigint }; data: { stockQuantity: number } }) =>
+          Promise.resolve(
+            Object.assign(products.find((p) => p.id === where.id)!, data),
+          ),
+      ),
       create: vi.fn(({ data }: { data: Record<string, unknown> }) => {
         const row = {
           warrantyTerm: '24 months',
@@ -149,9 +166,9 @@ describe('Catalogue management (e2e)', () => {
   };
   const db = {
     ...tables,
-    $queryRaw: vi.fn(lockedCategory),
+    $queryRaw: vi.fn(locked),
     $transaction: vi.fn((work: (tx: unknown) => unknown) =>
-      work({ ...tables, $queryRaw: lockedCategory }),
+      work({ ...tables, $queryRaw: locked }),
     ),
     profile: {
       findUnique: vi.fn(({ where }: { where: { id: string } }) =>
@@ -213,6 +230,10 @@ describe('Catalogue management (e2e)', () => {
         categoryId: 1n,
         price: '120.00',
         cost: null,
+        discountRate: '0',
+        popularity: 0,
+        averageRating: '0',
+        reviewCount: 0,
         stockQuantity: 3,
         warrantyStatus: 'active',
         warrantyTerm: '24 months',
@@ -228,6 +249,11 @@ describe('Catalogue management (e2e)', () => {
       ['get', '/api/staff/products', undefined],
       ['post', '/api/staff/products', NEW_PRODUCT],
       ['patch', '/api/staff/products/1/stock', { change: 1 }],
+      [
+        'patch',
+        '/api/staff/product-manager/products/1/stock',
+        { expectedStock: 3, stock: 5 },
+      ],
       ['delete', '/api/staff/products/1', undefined],
       ['get', '/api/staff/categories', undefined],
       ['post', '/api/staff/categories', { name: 'Cycling' }],
@@ -253,6 +279,7 @@ describe('Catalogue management (e2e)', () => {
     it('changes nothing for the refused roles', () => {
       expect(tables.product.create).not.toHaveBeenCalled();
       expect(tables.product.updateMany).not.toHaveBeenCalled();
+      expect(tables.product.update).not.toHaveBeenCalled();
       expect(tables.category.create).not.toHaveBeenCalled();
       expect(tables.category.update).not.toHaveBeenCalled();
     });
@@ -382,6 +409,44 @@ describe('Catalogue management (e2e)', () => {
 
     it('answers 404 for an unknown product', async () => {
       expect((await changeStock(1, 99)).status).toBe(404);
+    });
+  });
+
+  describe('stock count (SCRUM-114)', () => {
+    const setStock = async (body: object, id: number | string = 1) =>
+      server()
+        .patch(`/api/staff/product-manager/products/${id}/stock`)
+        .set('Authorization', await as('product-1'))
+        .send(body);
+
+    it('lets the product manager set the stock', async () => {
+      const res = await setStock({ expectedStock: 3, stock: 7 });
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ id: 1, stock: 7 });
+      expect(products[0].stockQuantity).toBe(7);
+    });
+
+    it('answers 409 to an old number and changes nothing', async () => {
+      expect((await setStock({ expectedStock: 2, stock: 7 })).status).toBe(409);
+      expect(products[0].stockQuantity).toBe(3);
+    });
+
+    it.each([
+      { stock: 7 },
+      { expectedStock: 3, stock: -1 },
+      { expectedStock: 3, stock: 1.5 },
+      { expectedStock: 3, stock: 7, variantId: 'abc' },
+    ])('answers 400 to %j', async (body) => {
+      expect((await setStock(body)).status).toBe(400);
+      expect(products[0].stockQuantity).toBe(3);
+    });
+
+    it('answers 404 for an unknown or archived product and an unknown size', async () => {
+      const body = { expectedStock: 3, stock: 7 };
+      expect((await setStock(body, 99)).status).toBe(404);
+      expect((await setStock({ ...body, variantId: '5' })).status).toBe(404);
+      products[0].isActive = false;
+      expect((await setStock(body)).status).toBe(404);
     });
   });
 

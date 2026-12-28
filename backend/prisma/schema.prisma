@@ -349,6 +349,7 @@ model OrderItem {
   productName     String   @map("product_name")
   productModel    String?  @map("product_model")
   productImageUrl String?  @map("product_image_url")
+  productSize     String?  @map("product_size")
   quantity      Int
   unitListPrice Decimal  @map("unit_list_price") @db.Decimal(12, 2)
   discountRate  Decimal  @default(0) @map("discount_rate") @db.Decimal(5, 2)

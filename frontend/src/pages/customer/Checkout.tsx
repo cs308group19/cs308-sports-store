@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { cartLineKey } from "../../utils/cartUpdates";
 import type { CartView, CartViewItem } from "../../types/models";
 import { useAuth } from "../../auth/AuthProvider";
 import type { SessionUser } from "../../auth/types";
@@ -229,7 +230,7 @@ export function Checkout({
         <aside className="summary">
           <h2>Your order</h2>
           {cart.items.map((line) => (
-            <div className="summary-line" key={line.productId}>
+            <div className="summary-line" key={cartLineKey(line)}>
               <ProductImage
                 src={cartLineImage(line)}
                 variants={line.imageVariants}
@@ -241,7 +242,7 @@ export function Checkout({
               />
               <span>
                 <b>{line.name}</b>
-                <small>Qty {line.quantity}</small>
+                <small>{line.size && `Size ${line.size} · `}Qty {line.quantity}</small>
               </span>
               <b>{money(line.lineTotal)}</b>
             </div>

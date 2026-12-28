@@ -16,6 +16,8 @@ export interface Delivery {
   customerEmail?: string | null;
   productId: number | string;
   productName: string;
+  /** The size bought; missing for a one-size product or an order from before sizes. */
+  size?: string;
   quantity: number;
   totalPrice: number;
   /** The checkout recipient, if supplied by this API version. */

@@ -22,6 +22,7 @@ export interface ProductSummaryResponse {
   oldPrice?: number;
   discountRate: number;
   stock: number;
+  sizes?: Product["sizes"];
   inStock: boolean;
   warrantyStatus: Product["warrantyStatus"];
   warranty: string;
@@ -72,6 +73,7 @@ export function toProduct(response: ProductSummaryResponse): Product {
     rating: response.rating,
     reviews: response.reviews,
     stock: response.stock,
+    ...(response.sizes?.length ? { sizes: response.sizes } : {}),
     popularity: response.popularity,
     image,
     ...(response.imageVariants ? { imageVariants: response.imageVariants } : {}),
@@ -145,4 +147,17 @@ export async function fetchCategories(): Promise<CategorySummary[]> {
 export async function fetchProductDetail(id: Product["id"]): Promise<ProductDetail> {
   const response = await readCatalogue<ProductDetailResponse>(`/products/${id}`);
   return toProductDetail(response);
+}
+
+export async function updateProductStock(
+  id: Product["id"],
+  stock: { stock: number; expectedStock: number; variantId?: string },
+  userId?: string,
+): Promise<Product> {
+  const updated = await apiFetch<ProductSummaryResponse>(`/staff/product-manager/products/${id}/stock`, {
+    method: "PATCH",
+    ...(userId ? { expectedUserId: userId } : {}),
+    body: stock,
+  });
+  return toProduct(updated);
 }

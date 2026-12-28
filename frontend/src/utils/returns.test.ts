@@ -178,6 +178,13 @@ describe("returns", () => {
     });
   });
 
+  it("names the size in the quantity message, so two sizes are not mixed up", () => {
+    const sized = { ...order, items: [{ ...line, size: "42" }] };
+    expect(buildReturnRequest(sized, { chosen: { "40": "3" }, reason: "x" })).toEqual({
+      error: "Choose 1 to 2 of Ball (size 42).",
+    });
+  });
+
   it.each([
     [{ chosen: {}, reason: "x" }, "Choose at least one item to return."],
     [{ chosen: { "40": "3" }, reason: "x" }, "Choose 1 to 2 of Ball."],

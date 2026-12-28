@@ -21,12 +21,12 @@ function cart(...items: CartViewItem[]): CartView {
 describe("cart quantity feedback", () => {
   it("highlights only the totals changed by the accepted quantity", () => {
     expect(cartQuantityFeedback(cart(line("12", 2, 9)), cart(line("12", 3, 9)), "12"))
-      .toEqual({ productId: "12", amounts: ["subtotal", "tax", "total"] });
+      .toEqual({ lineKey: "12", amounts: ["subtotal", "tax", "total"] });
   });
 
   it("includes delivery when the new quantity earns free shipping", () => {
     expect(cartQuantityFeedback(cart(line("12", 1, 9)), cart(line("12", 2, 9)), "12"))
-      .toEqual({ productId: "12", amounts: ["subtotal", "delivery", "tax", "total"] });
+      .toEqual({ lineKey: "12", amounts: ["subtotal", "delivery", "tax", "total"] });
   });
 
   it("ignores unrelated changes and a missing target", () => {

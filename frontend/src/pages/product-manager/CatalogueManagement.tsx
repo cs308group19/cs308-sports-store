@@ -15,6 +15,8 @@ import {
   type StaffProduct,
 } from "../../services/catalogueAdminApi";
 import { cataloguePhoto } from "../../services/cataloguePhoto";
+import { updateProductStock } from "../../services/productApi";
+import type { ProductSize } from "../../types/models";
 import {
   MIN_PRODUCT_PRICE,
   productStatus,
@@ -56,12 +58,14 @@ function formValues(form: HTMLFormElement): ProductFormValues {
 const photoOf = (product: StaffProduct) =>
   product.imageUrl?.trim() || cataloguePhoto(product.model);
 
+const MAX_STOCK = 2_147_483_647;
+
 /**
  * SCRUM-36 and SCRUM-37. The product manager adds and archives products and categories and
  * changes stock. The server checks every change (only product managers, stock never below 0, no
  * archived category with products for sale); this page shows its answer.
  */
-export function CatalogueManagement({ notify, busy, runMutation }: CataloguePanelProps) {
+export function CatalogueManagement({ notify, userId, busy, runMutation }: CataloguePanelProps) {
   const [products, setProducts] = useState<StaffProduct[]>([]);
   const [categories, setCategories] = useState<StaffCategory[]>([]);
   const [state, setState] = useState<LoadState>({ status: "loading" });
@@ -158,6 +162,28 @@ export function CatalogueManagement({ notify, busy, runMutation }: CataloguePane
       setProducts((current) => replaceProduct(current, saved));
       setStockInputs((current) => ({ ...current, [key]: "" }));
       return `${saved.name}: ${saved.stock} in stock`;
+    });
+  }
+
+  function saveSizeStock(product: StaffProduct, size: ProductSize, nextStock: number) {
+    if (!Number.isInteger(nextStock) || nextStock < 0 || nextStock > MAX_STOCK) {
+      notify("Enter a whole number from 0 upward.");
+      return;
+    }
+    void run(`stock-${product.id}-${size.id}`, async () => {
+      const updated = await updateProductStock(
+        product.id,
+        { stock: nextStock, expectedStock: size.stock, variantId: size.id },
+        userId,
+      );
+      setProducts((current) =>
+        replaceProduct(current, {
+          ...product,
+          stock: updated.stock,
+          ...(updated.sizes?.length ? { sizes: updated.sizes } : {}),
+        }),
+      );
+      return `${product.name} (${size.size}): ${nextStock} in stock`;
     });
   }
 
@@ -385,45 +411,63 @@ export function CatalogueManagement({ notify, busy, runMutation }: CataloguePane
                     <td>{money(product.price)}</td>
                     <td>{product.cost === null ? "-" : money(product.cost)}</td>
                     <td>
-                      <span className="stock-control">
-                        <b>{product.stock}</b>
-                        {product.isActive && (
-                          <>
-                            <input
-                              className="stock-input"
-                              type="number"
-                              min={1}
-                              step={1}
-                              placeholder="Qty"
-                              disabled={busy}
-                              aria-label={`How many of ${product.name}`}
-                              value={stockInputs[key] ?? ""}
-                              onChange={(event) =>
-                                setStockInputs((current) => ({
-                                  ...current,
-                                  [key]: event.target.value,
-                                }))
-                              }
-                            />
-                            <Button
-                              variant="outline"
-                              disabled={busy}
-                              aria-label={`Add stock to ${product.name}`}
-                              onClick={() => moveStock(product, 1)}
-                            >
-                              +
-                            </Button>
-                            <Button
-                              variant="outline"
-                              disabled={busy || product.stock === 0}
-                              aria-label={`Remove stock from ${product.name}`}
-                              onClick={() => moveStock(product, -1)}
-                            >
-                              −
-                            </Button>
-                          </>
-                        )}
-                      </span>
+                      {product.isActive && product.sizes?.length ? (
+                        <div className="stock-control-sized">
+                          <b>{product.stock}</b>
+                          <details className="inventory-sizes">
+                            <summary>Stock by size</summary>
+                            {product.sizes.map((size) => (
+                              <SizeStockEditor
+                                key={size.id}
+                                productName={product.name}
+                                size={size}
+                                disabled={busy}
+                                onSave={(nextStock) => saveSizeStock(product, size, nextStock)}
+                              />
+                            ))}
+                          </details>
+                        </div>
+                      ) : (
+                        <span className="stock-control">
+                          <b>{product.stock}</b>
+                          {product.isActive && (
+                            <>
+                              <input
+                                className="stock-input"
+                                type="number"
+                                min={1}
+                                step={1}
+                                placeholder="Qty"
+                                disabled={busy}
+                                aria-label={`How many of ${product.name}`}
+                                value={stockInputs[key] ?? ""}
+                                onChange={(event) =>
+                                  setStockInputs((current) => ({
+                                    ...current,
+                                    [key]: event.target.value,
+                                  }))
+                                }
+                              />
+                              <Button
+                                variant="outline"
+                                disabled={busy}
+                                aria-label={`Add stock to ${product.name}`}
+                                onClick={() => moveStock(product, 1)}
+                              >
+                                +
+                              </Button>
+                              <Button
+                                variant="outline"
+                                disabled={busy || product.stock === 0}
+                                aria-label={`Remove stock from ${product.name}`}
+                                onClick={() => moveStock(product, -1)}
+                              >
+                                −
+                              </Button>
+                            </>
+                          )}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <span className={status.className}>{status.label}</span>
@@ -513,5 +557,53 @@ export function CatalogueManagement({ notify, busy, runMutation }: CataloguePane
         </table>
       </div>
     </>
+  );
+}
+
+function SizeStockEditor({
+  productName,
+  size,
+  disabled,
+  onSave,
+}: {
+  productName: string;
+  size: ProductSize;
+  disabled: boolean;
+  onSave: (nextStock: number) => void;
+}) {
+  const [edit, setEdit] = useState<{ value: string; previousStock: number } | null>(null);
+  const value = edit?.previousStock === size.stock ? edit.value : String(size.stock);
+  const parsed = Number(value);
+  const unchanged = value === "" || parsed === size.stock;
+
+  return (
+    <form
+      className="inventory-stock"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (unchanged) return;
+        onSave(parsed);
+        setEdit(null);
+      }}
+    >
+      <label>
+        <span>{size.size}</span>
+        <input
+          aria-label={`Stock for ${productName}, ${size.size}`}
+          className="stock-input"
+          required
+          type="number"
+          min={0}
+          max={MAX_STOCK}
+          step={1}
+          value={value}
+          disabled={disabled}
+          onChange={(event) => setEdit({ value: event.target.value, previousStock: size.stock })}
+        />
+      </label>
+      <Button type="submit" variant="outline" disabled={disabled || unchanged}>
+        Save
+      </Button>
+    </form>
   );
 }

@@ -69,6 +69,34 @@ describe('DeliveriesService.list', () => {
     });
   });
 
+  it('shows the size bought, so two sizes of one product can be told apart', async () => {
+    const shoe = { productId: 1n, quantity: 1, totalPrice: '60.00' };
+    db.addOrder([
+      { ...shoe, productSize: '41' },
+      { ...shoe, productSize: '42' },
+      shoe,
+    ]);
+
+    const rows = await service.list();
+
+    expect(rows.map(({ size }) => size)).toEqual(['41', '42', undefined]);
+    // A line without a saved size sends no size at all, not null.
+    expect(rows[2]).not.toHaveProperty('size');
+  });
+
+  it('keeps the size in the row a status change returns', async () => {
+    const { deliveries } = db.addOrder([
+      { ...TWO_ITEMS[0], productSize: '42' },
+    ]);
+
+    const { delivery } = await service.updateStatus(
+      deliveries[0].id,
+      'in_transit',
+    );
+
+    expect(delivery.size).toBe('42');
+  });
+
   it('reads only the name and email from the customer profile, never the tax ID or address', async () => {
     db.addOrder([TWO_ITEMS[0]]);
 

@@ -65,6 +65,28 @@ describe("Deliveries product cell", () => {
       expect(html).toContain(`<span>${productName}</span><small>ID ${productId}</small>`);
     }
   });
+
+  it("tells two sizes of one product apart, and shows no size label without one", () => {
+    const cell = (size?: string) =>
+      renderToStaticMarkup(
+        createElement(
+          "table",
+          null,
+          createElement(
+            "tbody",
+            null,
+            createElement(
+              "tr",
+              null,
+              createElement(ProductCell, { delivery: { productId: 7, productName: "Court shoe", size } }),
+            ),
+          ),
+        ),
+      );
+    expect(cell("41")).toContain('<span>Court shoe</span><b class="delivery-size">Size 41</b><small>ID 7</small>');
+    expect(cell("42")).toContain("Size 42");
+    expect(cell()).not.toContain("Size");
+  });
 });
 
 describe("Deliveries shipping cell", () => {

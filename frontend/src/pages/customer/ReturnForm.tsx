@@ -72,7 +72,7 @@ export function ReturnForm({
                 <span>
                   <b>{line.name}</b>
                   <small>
-                    Paid {money(line.unitPricePaid)} each · up to {line.returnableQuantity}
+                    {line.size && `Size ${line.size} · `}Paid {money(line.unitPricePaid)} each · up to {line.returnableQuantity}
                   </small>
                 </span>
               </label>
