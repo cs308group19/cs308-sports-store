@@ -96,7 +96,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 9,
     warrantyStatus: 'not_applicable',
     warrantyTerm: 'No warranty',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Puma Türkiye',
   },
   {
     sku: 'RLY-RUN-003',
@@ -276,7 +276,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 15,
     warrantyStatus: 'active',
     warrantyTerm: '12 months',
-    distributor: 'Northstar Athletics',
+    distributor: 'Puma Türkiye',
   },
   {
     sku: 'RLY-FTB-002',
@@ -571,7 +571,7 @@ export const SEED_PRODUCTS: readonly SeedProduct[] = [
     cost: 8,
     warrantyStatus: 'not_applicable',
     warrantyTerm: 'No warranty',
-    distributor: 'Peak Performance Ltd.',
+    distributor: 'Puma Türkiye',
   },
   {
     sku: 'RLY-ACC-002',
