@@ -69,6 +69,7 @@ describe('the demo data', () => {
       'processing',
       'in_transit',
       'delivered',
+      'delivered',
     ]);
     const reviews = DEMO_ORDERS.flatMap((order) => order.reviews ?? []);
     expect(reviews.filter((review) => !review.approved)).toHaveLength(1);
@@ -152,17 +153,27 @@ function tools(existingOrders: number) {
 describe('seedDemoData', () => {
   it('places one order for each demo order and moves its deliveries', async () => {
     const { fake, tools: t } = tools(0);
+    fake.prisma.delivery.findMany
+      .mockResolvedValueOnce([{ id: 1n }])
+      .mockResolvedValueOnce([{ id: 2n }, { id: 3n }])
+      .mockResolvedValueOnce([{ id: 4n }, { id: 5n }])
+      .mockResolvedValueOnce([{ id: 6n }]);
     const result = await seedDemoData(t, 'customer-1');
 
     expect(result).toEqual({
-      ordersCreated: 3,
+      ordersCreated: 4,
       ordersAlreadyThere: false,
       soldOut: SOLD_OUT_MODEL,
     });
-    expect(fake.checkout.placeOrder).toHaveBeenCalledTimes(3);
-    // processing: no step; in transit: 2 deliveries x 1 step; delivered: 2 x 2 steps.
-    expect(fake.deliveries.updateStatus).toHaveBeenCalledTimes(0 + 2 + 4);
-    expect(fake.deliveries.updateStatus.mock.calls.at(-1)?.[1]).toBe(
+    expect(fake.checkout.placeOrder).toHaveBeenCalledTimes(4);
+    expect(fake.deliveries.updateStatus).toHaveBeenCalledTimes(8);
+    expect(fake.deliveries.updateStatus).toHaveBeenNthCalledWith(
+      7,
+      6n,
+      'in_transit',
+    );
+    expect(fake.deliveries.updateStatus).toHaveBeenLastCalledWith(
+      6n,
       'delivered',
     );
   });
@@ -200,16 +211,20 @@ describe('seedDemoData', () => {
     });
   });
 
-  it('adds nothing the second time', async () => {
-    const { fake, tools: t } = tools(3);
-    const result = await seedDemoData(t, 'customer-1');
+  it.each([3, 4])(
+    'leaves an existing history of %i orders alone',
+    async (count) => {
+      const { fake, tools: t } = tools(count);
+      const result = await seedDemoData(t, 'customer-1');
 
-    expect(result.ordersAlreadyThere).toBe(true);
-    expect(result.ordersCreated).toBe(0);
-    expect(fake.checkout.placeOrder).not.toHaveBeenCalled();
-    expect(fake.reviews.submit).not.toHaveBeenCalled();
-    expect(fake.prisma.product.updateManyAndReturn).toHaveBeenCalledTimes(1);
-  });
+      expect(result.ordersAlreadyThere).toBe(true);
+      expect(result.ordersCreated).toBe(0);
+      expect(fake.checkout.placeOrder).not.toHaveBeenCalled();
+      expect(fake.prisma.order.update).not.toHaveBeenCalled();
+      expect(fake.reviews.submit).not.toHaveBeenCalled();
+      expect(fake.prisma.product.updateManyAndReturn).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('says what to run first when the catalogue is missing', async () => {
     const { fake, tools: t } = tools(0);
@@ -250,7 +265,7 @@ function salesTools(buyersWithOrders: readonly string[] = []) {
       popularity.set(model, (popularity.get(model) ?? 0) + 1);
     }
   };
-  // What Casey's three orders already sold, through the same checkout.
+  // What Casey's orders already sold, through the same checkout.
   sell(DEMO_ORDERS.flatMap((order) => order.models));
 
   const fake = {

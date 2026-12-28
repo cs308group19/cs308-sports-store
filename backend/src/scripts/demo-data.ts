@@ -15,6 +15,7 @@ import type { DemoAccount } from './demo-accounts.js';
  * SCRUM-118. What the progress demo needs to show on a fresh local database, besides the
  * accounts of `seed:demo` and the products of `seed:catalogue`: a customer whose orders are in
  * every delivery status, a product that is sold out, and a comment waiting for approval.
+ * SCRUM-165 adds a delivered order to show Casey's expired returns window.
  *
  *   npm run seed:demo && npm run seed:catalogue && npm run seed:demo-data
  *
@@ -86,6 +87,12 @@ export const DEMO_ORDERS: readonly DemoOrder[] = [
       },
     ],
   },
+  {
+    status: 'delivered',
+    models: ['PM-CAP-WHT'],
+    // Like Morgan's old order, returns close based on the purchase date.
+    hoursAgo: 40 * 24,
+  },
 ];
 
 /** Buyers whose past orders give the catalogue its popularity order. */
@@ -125,9 +132,9 @@ export interface DemoSale {
 }
 
 /**
- * With Casey's five items (one unit each of NK-AF1-WHT, VN-SLIP-BLK, NK-SCK3-MIX, PM-SUED-RED
- * and GY-GLV-BLK), the units sold end as: PM-BTL-RED 7, NK-AF1-WHT 6, AD-3STR-BLK 5,
- * GY-MAT-SET2 4, NK-EGOLI-WHT 3, AD-CAP-BLU 2 and 1 for the rest. All are delivered,
+ * Including Casey's purchases, the units sold end as: PM-BTL-RED 7, NK-AF1-WHT 6, AD-3STR-BLK 5,
+ * GY-MAT-SET2 4, NK-EGOLI-WHT 3, AD-CAP-BLU 2 and 1 for the rest, including PM-CAP-WHT.
+ * These extra buyers' orders are all delivered,
  * four to nineteen days old, except one of Morgan's: forty days, too old to be returned. None is
  * the sold-out product.
  */
