@@ -27,7 +27,7 @@ describe('the local file store (SCRUM-48)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('saves under a random name, readable by the server only', async () => {
+  it('saves the contents under a random name', async () => {
     const first = await store.put(Buffer.from('one'));
     const second = await store.put(Buffer.from('one'));
 
@@ -36,11 +36,19 @@ describe('the local file store (SCRUM-48)', () => {
     expect((await readdir(store.folder)).sort()).toEqual(
       [first, second].sort(),
     );
-    const mode = async (path: string) => (await stat(path)).mode & 0o777;
-    expect(await mode(join(store.folder, first))).toBe(0o600);
-    expect(await mode(store.folder)).toBe(0o700);
     expect(await readFile(join(store.folder, first), 'utf8')).toBe('one');
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'restricts local files and the upload directory to the owner on POSIX',
+    async () => {
+      const key = await store.put(Buffer.from('one'));
+      const mode = async (path: string) => (await stat(path)).mode & 0o777;
+
+      expect(await mode(join(store.folder, key))).toBe(0o600);
+      expect(await mode(store.folder)).toBe(0o700);
+    },
+  );
 
   it('opens a file with its size', async () => {
     const key = await store.put(Buffer.from('the bytes'));
