@@ -5433,8 +5433,10 @@ html[data-tab-hidden="true"] *::after {
 }
 .dashboard .pricing-bulk label {
   display: flex;
+  flex-flow: row wrap;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
   font-weight: 600;
 }
 .dashboard .pricing-input {
