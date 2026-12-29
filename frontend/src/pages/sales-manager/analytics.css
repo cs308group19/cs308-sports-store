@@ -73,72 +73,125 @@
   gap: 6px;
 }
 
-.sales-chart-legend span {
+.sales-swatch {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  flex: none;
+  width: 14px;
+  height: 3px;
   border-radius: 2px;
 }
 
-.sales-series-revenue { background: #1f5fbf; }
-.sales-series-cost { background: #764991; }
-.sales-series-profit { background: #008064; }
+/* SCRUM-142. Validated categorical slots 1-3 (blue, orange, aqua). */
+.sales-series-revenue { background: #257de0; }
+.sales-series-cost { background: #f47230; }
+.sales-series-profit { background: #00b894; }
 
 .sales-chart {
-  margin: 26px 0 0 54px;
+  position: relative;
+  margin-top: 18px;
   font-size: 12px;
   color: var(--muted);
 }
 
-.sales-chart-plot {
-  position: relative;
-  height: clamp(150px, 30vw, 240px);
+.sales-chart svg {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+  touch-action: pan-y;
 }
 
-.sales-chart-tick {
-  position: absolute;
-  inset-inline: 0;
-  border-top: 1px solid var(--line);
+.sales-chart svg:focus-visible {
+  outline: 2px solid var(--accent, #257de0);
+  outline-offset: 4px;
+  border-radius: 4px;
 }
 
-.sales-chart-zero {
-  border-color: currentColor;
+.sales-chart-grid line {
+  stroke: var(--line);
+  stroke-width: 1;
 }
 
-.sales-chart-tick span {
-  position: absolute;
-  right: calc(100% + 6px);
-  transform: translateY(-50%);
-  white-space: nowrap;
+.sales-chart-grid line.sales-chart-zero {
+  stroke: #8a94a3;
 }
 
-.sales-chart-day {
+.sales-chart-grid text,
+.sales-end-label {
+  fill: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-end-label {
+  fill: #191919;
+  font-weight: 600;
+}
+
+.sales-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.sales-line-revenue { stroke: #257de0; }
+.sales-line-cost { stroke: #f47230; }
+.sales-line-profit { stroke: #00b894; }
+
+.sales-marker {
+  stroke: white;
+  stroke-width: 2;
+}
+
+.sales-marker-revenue { fill: #257de0; }
+.sales-marker-cost { fill: #f47230; }
+.sales-marker-profit { fill: #00b894; }
+
+.sales-chart-crosshair {
+  stroke: #8a94a3;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.sales-tooltip {
   position: absolute;
   top: 0;
-  bottom: 0;
-  transform: translateX(-50%);
+  width: 200px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #152a4218;
+  color: #191919;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.sales-tooltip dl {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0 0;
 }
 
-.sales-chart-column {
-  position: relative;
-}
-
-.sales-chart-column span {
-  position: absolute;
-  inset-inline: 3%;
-}
-
-.sales-chart-dates {
+.sales-tooltip dl div {
   display: flex;
   justify-content: space-between;
-  margin-top: 12px;
-  gap: 8px;
+  gap: 16px;
 }
 
-.sales-chart-dates time:only-child {
-  margin-inline: auto;
+.sales-tooltip dt {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.sales-tooltip dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .dashboard .sales-daily-table table {
