@@ -2,9 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SalesReport } from "../../services/salesAnalyticsApi";
-import { hidesOnLeave, pointerChartX, RevenueChart, tooltipPosition } from "./RevenueChart";
+import { axisDate, hidesOnLeave, pointerChartX, pointTitle, RevenueChart, tooltipPosition } from "./RevenueChart";
 import {
+  amountCents,
+  centsAmount,
   chartDays,
+  daysPerPoint,
+  MAX_CHART_POINTS,
   chartScale,
   dateLabelIndexes,
   linePath,
@@ -175,7 +179,9 @@ describe("review regressions", () => {
 
   it("draws a range that starts in 1900 without crashing", () => {
     const days = chartDays({ from: "1900-01-01", to: "2024-03-01", days: [] });
-    expect(days).toHaveLength(45_351);
+    // 45,351 days, grouped into at most 366 points (see "long ranges" below).
+    expect(days.length).toBeLessThanOrEqual(366);
+    expect(days.reduce((total, point) => total + point.dayCount, 0)).toBe(45_351);
     expect(() => chartScale(days, frame)).not.toThrow();
     expect(() => renderToStaticMarkup(createElement(RevenueChart, { report: { ...report, from: "1900-01-01", to: "2024-03-01" } }))).not.toThrow();
   });
@@ -208,5 +214,88 @@ describe("review regressions", () => {
     expect(hidesOnLeave("mouse")).toBe(true);
     expect(hidesOnLeave("touch")).toBe(false);
     expect(hidesOnLeave("pen")).toBe(false);
+  });
+});
+
+/** PR #90 follow-up review (Baran): very long ranges and very large amounts. */
+describe("long ranges", () => {
+  it("draws year 1 to 9999 as at most 366 points, quickly", () => {
+    const started = Date.now();
+    const points = chartDays({ from: "0001-01-01", to: "9999-12-31", days: [] });
+
+    expect(points.length).toBeLessThanOrEqual(MAX_CHART_POINTS);
+    expect(points[0].date).toBe("0001-01-01");
+    expect(points[points.length - 1].end).toBe("9999-12-31");
+    expect(points.reduce((total, point) => total + point.dayCount, 0)).toBe(3_652_059);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it("keeps one point per day up to 366 days, and groups from 367", () => {
+    const leapYear = chartDays({ from: "2024-01-01", to: "2024-12-31", days: [] });
+    expect(leapYear).toHaveLength(366);
+    expect(leapYear.every((point) => point.dayCount === 1 && point.date === point.end)).toBe(true);
+
+    const longer = chartDays({ from: "2024-01-01", to: "2025-01-01", days: [] });
+    expect(daysPerPoint(367)).toBe(2);
+    expect(longer).toHaveLength(184);
+    expect(longer[0]).toMatchObject({ date: "2024-01-01", end: "2024-01-02", dayCount: 2 });
+    expect(longer[183]).toMatchObject({ date: "2025-01-01", end: "2025-01-01", dayCount: 1 });
+  });
+
+  it("adds up the days of a grouped point exactly, losses included", () => {
+    const points = chartDays({
+      from: "2024-01-01",
+      to: "2025-01-01",
+      days: [
+        { date: "2024-01-01", revenue: "999999999999.99", cost: "0.01", profit: "999999999999.98" },
+        { date: "2024-01-02", revenue: "999999999999.99", cost: "1000000000000.00", profit: "-0.01" },
+        { date: "2024-01-03", revenue: "10.00", cost: "12.50", profit: "-2.50" },
+      ],
+    });
+
+    expect(points[0].amounts).toEqual({
+      revenue: "1999999999999.98",
+      cost: "1000000000000.01",
+      profit: "999999999999.97",
+    });
+    expect(points[1].amounts).toEqual({ revenue: "10.00", cost: "12.50", profit: "-2.50" });
+    expect(points[2].amounts).toEqual({ revenue: "0.00", cost: "0.00", profit: "0.00" });
+  });
+
+  it("ignores sales outside the chosen range", () => {
+    const [point] = chartDays({
+      from: "2024-05-01",
+      to: "2024-05-01",
+      days: [{ date: "2024-04-30", revenue: "5.00", cost: "1.00", profit: "4.00" }],
+    });
+    expect(point.amounts.revenue).toBe("0.00");
+  });
+
+  it("reads and writes amounts in whole cents without rounding errors", () => {
+    expect(amountCents("0.10") + amountCents("0.20")).toBe(30n);
+    expect(amountCents("-0.05")).toBe(-5n);
+    expect(amountCents("7")).toBe(700n);
+    expect(centsAmount(-5n)).toBe("-0.05");
+    expect(centsAmount(123456789012345n)).toBe("1234567890123.45");
+  });
+
+  it("titles a grouped point with its first and last day", () => {
+    expect(pointTitle({ date: "2024-02-01", end: "2024-02-01" })).toBe("Feb 1, 2024");
+    expect(pointTitle({ date: "0001-01-01", end: "0028-04-28" })).toBe("Jan 1, 1 – Apr 28, 28");
+  });
+
+  it("makes axis dates less precise as the range gets longer", () => {
+    expect(axisDate("2024-02-05", 30)).toBe("Feb 5");
+    expect(axisDate("2024-02-05", 400)).toBe("Feb 2024");
+    expect(axisDate("2024-02-05", 5000)).toBe("2024");
+  });
+
+  it("says when each point adds up several days", () => {
+    const html = renderToStaticMarkup(
+      createElement(RevenueChart, { report: { ...report, from: "0001-01-01", to: "9999-12-31" } }),
+    );
+    expect(html).toContain("each point adds up 9979 days");
+    expect(html).toContain("Each point adds up 9979 days.");
+    expect(renderToStaticMarkup(createElement(RevenueChart, { report }))).not.toContain("adds up");
   });
 });
