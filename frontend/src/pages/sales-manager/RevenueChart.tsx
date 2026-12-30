@@ -36,7 +36,28 @@ const axisDateFormatter = new Intl.DateTimeFormat("en-US", {
 });
 
 export const salesDate = (isoDate: string) => dateFormatter.format(new Date(isoDate));
-const axisDate = (isoDate: string) => axisDateFormatter.format(new Date(isoDate));
+const monthYearFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const yearFormatter = new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: "UTC" });
+
+/**
+ * A date under the axis, as precise as the range needs: "Dec 5" up to about three months,
+ * "Dec 2026" up to three years, then "2026" (PR #90 review: long ranges).
+ */
+export function axisDate(isoDate: string, rangeDays = 1): string {
+  const date = new Date(isoDate);
+  if (rangeDays > 3 * 366) return yearFormatter.format(date);
+  if (rangeDays > 92) return monthYearFormatter.format(date);
+  return axisDateFormatter.format(date);
+}
+
+/** The tooltip title: one day, or the first and last day a grouped point adds up. */
+export function pointTitle(point: { date: string; end: string }): string {
+  return point.date === point.end ? salesDate(point.date) : `${salesDate(point.date)} – ${salesDate(point.end)}`;
+}
 
 const axisAmount = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -57,10 +78,6 @@ const TOOLTIP_WIDTH = 200;
 const TOOLTIP_GAP = 12;
 
 /**
- * Left edge of the tooltip: beside the crosshair, on the side with room, never past the chart's
- * edges (a narrow phone chart has room on neither side, so it is pinned inside).
- */
-/**
  * The x of a pointer in the chart's own coordinates. On a phone narrower than the chart's minimum
  * width the SVG is scaled down, so screen pixels and chart units differ (PR #90 review).
  */
@@ -77,6 +94,10 @@ export function hidesOnLeave(pointerType: string): boolean {
   return pointerType === "mouse";
 }
 
+/**
+ * Left edge of the tooltip: beside the crosshair, on the side with room, never past the chart's
+ * edges (a narrow phone chart has room on neither side, so it is pinned inside).
+ */
 export function tooltipPosition(x: number, chartWidth: number): number {
   const right = x + TOOLTIP_GAP;
   const left = x - TOOLTIP_GAP - TOOLTIP_WIDTH;
@@ -91,6 +112,8 @@ export function tooltipPosition(x: number, chartWidth: number): number {
  */
 export function RevenueChart({ report }: { report: SalesReport }) {
   const days = useMemo(() => chartDays(report), [report]);
+  const rangeDays = days.reduce((total, point) => total + point.dayCount, 0);
+  const grouped = days.length > 0 && days[0].dayCount > 1;
   const box = useRef<HTMLDivElement>(null);
   /** Width of the box the chart sits in, in screen pixels. */
   const [available, setAvailable] = useState(DEFAULT_CHART_WIDTH);
@@ -169,7 +192,9 @@ export function RevenueChart({ report }: { report: SalesReport }) {
           tabIndex={0}
           aria-label={`Line chart of revenue, product cost and profit or loss per day, ${salesDate(
             report.from,
-          )} to ${salesDate(report.to)}. Use the arrow keys to read each day. Exact values are also in the daily amounts table.`}
+          )} to ${salesDate(report.to)}.${
+            grouped ? ` Each point adds up ${days[0].dayCount} days.` : ""
+          } Use the arrow keys to read each point. Exact values are also in the daily amounts table.`}
           onPointerMove={point}
           onPointerDown={point}
           onPointerLeave={(event) => {
@@ -203,7 +228,7 @@ export function RevenueChart({ report }: { report: SalesReport }) {
                   days.length === 1 ? "middle" : index === 0 ? "start" : index === last ? "end" : "middle"
                 }
               >
-                {axisDate(days[index].date)}
+                {axisDate(days[index].date, rangeDays)}
               </text>
             ))}
           </g>
@@ -255,7 +280,7 @@ export function RevenueChart({ report }: { report: SalesReport }) {
             role="status"
             aria-live="polite"
           >
-            <b>{salesDate(days[shown].date)}</b>
+            <b>{pointTitle(days[shown])}</b>
             <dl>
               {SALES_SERIES.map(({ key, label }) => (
                 <div key={key}>
@@ -270,6 +295,12 @@ export function RevenueChart({ report }: { report: SalesReport }) {
           </div>
         )}
       </div>
+      {grouped && (
+        <p className="sales-chart-note">
+          This range is long, so each point adds up {days[0].dayCount} days. Hover a point for its dates
+          and totals.
+        </p>
+      )}
     </section>
   );
 }

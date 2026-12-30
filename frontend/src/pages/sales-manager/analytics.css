@@ -157,6 +157,7 @@
   position: absolute;
   top: 0;
   width: 200px;
+  max-width: 100%;
   box-sizing: border-box;
   padding: 10px 12px;
   background: white;
@@ -176,8 +177,9 @@
 
 .sales-tooltip dl div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  gap: 0 16px;
 }
 
 .sales-tooltip dt {
@@ -189,7 +191,11 @@
 }
 
 .sales-tooltip dd {
-  margin: 0;
+  /* PR #90 review: a very large amount wraps instead of running out of the box on a phone. */
+  min-width: 0;
+  margin: 0 0 0 auto;
+  text-align: right;
+  overflow-wrap: anywhere;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -207,4 +213,10 @@
 .sales-daily-table :is(th, td):not(:first-child) {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.sales-chart-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
 }
