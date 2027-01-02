@@ -526,37 +526,74 @@ export function CatalogueManagement({ notify, userId, busy, runMutation }: Catal
           </thead>
           <tbody>
             {categories.map((category) => (
-              <tr key={category.id}>
-                <td>
-                  <b>{category.name}</b>
-                  {category.description && <small> · {category.description}</small>}
-                </td>
-                <td>{category.activeProductCount}</td>
-                <td>
-                  <span className={category.isActive ? "status green" : "status gray"}>
-                    {category.isActive ? "Active" : "Archived"}
-                  </span>
-                </td>
-                <td>
-                  {category.isActive && (
-                    <button
-                      className="danger-link"
-                      disabled={busy || category.activeProductCount > 0}
-                      title={
-                        category.activeProductCount > 0 ? "Archive its products first" : undefined
-                      }
-                      onClick={() => removeCategory(category)}
-                    >
-                      Archive
-                    </button>
-                  )}
-                </td>
-              </tr>
+              <CategoryRow
+                key={category.id}
+                category={category}
+                busy={busy}
+                onArchive={() => removeCategory(category)}
+              />
             ))}
           </tbody>
         </table>
       </div>
     </>
+  );
+}
+
+/** One category. Like a product, it asks "Yes, archive" or "Cancel" before it is archived. */
+export function CategoryRow({
+  category,
+  busy,
+  onArchive,
+}: {
+  category: StaffCategory;
+  busy: boolean;
+  onArchive: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const hasProducts = category.activeProductCount > 0;
+
+  return (
+    <tr>
+      <td>
+        <b>{category.name}</b>
+        {category.description && <small> · {category.description}</small>}
+      </td>
+      <td>{category.activeProductCount}</td>
+      <td>
+        <span className={category.isActive ? "status green" : "status gray"}>
+          {category.isActive ? "Active" : "Archived"}
+        </span>
+      </td>
+      <td>
+        {!category.isActive ? null : confirming ? (
+          <span className="button-group">
+            <Button
+              variant="dark"
+              disabled={busy || hasProducts}
+              onClick={() => {
+                setConfirming(false);
+                onArchive();
+              }}
+            >
+              Yes, archive
+            </Button>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+          </span>
+        ) : (
+          <button
+            className="danger-link"
+            disabled={busy || hasProducts}
+            title={hasProducts ? "Archive its products first" : undefined}
+            onClick={() => setConfirming(true)}
+          >
+            Archive
+          </button>
+        )}
+      </td>
+    </tr>
   );
 }
 
