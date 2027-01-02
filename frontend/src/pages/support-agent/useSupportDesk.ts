@@ -25,6 +25,7 @@ import {
   unreadChats,
 } from "../../utils/supportDesk";
 import { addAgentMessage, applyAgentDetail } from "../../utils/supportThread";
+import type { Notify } from "../../components/ui/Toast";
 
 export type DeskTab = "queue" | "mine" | "history";
 export type DeskAction = "claim" | "release" | "resolve" | "send";
@@ -38,7 +39,7 @@ const wordsFor = (error: unknown) =>
   error instanceof SupportError ? error.message : new SupportError("server").message;
 
 /** SCRUM-49. The agent's queue, chats and open request, kept live by the staff stream. */
-export function useSupportDesk(notify: (message: string) => void) {
+export function useSupportDesk(notify: Notify) {
   const [queue, setQueue] = useState<AgentQueue | null>(null);
   const [queueFailed, setQueueFailed] = useState(false);
   const [mode, setMode] = useState<LiveMode>("connecting");
@@ -187,9 +188,9 @@ export function useSupportDesk(notify: (message: string) => void) {
     } catch (error) {
       if (isFatal(error)) setStopped(wordsFor(error));
       else if (error instanceof SupportError && error.kind === "taken") {
-        notifyRef.current(error.message);
+        notifyRef.current(error.message, "warning");
       } else if (selected.current === id) setActionError(wordsFor(error));
-      else notifyRef.current(wordsFor(error));
+      else notifyRef.current(wordsFor(error), "warning");
     } finally {
       setBusy(null);
       // Whatever happened, show how things stand now.

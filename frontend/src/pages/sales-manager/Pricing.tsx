@@ -14,6 +14,7 @@ import {
   rowState,
   savedMessage,
 } from "../../utils/pricing";
+import type { Notify } from "../../components/ui/Toast";
 
 type ListState =
   | { kind: "loading" }
@@ -111,7 +112,7 @@ export function PricingRow({
   );
 }
 
-export function Pricing({ notify, userId }: { notify: (s: string) => void; userId: string }) {
+export function Pricing({ notify, userId }: { notify: Notify; userId: string }) {
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const [drafts, setDrafts] = useState<Record<string, PricingDraft>>({});
@@ -179,7 +180,7 @@ export function Pricing({ notify, userId }: { notify: (s: string) => void; userI
       if (!mounted.current) return;
       const message = pricingErrorMessage(error, fallback);
       setActionError(message);
-      notify(message);
+      notify(message, "warning");
     } finally {
       if (mounted.current) setBusy(false);
     }

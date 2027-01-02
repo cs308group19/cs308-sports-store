@@ -6,6 +6,7 @@ import { fetchStaffInvoicePdf, fetchStaffInvoices, invoiceErrorMessage } from ".
 import type { StaffInvoiceSummary } from "../../types/invoice";
 import { saveBlob, showPdf } from "../../utils/download";
 import { formatAmount, formatInvoiceDate } from "../../utils/invoiceFormat";
+import type { Notify } from "../../components/ui/Toast";
 
 type Result =
   | { kind: "idle" | "loading" }
@@ -17,7 +18,7 @@ export function Invoices({
   userId,
   manager = "sales",
 }: {
-  notify: (s: string) => void;
+  notify: Notify;
   userId: string;
   manager?: "sales" | "product";
 }) {
@@ -61,7 +62,7 @@ export function Invoices({
     // Open the tab from the click so the browser accepts it before the authenticated fetch.
     const preview = action === "print" ? window.open("about:blank", "_blank") : null;
     if (action === "print" && !preview) {
-      notify("Allow pop-ups to open the invoice for printing, or save its PDF.");
+      notify("Allow pop-ups to open the invoice for printing, or save its PDF.", "warning");
       return;
     }
 
@@ -80,7 +81,7 @@ export function Invoices({
     } catch (error) {
       preview?.close();
       if (mounted.current) {
-        notify(invoiceErrorMessage(error, "Could not prepare the invoice PDF. Please try again."));
+        notify(invoiceErrorMessage(error, "Could not prepare the invoice PDF. Please try again."), "warning");
       }
     } finally {
       pendingPreview.current = null;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { changeWishlistItem, fetchWishlist, mergeGuestWishlist } from "../services/wishlistApi";
 import type { Product } from "../types/models";
 import { isInWishlist, toggleWishlistItem } from "../utils/wishlist";
+import type { Notify } from "../components/ui/Toast";
 
 type WishlistOwner = { userId: string | null; pending: boolean };
 
@@ -51,7 +52,7 @@ export function useWishlist(userId: string | null) {
 
   useEffect(() => { void reload(); }, [reload]);
 
-  const toggle = async (product: Product, notify: (message: string) => void) => {
+  const toggle = async (product: Product, notify: Notify) => {
     if (!owner.userId) {
       const { items, saved } = toggleWishlistItem(guestItems, product);
       setGuestItems(items);
@@ -63,7 +64,7 @@ export function useWishlist(userId: string | null) {
     const itemsBefore = current?.status === "ready" ? current.items : await reload();
     if (activeOwner.current !== owner) return;
     if (!itemsBefore) {
-      notify("Could not load your wishlist. Please try again.");
+      notify("Could not load your wishlist. Please try again.", "warning");
       return;
     }
 
@@ -78,7 +79,7 @@ export function useWishlist(userId: string | null) {
     } catch {
       if (activeOwner.current !== owner) return;
       setState({ owner, status: "ready", items: itemsBefore, saving: false });
-      notify("Could not update your wishlist. Please try again.");
+      notify("Could not update your wishlist. Please try again.", "warning");
     } finally {
       owner.pending = false;
     }

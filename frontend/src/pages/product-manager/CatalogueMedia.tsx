@@ -127,7 +127,7 @@ export function CatalogueMedia({ notify, busy, runMutation }: CataloguePanelProp
       notify("Primary product photo updated.");
       await loadCatalogue();
     } catch (caught) {
-      notify(caught instanceof ApiError ? caught.message : "Could not update photo.");
+      notify(caught instanceof ApiError ? caught.message : "Could not update photo.", "warning");
     } finally {
       setBusyKey(null);
     }
@@ -145,7 +145,7 @@ export function CatalogueMedia({ notify, busy, runMutation }: CataloguePanelProp
       );
       await loadCatalogue();
     } catch (caught) {
-      notify(caught instanceof ApiError ? caught.message : "Could not remove photo.");
+      notify(caught instanceof ApiError ? caught.message : "Could not remove photo.", "warning");
     } finally {
       setBusyKey(null);
     }
@@ -171,7 +171,7 @@ export function CatalogueMedia({ notify, busy, runMutation }: CataloguePanelProp
       notify(`${category.name} photo reset to default.`);
       await loadCatalogue();
     } catch (caught) {
-      notify(caught instanceof ApiError ? caught.message : "Could not remove category photo.");
+      notify(caught instanceof ApiError ? caught.message : "Could not remove category photo.", "warning");
     } finally {
       setBusyKey(null);
     }

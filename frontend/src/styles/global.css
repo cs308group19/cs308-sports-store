@@ -3160,6 +3160,10 @@ footer {
   border-radius: 50%;
   background: var(--green);
 }
+.toast-check--warning {
+  background: var(--hot);
+  color: var(--ink);
+}
 .toast--review {
   padding: 10px 18px;
   animation: none;

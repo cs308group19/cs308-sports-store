@@ -75,6 +75,12 @@ export function Icon({
       </>
     ),
     check: <path d="m5 12 4 4L19 6" />,
+    warning: (
+      <>
+        <path d="M12 3.5 2.5 20h19L12 3.5Z" />
+        <path d="M12 10v4.5M12 17.2v.1" />
+      </>
+    ),
     zoom: (
       <>
         <circle cx="11" cy="11" r="7" />
