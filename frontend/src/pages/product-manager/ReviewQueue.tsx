@@ -11,13 +11,14 @@ import {
   type ReviewDecision,
   reviewErrorMessage,
 } from "../../services/reviewApi";
+import type { Notify } from "../../components/ui/Toast";
 
 type QueueState =
   | { status: "loading" }
   | { status: "error"; message: string }
   | { status: "ready"; reviews: PendingReview[] };
 
-export function ReviewQueue({ notify }: { notify: (message: string) => void }) {
+export function ReviewQueue({ notify }: { notify: Notify }) {
   const [queue, setQueue] = useState<QueueState>({ status: "loading" });
   const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState<PendingReview["id"] | null>(null);

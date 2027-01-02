@@ -26,6 +26,7 @@ import {
 } from "../../utils/deliveries";
 import { saveBlob, showPdf } from "../../utils/download";
 import { money } from "../../utils/format";
+import type { Notify } from "../../components/ui/Toast";
 
 type LoadState = { status: "loading" } | { status: "ready" } | { status: "error"; message: string };
 type PdfAction = "view" | "download";
@@ -146,7 +147,7 @@ export function DeliveryRefreshButton({
  * moves forward (processing, in transit, delivered); the server enforces it and keeps the order's
  * status in line with its deliveries.
  */
-export function Deliveries({ notify, userId }: { notify: (s: string) => void; userId: string }) {
+export function Deliveries({ notify, userId }: { notify: Notify; userId: string }) {
   const [rows, setRows] = useState<Delivery[]>([]);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [filter, setFilter] = useState<DeliveryFilter>("all");
@@ -281,7 +282,7 @@ export function Deliveries({ notify, userId }: { notify: (s: string) => void; us
       notify(`${updated.deliveryNumber} is now ${statusLabel(updated.status).toLowerCase()}`);
     } catch (error) {
       if (!(await hasCurrentSession()) || pendingChange.current !== request) return;
-      notify(deliveryErrorMessage(error));
+      notify(deliveryErrorMessage(error), "warning");
       // Someone else may have changed it, so show what is saved now.
       await loadRows(request, true);
     } finally {

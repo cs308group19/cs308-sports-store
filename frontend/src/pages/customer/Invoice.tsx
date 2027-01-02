@@ -20,6 +20,7 @@ import {
   formatDiscount,
   formatInvoiceDate,
 } from "../../utils/invoiceFormat";
+import type { Notify } from "../../components/ui/Toast";
 
 type State =
   | { kind: "loading" }
@@ -88,7 +89,7 @@ export function Invoice({
   customerId: string | null;
   /** From the checkout response ({ orderId, orderNumber, invoiceId }). */
   invoiceId: string | null;
-  notify: (message: string) => void;
+  notify: Notify;
   navigate: (v: View) => void;
 }) {
   const [state, setState] = useState<State>(
@@ -196,7 +197,7 @@ export function Invoice({
     } catch (error) {
       if (!mounted.current) return;
       if (retry) setEmailStatusUnknown(true);
-      notify(invoiceErrorMessage(error, "Could not check the invoice email status. Please try again."));
+      notify(invoiceErrorMessage(error, "Could not check the invoice email status. Please try again."), "warning");
     } finally {
       if (mounted.current) setEmailAction(null);
     }
@@ -210,7 +211,7 @@ export function Invoice({
       if (mounted.current) saveBlob(blob, filename);
     } catch (error) {
       if (mounted.current) {
-        notify(invoiceErrorMessage(error, "Could not prepare the invoice PDF. Please try again."));
+        notify(invoiceErrorMessage(error, "Could not prepare the invoice PDF. Please try again."), "warning");
       }
     } finally {
       if (mounted.current) setDownloading(false);

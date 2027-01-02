@@ -331,7 +331,7 @@ describe("changing one product (SCRUM-151)", () => {
 
     const message = "Could not save Trail Shoe. Please try again.";
     expect(page.alerts()).toEqual([message]);
-    expect(page.notify).toHaveBeenCalledExactlyOnceWith(message);
+    expect(page.notify).toHaveBeenCalledExactlyOnceWith(message, "warning");
     expect(page.prop(price("Trail Shoe", "1"), "value")).toBe("90");
 
     vi.mocked(updatePricing).mockResolvedValueOnce({ ...SHOE, price: 90, salePrice: 90 });

@@ -17,7 +17,7 @@ import { BrandLogoFlight, type LogoFlight } from "./components/ui/BrandLogoFligh
 import { Button } from "./components/ui/Button";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 import { Skeleton } from "./components/ui/Skeleton";
-import { Toast, type ToastContent } from "./components/ui/Toast";
+import { type Notify, Toast, type ToastContent } from "./components/ui/Toast";
 import { AuthPage } from "./pages/auth/AuthPage";
 import { Cart } from "./pages/customer/Cart";
 import { Checkout } from "./pages/customer/Checkout";
@@ -408,7 +408,7 @@ export default function App() {
   };
 
   // Long messages (a reason from the server) stay longer: about 60 ms per character, at least 2.5 s.
-  const notify = (message: string) => showToast({ message }, Math.max(2500, message.length * 60));
+  const notify: Notify = (message, tone) => showToast({ message, tone }, Math.max(2500, message.length * 60));
 
   // Load the cart on page load and after login, after any pending guest writes.
   useEffect(() => {
@@ -428,7 +428,7 @@ export default function App() {
       } catch (error) {
         if (cancelled || activeCartOwner.current !== cartOwner) return;
         setCartLoad({ owner: cartOwner, status: "failed" });
-        notify(cartErrorMessage(error));
+        notify(cartErrorMessage(error), "warning");
       }
     });
     return () => { cancelled = true; };
@@ -452,7 +452,7 @@ export default function App() {
           const refreshed = await fetchCart(cartOwner.userId).catch(() => null);
           if (refreshed) applyCart(refreshed);
         }
-        if (activeCartOwner.current === cartOwner) notify(cartErrorMessage(error));
+        if (activeCartOwner.current === cartOwner) notify(cartErrorMessage(error), "warning");
       } finally {
         setCartMutationCount((count) => count - 1);
       }

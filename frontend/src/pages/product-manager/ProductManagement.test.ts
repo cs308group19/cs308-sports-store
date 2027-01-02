@@ -1,9 +1,14 @@
 import { Children, createElement, isValidElement, useState, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ProductManagement } from "./ProductManagement";
+import { type CataloguePanelProps, ProductManagement } from "./ProductManagement";
 
 vi.mock("../../lib/supabase", () => ({ supabase: {} }));
+// The server renderer skips layout effects, and the page sends no messages before it is mounted.
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useLayoutEffect: (effect: () => void) => effect(),
+}));
 
 type GroupProps = { "aria-label": string; children: ReactNode };
 type SectionButtonProps = { onClick: () => void; children: ReactNode };
@@ -54,5 +59,23 @@ describe("catalogue management and media integration", () => {
     expect(html).toContain("Category photos (0)");
     expect(html).not.toContain("Add product");
     expect(html).not.toContain("Add category");
+  });
+
+  it("passes a failure on as a warning and a success as a normal message (SCRUM-52)", () => {
+    const notify = vi.fn();
+    function SendMessages() {
+      const page = ProductManagement({ notify });
+      const panel = Children.toArray(page.props.children).find(
+        (child): child is ReactElement<CataloguePanelProps> =>
+          isValidElement<CataloguePanelProps>(child) && typeof child.props.notify === "function",
+      );
+      panel!.props.notify("Only 2 in stock.", "warning");
+      panel!.props.notify("Ball archived");
+      return null;
+    }
+
+    renderToStaticMarkup(createElement(SendMessages));
+
+    expect(notify.mock.calls).toEqual([["Only 2 in stock.", "warning"], ["Ball archived", undefined]]);
   });
 });

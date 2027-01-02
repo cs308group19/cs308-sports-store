@@ -42,6 +42,7 @@ import {
 } from "../../utils/refunds";
 import { createNewestLoader } from "../../utils/newestLoad";
 import { MAX_REASON_LENGTH } from "../../utils/returns";
+import type { Notify } from "../../components/ui/Toast";
 
 type LoadState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready" };
 
@@ -202,7 +203,7 @@ export function RefundRow({
  * each return and, once the product is back in the store, authorizes the refund. The server decides
  * every rule; this page only shows the buttons that fit each status.
  */
-export function Refunds({ notify, userId }: { notify: (s: string) => void; userId: string }) {
+export function Refunds({ notify, userId }: { notify: Notify; userId: string }) {
   const [rows, setRows] = useState<StaffReturn[]>([]);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [tab, setTab] = useState<RefundTab>("requested");
@@ -358,7 +359,7 @@ export function Refunds({ notify, userId }: { notify: (s: string) => void; userI
       const message = refundErrorMessage(error, "Could not save the change. Please try again.");
       if (mounted.current) {
         setRowError({ id: row.id, message });
-        notify(message);
+        notify(message, "warning");
       }
     } finally {
       // Only this request's box and "Saving..." end: a box open on another request stays.

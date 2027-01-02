@@ -6,9 +6,12 @@ import { ProductImage } from "./ProductImage";
 import { Stars } from "./Stars";
 
 export type ToastContent =
-  | { message: string }
+  | { message: string; tone?: "warning" }
   | { added: Product }
   | { review: SubmittedReview; animate: boolean };
+
+/** Shows a short message. Pass "warning" when something failed or was refused. */
+export type Notify = (message: string, tone?: "warning") => void;
 
 export function Toast({ toast, onViewCart }: { toast: ToastContent; onViewCart: () => void }) {
   return (
@@ -42,8 +45,8 @@ export function Toast({ toast, onViewCart }: { toast: ToastContent; onViewCart: 
         </div>
       ) : (
         <>
-          <span className="toast-check">
-            <Icon name="check" size={15} />
+          <span className={toast.tone === "warning" ? "toast-check toast-check--warning" : "toast-check"}>
+            <Icon name={toast.tone === "warning" ? "warning" : "check"} size={toast.tone === "warning" ? 17 : 15} />
           </span>
           <span>{toast.message}</span>
         </>

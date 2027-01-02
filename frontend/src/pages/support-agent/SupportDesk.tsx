@@ -5,6 +5,7 @@ import { CustomerPanel } from "./CustomerPanel";
 import { DeskChat } from "./DeskChat";
 import { DeskLists } from "./DeskLists";
 import { useSupportDesk } from "./useSupportDesk";
+import type { Notify } from "../../components/ui/Toast";
 
 /** The time, refreshed often enough for waiting times in minutes. */
 function useNow(everyMs: number) {
@@ -23,7 +24,7 @@ const CONNECTION = {
 } as const;
 
 /** SCRUM-47, SCRUM-49 and SCRUM-116. The support agent's queue, chats and history. */
-export function SupportDesk({ notify }: { notify: (s: string) => void }) {
+export function SupportDesk({ notify }: { notify: Notify }) {
   const desk = useSupportDesk(notify);
   const now = useNow(15_000);
 

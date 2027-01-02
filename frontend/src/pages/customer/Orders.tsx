@@ -45,6 +45,7 @@ import type { Product } from "../../types/models";
 import { ReturnForm } from "./ReturnForm";
 import type { ListWatcher } from "./watchList";
 import { watchOrderHistory } from "./watchOrderHistory";
+import type { Notify } from "../../components/ui/Toast";
 
 /**
  * SCRUM-44. "Cancel order", shown only when the server says the order can be cancelled. The first
@@ -176,7 +177,7 @@ export function Orders({
   onReview,
 }: {
   customerId: string;
-  notify: (message: string) => void;
+  notify: Notify;
   onOpenInvoice: (invoiceId: string) => void;
   onShop: () => void;
   /** Opens My returns. */
@@ -249,7 +250,7 @@ export function Orders({
       const message = orderErrorMessage(caught, "Could not cancel the order. Please try again.");
       if (mounted.current) {
         setActionError({ orderId: order.id, message });
-        notify(message);
+        notify(message, "warning");
       }
     } finally {
       // Only this order's box and "Cancelling..." end: a box open on another order stays.
@@ -293,7 +294,7 @@ export function Orders({
       const message = orderErrorMessage(caught, "Could not send the return request. Please try again.");
       if (mounted.current) {
         setReturning((current) => current && { ...current, error: message });
-        notify(message);
+        notify(message, "warning");
       }
     } finally {
       if (mounted.current) setSendingReturn(false);

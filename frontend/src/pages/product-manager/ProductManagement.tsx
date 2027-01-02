@@ -2,11 +2,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { DashboardShell } from "../../components/layout/DashboardShell";
 import { CatalogueManagement } from "./CatalogueManagement";
 import { CatalogueMedia } from "./CatalogueMedia";
+import type { Notify } from "../../components/ui/Toast";
 
 type Section = "management" | "media";
 
 export interface CataloguePanelProps {
-  notify: (message: string) => void;
+  notify: Notify;
   userId?: string;
   busy: boolean;
   runMutation: (work: () => Promise<void>) => Promise<void>;
@@ -48,8 +49,8 @@ export function ProductManagement({
   }
 
   const panelProps: CataloguePanelProps = {
-    notify: (message) => {
-      if (mounted.current) notify(message);
+    notify: (message, tone) => {
+      if (mounted.current) notify(message, tone);
     },
     userId,
     busy,

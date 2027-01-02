@@ -119,7 +119,7 @@ export function CatalogueManagement({ notify, userId, busy, runMutation }: Catal
       try {
         notify(await work());
       } catch (error) {
-        notify(catalogueErrorMessage(error));
+        notify(catalogueErrorMessage(error), "warning");
         await load({ quiet: true });
       } finally {
         if (mounted.current) setSaving(null);
@@ -150,11 +150,11 @@ export function CatalogueManagement({ notify, userId, busy, runMutation }: Catal
     const key = String(product.id);
     const amount = readStockChange(stockInputs[key] ?? "");
     if (amount === null || amount < 0) {
-      notify("Enter how many items to add or remove: a whole number above 0.");
+      notify("Enter how many items to add or remove: a whole number above 0.", "warning");
       return;
     }
     if (direction === -1 && amount > product.stock) {
-      notify(`Only ${product.stock} in stock. Enter a smaller quantity.`);
+      notify(`Only ${product.stock} in stock. Enter a smaller quantity.`, "warning");
       return;
     }
     void run(`stock-${key}`, async () => {
@@ -167,7 +167,7 @@ export function CatalogueManagement({ notify, userId, busy, runMutation }: Catal
 
   function saveSizeStock(product: StaffProduct, size: ProductSize, nextStock: number) {
     if (!Number.isInteger(nextStock) || nextStock < 0 || nextStock > MAX_STOCK) {
-      notify("Enter a whole number from 0 upward.");
+      notify("Enter a whole number from 0 upward.", "warning");
       return;
     }
     void run(`stock-${product.id}-${size.id}`, async () => {
@@ -204,7 +204,7 @@ export function CatalogueManagement({ notify, userId, busy, runMutation }: Catal
     const name = String(data.get("name") ?? "").trim();
     const description = String(data.get("description") ?? "").trim();
     if (name === "") {
-      notify("Enter a category name.");
+      notify("Enter a category name.", "warning");
       return;
     }
     void run("add-category", async () => {
@@ -526,37 +526,74 @@ export function CatalogueManagement({ notify, userId, busy, runMutation }: Catal
           </thead>
           <tbody>
             {categories.map((category) => (
-              <tr key={category.id}>
-                <td>
-                  <b>{category.name}</b>
-                  {category.description && <small> · {category.description}</small>}
-                </td>
-                <td>{category.activeProductCount}</td>
-                <td>
-                  <span className={category.isActive ? "status green" : "status gray"}>
-                    {category.isActive ? "Active" : "Archived"}
-                  </span>
-                </td>
-                <td>
-                  {category.isActive && (
-                    <button
-                      className="danger-link"
-                      disabled={busy || category.activeProductCount > 0}
-                      title={
-                        category.activeProductCount > 0 ? "Archive its products first" : undefined
-                      }
-                      onClick={() => removeCategory(category)}
-                    >
-                      Archive
-                    </button>
-                  )}
-                </td>
-              </tr>
+              <CategoryRow
+                key={category.id}
+                category={category}
+                busy={busy}
+                onArchive={() => removeCategory(category)}
+              />
             ))}
           </tbody>
         </table>
       </div>
     </>
+  );
+}
+
+/** One category. Like a product, it asks "Yes, archive" or "Cancel" before it is archived. */
+export function CategoryRow({
+  category,
+  busy,
+  onArchive,
+}: {
+  category: StaffCategory;
+  busy: boolean;
+  onArchive: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const hasProducts = category.activeProductCount > 0;
+
+  return (
+    <tr>
+      <td>
+        <b>{category.name}</b>
+        {category.description && <small> · {category.description}</small>}
+      </td>
+      <td>{category.activeProductCount}</td>
+      <td>
+        <span className={category.isActive ? "status green" : "status gray"}>
+          {category.isActive ? "Active" : "Archived"}
+        </span>
+      </td>
+      <td>
+        {!category.isActive ? null : confirming ? (
+          <span className="button-group">
+            <Button
+              variant="dark"
+              disabled={busy || hasProducts}
+              onClick={() => {
+                setConfirming(false);
+                onArchive();
+              }}
+            >
+              Yes, archive
+            </Button>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+          </span>
+        ) : (
+          <button
+            className="danger-link"
+            disabled={busy || hasProducts}
+            title={hasProducts ? "Archive its products first" : undefined}
+            onClick={() => setConfirming(true)}
+          >
+            Archive
+          </button>
+        )}
+      </td>
+    </tr>
   );
 }
 
